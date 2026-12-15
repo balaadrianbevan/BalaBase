@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE API ROUTES
  * Module: Database HTTP Endpoints
- * Version: 1.0.0
+ * Version: 1.1.0
  * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -89,7 +89,12 @@ function validateId(value, label) {
 }
 
 function getQueryOptions(searchParams) {
-  const allowed = new Set(["search", "limit", "sortField", "sortDirection"]);
+  const allowed = new Set([
+    "search",
+    "limit",
+    "sortField",
+    "sortDirection"
+  ]);
 
   for (const key of searchParams.keys()) {
     if (!allowed.has(key)) {
@@ -127,7 +132,10 @@ function getQueryOptions(searchParams) {
       direction: searchParams.get("sortDirection") || "asc"
     };
 
-    if (!options.sort.field || !["asc", "desc"].includes(options.sort.direction)) {
+    if (
+      !options.sort.field ||
+      !["asc", "desc"].includes(options.sort.direction)
+    ) {
       throw new DatabaseRouteError(
         "Invalid sorting options.",
         400,
@@ -155,9 +163,7 @@ export function createDatabaseRoutes(options = {}) {
     );
   }
 
-  if (
-    typeof sessionManager.validateSession !== "function"
-  ) {
+  if (typeof sessionManager.validateSession !== "function") {
     throw new TypeError(
       "A valid session manager is required."
     );
@@ -171,9 +177,8 @@ export function createDatabaseRoutes(options = {}) {
       );
 
       const method = request.method;
-      const pathname = url.pathname;
 
-      const match = pathname.match(
+      const match = url.pathname.match(
         /^\/api\/database\/projects\/([^/]+)\/collections(?:\/([^/]+))?(?:\/records(?:\/([^/]+))?)?$/
       );
 
@@ -192,8 +197,10 @@ export function createDatabaseRoutes(options = {}) {
       const cookie = cookieHeader
         .split(";")
         .map(part => part.trim())
-        .find(part => part.startsWith("balabase_session=") ||
-          part.startsWith("__Host-balabase_session="));
+        .find(part =>
+          part.startsWith("balabase_session=") ||
+          part.startsWith("__Host-balabase_session=")
+        );
 
       if (!cookie) {
         throw new DatabaseRouteError(
@@ -218,17 +225,24 @@ export function createDatabaseRoutes(options = {}) {
       }
 
       const userId = validateId(identity.userId, "user ID");
+
       const projectId = validateId(
         decodeURIComponent(match[1]),
         "project ID"
       );
 
       const collectionId = match[2]
-        ? validateId(decodeURIComponent(match[2]), "collection ID")
+        ? validateId(
+            decodeURIComponent(match[2]),
+            "collection ID"
+          )
         : null;
 
       const recordId = match[3]
-        ? validateId(decodeURIComponent(match[3]), "record ID")
+        ? validateId(
+            decodeURIComponent(match[3]),
+            "record ID"
+          )
         : null;
 
       // Collections
@@ -266,7 +280,12 @@ export function createDatabaseRoutes(options = {}) {
       }
 
       // Individual collection
-      if (collectionId && !recordId) {
+      // IMPORTANT: Do not match the /records endpoint here.
+      if (
+        collectionId &&
+        !recordId &&
+        !url.pathname.endsWith("/records")
+      ) {
         if (method === "GET") {
           const collection = await database.getCollection(
             userId,
@@ -300,7 +319,10 @@ export function createDatabaseRoutes(options = {}) {
 
       // Records
       if (collectionId && recordId === null) {
-        if (method === "GET" && url.pathname.endsWith("/records")) {
+        if (
+          method === "GET" &&
+          url.pathname.endsWith("/records")
+        ) {
           const query = getQueryOptions(url.searchParams);
 
           const records = await database.listRecords(
@@ -318,7 +340,10 @@ export function createDatabaseRoutes(options = {}) {
           return;
         }
 
-        if (method === "POST" && url.pathname.endsWith("/records")) {
+        if (
+          method === "POST" &&
+          url.pathname.endsWith("/records")
+        ) {
           const body = await readJSON(request);
 
           const record = await database.createRecord(
@@ -337,6 +362,7 @@ export function createDatabaseRoutes(options = {}) {
         }
       }
 
+      // Individual records
       if (collectionId && recordId) {
         if (method === "GET") {
           const record = await database.getRecord(
