@@ -4,500 +4,423 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#101925">
-<title>BalaBase — Build With Wisdom</title>
+<meta name="theme-color" content="#101827">
+<title>BalaBase | Developer Platform</title>
 
 <style>
 :root {
-  color-scheme: dark;
-  --background: #101925;
-  --surface: #192636;
-  --surface-light: #26394d;
-  --text: #edf3fa;
-  --muted: #a5b4c5;
-  --primary: #79afe8;
-  --primary-hover: #9bc8f4;
-  --border: #35495f;
-  --input: #111e2c;
-  --message: #26394d;
+  --bg:#101827;
+  --panel:#182538;
+  --panel2:#202f43;
+  --blue:#397fd1;
+  --blue2:#5799ed;
+  --text:#edf3fc;
+  --muted:#9aabc0;
+  --border:#2d4058;
+  --green:#42c58a;
 }
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --background: #edf3f9;
-    --surface: #ffffff;
-    --surface-light: #e5edf6;
-    --text: #17283a;
-    --muted: #62758a;
-    --primary: #286da9;
-    --primary-hover: #195a94;
-    --border: #cfdae6;
-    --input: #f5f8fc;
-    --message: #e5edf6;
-  }
-}
-
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-}
-
+* {box-sizing:border-box}
 body {
-  min-height: 100vh;
-  background: var(--background);
-  color: var(--text);
-  font-family: Arial, Helvetica, sans-serif;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 25px 16px;
-  transition: background .3s, color .3s;
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:Arial, sans-serif;
 }
+button,input {font:inherit}
+button {cursor:pointer}
+.hidden {display:none!important}
 
-.container {
-  width: 100%;
-  max-width: 430px;
-  margin: auto;
+/* LOGIN */
+#loginScreen {
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:20px;
 }
-
-.brand {
-  text-align: center;
-  margin-bottom: 28px;
+.login-card {
+  width:100%;
+  max-width:420px;
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:18px;
+  padding:28px;
+  text-align:center;
+  box-shadow:0 15px 45px #0005;
 }
-
-.brand-name {
-  font-size: 36px;
-  font-weight: 800;
-  letter-spacing: -1.5px;
-}
-
-.motto {
-  color: var(--muted);
-  font-size: 13px;
-  letter-spacing: 2px;
-  margin-top: 7px;
-}
-
-/* MINIMAL OPENING DOOR */
-
 .logo {
-  width: 86px;
-  height: 86px;
-  margin: 20px auto 13px;
-  display: block;
-  overflow: visible;
+  width:75px;
+  height:75px;
+  margin:0 auto 12px;
+  display:block;
 }
-
 .door-frame {
-  fill: none;
-  stroke: var(--primary);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill:none;
+  stroke:var(--blue2);
+  stroke-width:3;
+  stroke-linejoin:round;
 }
-
-.door-opening {
-  fill: var(--surface-light);
-}
-
+.door-opening {fill:#263a54}
 .open-door {
-  fill: var(--surface);
-  stroke: var(--primary);
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-  transform-box: view-box;
-  transform-origin: 29px 16px;
-  animation: doorOpen 1.5s ease-in-out forwards;
+  fill:#1c2b40;
+  stroke:var(--blue2);
+  stroke-width:2.5;
+  transform-box:view-box;
+  transform-origin:29px 50px;
+  animation:doorOpen 1.5s ease forwards;
 }
-
 @keyframes doorOpen {
-  0% {
-    transform: skewY(0deg) scaleX(1);
-  }
-  100% {
-    transform: skewY(-13deg) scaleX(.65);
-  }
+  from {transform:perspective(100px) rotateY(0deg)}
+  to {transform:perspective(100px) rotateY(-48deg)}
 }
-
-.forward {
-  color: var(--primary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 3px;
+.brand {
+  font-size:30px;
+  font-weight:bold;
+  letter-spacing:1px;
 }
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 27px 23px;
-  box-shadow: 0 12px 35px rgba(0,0,0,.12);
+.motto {
+  color:var(--muted);
+  margin:7px 0 25px;
 }
-
-.card h2 {
-  font-size: 23px;
-  margin-bottom: 8px;
+.login-card input {
+  width:100%;
+  padding:14px;
+  margin:7px 0;
+  background:#101b2b;
+  border:1px solid var(--border);
+  border-radius:9px;
+  color:white;
+  outline:none;
 }
-
-.description {
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.5;
-  margin-bottom: 24px;
+.login-card input:focus {border-color:var(--blue2)}
+.primary {
+  width:100%;
+  padding:14px;
+  background:var(--blue);
+  border:0;
+  border-radius:9px;
+  color:white;
+  font-weight:bold;
+  margin-top:12px;
 }
-
-.field {
-  margin-bottom: 17px;
+.primary:active {background:#2868b6}
+.secondary {
+  background:transparent;
+  border:1px solid var(--border);
+  color:var(--text);
+  border-radius:8px;
+  padding:10px 14px;
 }
-
-.field label {
-  display: block;
-  font-size: 13px;
-  font-weight: 700;
-  margin-bottom: 8px;
-}
-
-input {
-  width: 100%;
-  padding: 14px;
-  background: var(--input);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  color: var(--text);
-  font-size: 15px;
-  outline: none;
-}
-
-input:focus {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(109,169,232,.12);
-}
-
-.password-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.password-wrap input {
-  width: 100%;
-  padding: 14px;
-}
-
 .show-password {
-  align-self: flex-end;
-  border: none;
-  background: transparent;
-  color: var(--primary);
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  padding: 5px 0;
-  margin-right: 2px;
+  display:block;
+  margin:5px 0 12px;
+  color:var(--blue2);
+  background:none;
+  border:0;
+  padding:6px 0;
 }
-
-.show-password:hover {
-  color: var(--primary-hover);
+.login-message {
+  color:var(--muted);
+  font-size:13px;
+  min-height:20px;
+  margin-top:12px;
 }
-
-.primary-button {
-  width: 100%;
-  padding: 15px;
-  border: none;
-  border-radius: 9px;
-  background: var(--primary);
-  color: #071525;
-  font-size: 15px;
-  font-weight: 800;
-  cursor: pointer;
-  margin-top: 8px;
-  transition: .2s;
-}
-
-.primary-button:hover {
-  background: var(--primary-hover);
-}
-
-.primary-button:disabled {
-  opacity: .6;
-  cursor: wait;
-}
-
-.switch-text {
-  text-align: center;
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 21px;
-}
-
-.switch-text button {
-  border: none;
-  background: transparent;
-  color: var(--primary);
-  font-weight: 700;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.message {
-  display: none;
-  padding: 11px;
-  margin-bottom: 16px;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.5;
-  background: var(--message);
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.dashboard {
-  display: none;
-}
-
-.dashboard p {
-  color: var(--muted);
-  line-height: 1.6;
-  margin: 12px 0 20px;
-}
-
 .footer {
-  text-align: center;
-  margin-top: 35px;
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 1.5px;
-  line-height: 2;
+  margin-top:25px;
+  color:var(--muted);
+  font-size:11px;
+  line-height:1.8;
+  letter-spacing:1px;
 }
 
-.footer span {
-  display: block;
+/* DASHBOARD */
+#dashboard {min-height:100vh}
+.topbar {
+  height:65px;
+  background:var(--panel);
+  border-bottom:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 18px;
+  position:sticky;
+  top:0;
+  z-index:5;
 }
-
-.hidden {
-  display: none !important;
+.top-brand {font-size:21px;font-weight:bold}
+.top-brand span {color:var(--blue2)}
+.menu-button {
+  background:var(--panel2);
+  color:white;
+  border:1px solid var(--border);
+  padding:9px 12px;
+  border-radius:8px;
 }
-
-@media (max-width: 380px) {
-  .brand-name {
-    font-size: 31px;
+.layout {display:flex;min-height:calc(100vh - 65px)}
+.sidebar {
+  width:235px;
+  background:#131f30;
+  border-right:1px solid var(--border);
+  padding:18px 12px;
+  flex-shrink:0;
+}
+.side-label {
+  font-size:10px;
+  color:var(--muted);
+  letter-spacing:1.5px;
+  padding:12px 10px 8px;
+}
+.nav-button {
+  display:flex;
+  width:100%;
+  align-items:center;
+  gap:12px;
+  text-align:left;
+  padding:12px;
+  margin:3px 0;
+  color:#bdcadd;
+  background:transparent;
+  border:0;
+  border-radius:8px;
+}
+.nav-button.active {
+  color:white;
+  background:#25466e;
+}
+.nav-button:hover {background:var(--panel2)}
+.nav-icon {width:22px;text-align:center}
+.main {
+  flex:1;
+  min-width:0;
+  padding:25px;
+}
+.welcome {
+  font-size:26px;
+  margin:0 0 7px;
+}
+.subtext {color:var(--muted);font-size:14px}
+.section {margin-top:25px}
+.section-title {font-size:18px;margin-bottom:14px}
+.cards {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(185px,1fr));
+  gap:14px;
+}
+.card {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:18px;
+  min-width:0;
+}
+.card-icon {font-size:24px;margin-bottom:13px}
+.card h3 {font-size:15px;margin:0 0 7px}
+.card p {font-size:12px;color:var(--muted);line-height:1.5;margin:0}
+.stat {font-size:22px;font-weight:bold;margin-top:12px}
+.account-box {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:20px;
+}
+.account-row {
+  display:flex;
+  justify-content:space-between;
+  gap:15px;
+  padding:12px 0;
+  border-bottom:1px solid var(--border);
+  font-size:13px;
+}
+.account-row:last-child {border:0}
+.account-row span:first-child {color:var(--muted)}
+.account-row span:last-child {
+  text-align:right;
+  overflow-wrap:anywhere;
+}
+.status {
+  color:var(--green);
+  font-size:12px;
+}
+.module-status {
+  display:inline-block;
+  font-size:10px;
+  padding:5px 8px;
+  border-radius:20px;
+  background:#29384b;
+  color:#bdcadd;
+  margin-top:12px;
+}
+.panel-message {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:25px;
+  margin-top:20px;
+  line-height:1.7;
+}
+.panel-message p {color:var(--muted);font-size:14px}
+.bottom-footer {
+  color:var(--muted);
+  text-align:center;
+  padding:35px 10px 15px;
+  font-size:11px;
+  letter-spacing:1px;
+  line-height:1.9;
+}
+#notice {
+  color:var(--muted);
+  font-size:12px;
+  margin-top:12px;
+  overflow-wrap:anywhere;
+}
+@media(max-width:700px) {
+  .sidebar {
+    display:none;
+    position:fixed;
+    top:65px;
+    bottom:0;
+    left:0;
+    z-index:10;
+    overflow-y:auto;
+    box-shadow:10px 0 30px #0006;
   }
-
-  .card {
-    padding: 23px 18px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .open-door {
-    animation: none;
-    transform: skewY(-13deg) scaleX(.65);
-  }
+  .sidebar.open {display:block}
+  .main {padding:19px 14px}
+  .welcome {font-size:23px}
+  .cards {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .card {padding:14px}
 }
 </style>
 </head>
 
 <body>
 
-<main class="container">
+<!-- LOGIN SCREEN -->
+<div id="loginScreen">
+  <div class="login-card">
+    <svg class="logo" viewBox="0 0 100 100"
+         xmlns="http://www.w3.org/2000/svg">
+      <path class="door-opening" d="M29 85 V16 H75 V85 Z"/>
+      <path class="door-frame" d="M29 85 V16 H75 V85"/>
+      <path class="open-door" d="M29 16 L70 16 L70 85 L29 85 Z"/>
+    </svg>
 
-<header class="brand">
-  <div class="brand-name">BalaBase</div>
-  <div class="motto">Build With Wisdom</div>
+    <div class="brand">BalaBase</div>
+    <div class="motto">Build With Wisdom</div>
 
-  <svg class="logo" viewBox="0 0 100 100"
-       xmlns="http://www.w3.org/2000/svg"
-       role="img" aria-label="An opening door">
+    <form id="authForm">
+      <input id="email" type="email"
+             placeholder="Email address" required>
+      <input id="password" type="password"
+             placeholder="Password" required minlength="6">
 
-    <path class="door-opening"
-          d="M29 85 V16 H75 V85 Z"/>
+      <button type="button" class="show-password"
+              id="togglePassword">Show password</button>
 
-    <path class="door-frame"
-          d="M29 85 V16 H75 V85"/>
+      <button type="submit" class="primary" id="loginButton">
+        Sign In
+      </button>
+    </form>
 
-    <path class="open-door"
-          d="M29 16 L70 16 L70 85 L29 85 Z"/>
-
-  </svg>
-
-  <div class="forward">LET'S GO FORWARD</div>
-</header>
-
-<!-- LOGIN -->
-
-<section class="card" id="loginCard">
-
-  <h2>Welcome Back</h2>
-
-  <p class="description">
-    Sign in to continue to your BalaBase account.
-  </p>
-
-  <div class="message" id="loginMessage"></div>
-
-  <form id="loginForm">
-
-    <div class="field">
-      <label for="loginEmail">Email Address</label>
-      <input
-        type="email"
-        id="loginEmail"
-        placeholder="Enter your email"
-        autocomplete="email"
-        required>
-    </div>
-
-    <div class="field">
-      <label for="loginPassword">Password</label>
-
-      <div class="password-wrap">
-        <input
-          type="password"
-          id="loginPassword"
-          placeholder="Enter your password"
-          autocomplete="current-password"
-          required>
-
-        <button type="button"
-                class="show-password"
-                data-target="loginPassword">
-          SHOW PASSWORD
-        </button>
-      </div>
-    </div>
-
-    <button type="submit"
-            class="primary-button"
-            id="loginButton">
-      SIGN IN
+    <button class="secondary" id="registerButton">
+      Create Account
     </button>
 
-  </form>
+    <div class="login-message" id="loginMessage"></div>
 
-  <div class="switch-text">
-    Don't have an account?
-    <button type="button" id="showRegister">Create Account</button>
+    <div class="footer">
+      © BALABASE<br>
+      FOR THE GLORY OF YAHUAH.
+    </div>
   </div>
-
-</section>
-
-<!-- REGISTRATION -->
-
-<section class="card hidden" id="registerCard">
-
-  <h2>Create Account</h2>
-
-  <p class="description">
-    Create your BalaBase account to get started.
-  </p>
-
-  <div class="message" id="registerMessage"></div>
-
-  <form id="registerForm">
-
-    <div class="field">
-      <label for="registerName">Full Name</label>
-      <input
-        type="text"
-        id="registerName"
-        placeholder="Enter your name"
-        autocomplete="name"
-        required>
-    </div>
-
-    <div class="field">
-      <label for="registerEmail">Email Address</label>
-      <input
-        type="email"
-        id="registerEmail"
-        placeholder="Enter your email"
-        autocomplete="email"
-        required>
-    </div>
-
-    <div class="field">
-      <label for="registerPassword">Create Password</label>
-
-      <div class="password-wrap">
-        <input
-          type="password"
-          id="registerPassword"
-          placeholder="Create a password"
-          autocomplete="new-password"
-          minlength="6"
-          required>
-
-        <button type="button"
-                class="show-password"
-                data-target="registerPassword">
-          SHOW PASSWORD
-        </button>
-      </div>
-    </div>
-
-    <button type="submit"
-            class="primary-button"
-            id="registerButton">
-      CREATE ACCOUNT
-    </button>
-
-  </form>
-
-  <div class="switch-text">
-    Already have an account?
-    <button type="button" id="showLogin">Sign In</button>
-  </div>
-
-</section>
+</div>
 
 <!-- DASHBOARD -->
+<div id="dashboard" class="hidden">
+  <header class="topbar">
+    <div class="top-brand">Bala<span>Base</span></div>
+    <button class="menu-button" id="menuButton">☰ Menu</button>
+  </header>
 
-<section class="card dashboard" id="dashboard">
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-label">DEVELOPER PLATFORM</div>
 
-  <h2>Welcome to BalaBase</h2>
+      <button class="nav-button active" data-page="overview">
+        <span class="nav-icon">⌂</span> Overview
+      </button>
+      <button class="nav-button" data-page="projects">
+        <span class="nav-icon">▦</span> Projects
+      </button>
 
-  <p id="welcomeMessage">
-    You are signed in.
-  </p>
+      <div class="side-label">BACKEND SERVICES</div>
+      <button class="nav-button" data-page="users">
+        <span class="nav-icon">♙</span> Authentication
+      </button>
+      <button class="nav-button" data-page="database">
+        <span class="nav-icon">▤</span> Database
+      </button>
+      <button class="nav-button" data-page="storage">
+        <span class="nav-icon">▣</span> File Storage
+      </button>
+      <button class="nav-button" data-page="apis">
+        <span class="nav-icon">⌘</span> API Management
+      </button>
 
-  <p>
-    Your BalaBase account is connected.
-    This is the beginning of building with wisdom.
-  </p>
+      <div class="side-label">INTELLIGENCE</div>
+      <button class="nav-button" data-page="ai">
+        <span class="nav-icon">✧</span> AI Studio
+      </button>
 
-  <button type="button"
-          class="primary-button"
-          id="signOutButton">
-    SIGN OUT
-  </button>
+      <div class="side-label">PLATFORM TOOLS</div>
+      <button class="nav-button" data-page="hosting">
+        <span class="nav-icon">◎</span> Hosting
+      </button>
+      <button class="nav-button" data-page="analytics">
+        <span class="nav-icon">▥</span> Analytics
+      </button>
+      <button class="nav-button" data-page="settings">
+        <span class="nav-icon">⚙</span> Settings
+      </button>
 
-</section>
+      <button class="nav-button" id="signOutButton">
+        <span class="nav-icon">⇥</span> Sign Out
+      </button>
+    </aside>
 
-</main>
+    <main class="main">
+      <div id="pageContent"></div>
 
-<footer class="footer">
-  <span>© BALABASE</span>
-  <span>FOR THE GLORY OF YAHUAH.</span>
-</footer>
+      <div class="bottom-footer">
+        © BALABASE<br>
+        FOR THE GLORY OF YAHUAH.
+      </div>
+    </main>
+  </div>
+</div>
 
 <script type="module">
-
 import { initializeApp }
-from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+  from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 
 import {
   getAuth,
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
   signOut,
   updateProfile
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
-/* YOUR BALABASE FIREBASE CONFIGURATION */
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
+/* YOUR BALABASE FIREBASE PROJECT */
 const firebaseConfig = {
   apiKey: "AIzaSyCyPJbFi-83XYET84Jj2tNVVyH_LlOYzmw",
   authDomain: "balabase-90eca.firebaseapp.com",
@@ -509,146 +432,374 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
+const db = getFirestore(app);
 
-const loginCard = document.getElementById("loginCard");
-const registerCard = document.getElementById("registerCard");
+const loginScreen = document.getElementById("loginScreen");
 const dashboard = document.getElementById("dashboard");
-
 const loginMessage = document.getElementById("loginMessage");
-const registerMessage = document.getElementById("registerMessage");
+const authForm = document.getElementById("authForm");
+const loginButton = document.getElementById("loginButton");
+const registerButton = document.getElementById("registerButton");
+const passwordInput = document.getElementById("password");
+const pageContent = document.getElementById("pageContent");
 
-function showMessage(element, message) {
-  element.textContent = message;
-  element.style.display = "block";
+let currentUser = null;
+let currentPage = "overview";
+
+function showMessage(message) {
+  loginMessage.textContent = message;
 }
 
-function hideMessage(element) {
-  element.textContent = "";
-  element.style.display = "none";
+function readableError(error) {
+  const messages = {
+    "auth/invalid-email": "Please enter a valid email address.",
+    "auth/invalid-credential": "Incorrect email or password. Check your account and try again.",
+    "auth/email-already-in-use": "This email already has an account. Please sign in.",
+    "auth/weak-password": "Choose a stronger password with at least 6 characters.",
+    "auth/network-request-failed": "Network error. Check your internet connection.",
+    "auth/too-many-requests": "Too many attempts. Please try again later.",
+    "auth/operation-not-allowed": "Email and password sign-in is not enabled in Firebase."
+  };
+  return messages[error.code] || error.message || "Something went wrong.";
 }
 
-function setLoading(button, loading, normalText) {
-  button.disabled = loading;
-  button.textContent = loading ? "PLEASE WAIT..." : normalText;
-}
-
-/* SHOW AND HIDE PASSWORD */
-
-document.querySelectorAll(".show-password").forEach(button => {
-  button.addEventListener("click", () => {
-    const input = document.getElementById(button.dataset.target);
-
-    if (input.type === "password") {
-      input.type = "text";
-      button.textContent = "HIDE PASSWORD";
-    } else {
-      input.type = "password";
-      button.textContent = "SHOW PASSWORD";
-    }
-  });
+/* SHOW OR HIDE PASSWORD */
+document.getElementById("togglePassword").addEventListener("click", () => {
+  const isHidden = passwordInput.type === "password";
+  passwordInput.type = isHidden ? "text" : "password";
+  document.getElementById("togglePassword").textContent =
+    isHidden ? "Hide password" : "Show password";
 });
 
-/* SWITCH FORMS */
-
-document.getElementById("showRegister").addEventListener("click", () => {
-  hideMessage(loginMessage);
-  loginCard.classList.add("hidden");
-  registerCard.classList.remove("hidden");
-});
-
-document.getElementById("showLogin").addEventListener("click", () => {
-  hideMessage(registerMessage);
-  registerCard.classList.add("hidden");
-  loginCard.classList.remove("hidden");
-});
-
-/* LOGIN */
-
-document.getElementById("loginForm").addEventListener("submit", async event => {
+/* SIGN IN */
+authForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  hideMessage(loginMessage);
-
-  const email = document.getElementById("loginEmail").value.trim();
-  const password = document.getElementById("loginPassword").value;
-  const button = document.getElementById("loginButton");
-
-  setLoading(button, true, "SIGN IN");
+  loginButton.disabled = true;
+  showMessage("Signing in...");
 
   try {
-    await signInWithEmailAndPassword(auth, email, password);
-  } catch (error) {
-    showMessage(loginMessage, error.message);
-  } finally {
-    setLoading(button, false, "SIGN IN");
-  }
-});
-
-/* REGISTRATION */
-
-document.getElementById("registerForm").addEventListener("submit", async event => {
-  event.preventDefault();
-
-  hideMessage(registerMessage);
-
-  const name = document.getElementById("registerName").value.trim();
-  const email = document.getElementById("registerEmail").value.trim();
-  const password = document.getElementById("registerPassword").value;
-
-  const button = document.getElementById("registerButton");
-
-  setLoading(button, true, "CREATE ACCOUNT");
-
-  try {
-    const result = await createUserWithEmailAndPassword(
+    await signInWithEmailAndPassword(
       auth,
-      email,
-      password
+      document.getElementById("email").value.trim(),
+      passwordInput.value
     );
-
-    await updateProfile(result.user, {
-      displayName: name
-    });
-
+    showMessage("Signed in successfully.");
   } catch (error) {
-    showMessage(registerMessage, error.message);
+    showMessage(readableError(error));
   } finally {
-    setLoading(button, false, "CREATE ACCOUNT");
+    loginButton.disabled = false;
   }
 });
 
-/* AUTHENTICATION STATE */
+/* CREATE ACCOUNT */
+registerButton.addEventListener("click", async () => {
+  const email = document.getElementById("email").value.trim();
+  const password = passwordInput.value;
 
-onAuthStateChanged(auth, user => {
-
-  if (user) {
-    loginCard.classList.add("hidden");
-    registerCard.classList.add("hidden");
-    dashboard.style.display = "block";
-
-    const name = user.displayName || user.email || "User";
-
-    document.getElementById("welcomeMessage").textContent =
-      "Welcome, " + name + ". You are signed in to BalaBase.";
-
-  } else {
-    dashboard.style.display = "none";
-    loginCard.classList.remove("hidden");
-    registerCard.classList.add("hidden");
+  if (!email || !password) {
+    showMessage("Enter your email and password first.");
+    return;
   }
 
+  registerButton.disabled = true;
+  showMessage("Creating your account...");
+
+  try {
+    await createUserWithEmailAndPassword(auth, email, password);
+    showMessage("Account created successfully.");
+  } catch (error) {
+    showMessage(readableError(error));
+  } finally {
+    registerButton.disabled = false;
+  }
+});
+
+/* SAVE USER PROFILE IN FIRESTORE */
+async function saveUserProfile(user) {
+  const userRef = doc(db, "users", user.uid);
+  const existing = await getDoc(userRef);
+
+  const profile = {
+    uid: user.uid,
+    email: user.email || "",
+    name: user.displayName || "",
+    updatedAt: serverTimestamp()
+  };
+
+  if (!existing.exists()) {
+    profile.createdAt = user.metadata.creationTime
+      ? new Date(user.metadata.creationTime)
+      : serverTimestamp();
+    profile.role = "user";
+  }
+
+  await setDoc(userRef, profile, { merge: true });
+}
+
+/* ACCOUNT DATE */
+function formatDate(dateValue) {
+  if (!dateValue) return "Not available";
+
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "Not available";
+
+  return date.toLocaleDateString("en-UG", {
+    year: "numeric",
+    month: "long",
+    day: "numeric"
+  });
+}
+
+/* DASHBOARD CONTENT */
+const modules = {
+  projects: {
+    icon:"▦",
+    title:"Projects",
+    description:"Create and organize the applications you build with BalaBase."
+  },
+  users: {
+    icon:"♙",
+    title:"Authentication",
+    description:"Manage account authentication, user profiles and access permissions."
+  },
+  database: {
+    icon:"▤",
+    title:"Database",
+    description:"Manage application data, collections, documents and queries."
+  },
+  storage: {
+    icon:"▣",
+    title:"File Storage",
+    description:"Build file upload, download and storage management services."
+  },
+  apis: {
+    icon:"⌘",
+    title:"API Management",
+    description:"Create API endpoints, manage keys and connect applications."
+  },
+  ai: {
+    icon:"✧",
+    title:"BalaBase AI Studio",
+    description:"Build AI applications using connected models, AI APIs and memory services."
+  },
+  hosting: {
+    icon:"◎",
+    title:"Hosting",
+    description:"Deploy websites and applications."
+  },
+  analytics: {
+    icon:"▥",
+    title:"Analytics",
+    description:"Monitor application activity, usage and performance."
+  },
+  settings: {
+    icon:"⚙",
+    title:"Settings",
+    description:"Configure your BalaBase account and developer preferences."
+  }
+};
+
+function renderOverview() {
+  const user = currentUser;
+
+  pageContent.innerHTML = `
+    <h1 class="welcome">Welcome to BalaBase</h1>
+    <div class="subtext">
+      Your developer workspace. Build with wisdom.
+    </div>
+
+    <div class="section">
+      <div class="section-title">Platform Overview</div>
+      <div class="cards">
+        <div class="card">
+          <div class="card-icon">▦</div>
+          <h3>Projects</h3>
+          <p>Organize your applications.</p>
+          <div class="stat">0</div>
+          <span class="module-status">Development stage</span>
+        </div>
+        <div class="card">
+          <div class="card-icon">♙</div>
+          <h3>Authentication</h3>
+          <p>Firebase authentication connection.</p>
+          <div class="stat status">Connected</div>
+          <span class="module-status">Active foundation</span>
+        </div>
+        <div class="card">
+          <div class="card-icon">▤</div>
+          <h3>Database</h3>
+          <p>Firestore database connection.</p>
+          <div class="stat status">Connected</div>
+          <span class="module-status">Foundation ready</span>
+        </div>
+        <div class="card">
+          <div class="card-icon">✧</div>
+          <h3>AI Studio</h3>
+          <p>Build and connect AI applications.</p>
+          <div class="stat">Planned</div>
+          <span class="module-status">Under development</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Your Account</div>
+      <div class="account-box">
+        <div class="account-row">
+          <span>Account email</span>
+          <span>${escapeHTML(user.email || "Not available")}</span>
+        </div>
+        <div class="account-row">
+          <span>User ID</span>
+          <span>${escapeHTML(user.uid)}</span>
+        </div>
+        <div class="account-row">
+          <span>Account created</span>
+          <span>${formatDate(user.metadata.creationTime)}</span>
+        </div>
+        <div class="account-row">
+          <span>Authentication</span>
+          <span class="status">Connected</span>
+        </div>
+        <div class="account-row">
+          <span>Profile database</span>
+          <span id="profileStatus">Checking...</span>
+        </div>
+      </div>
+      <div id="notice"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">BalaBase Services</div>
+      <div class="cards">
+        ${Object.entries(modules).map(([key,item]) => `
+          <div class="card">
+            <div class="card-icon">${item.icon}</div>
+            <h3>${item.title}</h3>
+            <p>${item.description}</p>
+            <button class="secondary module-open"
+                    data-page="${key}" style="margin-top:14px">
+              Open section
+            </button>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `;
+
+  document.getElementById("profileStatus").textContent =
+    "Profile connection pending";
+
+  document.querySelectorAll(".module-open").forEach(button => {
+    button.addEventListener("click", () => openPage(button.dataset.page));
+  });
+}
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#39;"
+  })[character]);
+}
+
+function renderModule(key) {
+  const item = modules[key];
+  if (!item) return renderOverview();
+
+  pageContent.innerHTML = `
+    <h1 class="welcome">${item.title}</h1>
+    <div class="subtext">BalaBase Developer Platform</div>
+
+    <div class="panel-message">
+      <div style="font-size:35px">${item.icon}</div>
+      <h2>${item.title}</h2>
+      <p>${item.description}</p>
+      <span class="module-status">Module under development</span>
+      <p>
+        This section is part of the BalaBase development roadmap.
+        We will build its actual backend functionality and connect it
+        to the platform in stages.
+      </p>
+      <button class="secondary" id="backButton">
+        Back to Overview
+      </button>
+    </div>
+  `;
+
+  document.getElementById("backButton").addEventListener("click", () => {
+    openPage("overview");
+  });
+}
+
+function openPage(page) {
+  currentPage = page;
+
+  document.querySelectorAll(".nav-button[data-page]").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === page);
+  });
+
+  if (page === "overview") {
+    renderOverview();
+  } else {
+    renderModule(page);
+  }
+
+  document.getElementById("sidebar").classList.remove("open");
+}
+
+/* NAVIGATION */
+document.querySelectorAll(".nav-button[data-page]").forEach(button => {
+  button.addEventListener("click", () => openPage(button.dataset.page));
+});
+
+document.getElementById("menuButton").addEventListener("click", () => {
+  document.getElementById("sidebar").classList.toggle("open");
 });
 
 /* SIGN OUT */
-
 document.getElementById("signOutButton").addEventListener("click", async () => {
-  try {
-    await signOut(auth);
-  } catch (error) {
-    alert("Unable to sign out: " + error.message);
-  }
+  await signOut(auth);
 });
 
+/* AUTHENTICATION STATE */
+onAuthStateChanged(auth, async (user) => {
+  currentUser = user;
+
+  if (user) {
+    loginScreen.classList.add("hidden");
+    dashboard.classList.remove("hidden");
+    openPage("overview");
+
+    try {
+      await saveUserProfile(user);
+
+      const status = document.getElementById("profileStatus");
+      if (status) {
+        status.textContent = "Saved successfully";
+        status.className = "status";
+      }
+    } catch (error) {
+      const status = document.getElementById("profileStatus");
+      if (status) {
+        status.textContent = "Could not save profile";
+      }
+
+      const notice = document.getElementById("notice");
+      if (notice) {
+        notice.textContent =
+          "Profile saving needs a Firestore security-rules check: " +
+          error.message;
+      }
+    }
+  } else {
+    dashboard.classList.add("hidden");
+    loginScreen.classList.remove("hidden");
+  }
+});
 </script>
 
 </body>
