@@ -6,10 +6,11 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "npm run test:database && npm run test:security && npm run test:user-store",
+    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration",
     "test:database": "node src/core/database.test.js",
     "test:security": "node src/security/security.test.js",
-    "test:user-store": "node src/security/user-store.test.js"
+    "test:user-store": "node src/security/user-store.test.js",
+    "test:registration": "node src/security/registration-service.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE"
 }
