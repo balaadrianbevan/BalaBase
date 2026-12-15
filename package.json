@@ -1,4 +1,3 @@
-
 {
   "name": "balabase",
   "version": "1.0.0",
@@ -7,7 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node src/api/server.js",
-    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api && npm run test:server && npm run test:rate-limiter && npm run test:auth-rate-limit && npm run test:rate-limit-integration && npm run test:database-routes",
+    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api && npm run test:server && npm run test:rate-limiter && npm run test:auth-rate-limit && npm run test:rate-limit-integration && npm run test:database-routes && npm run test:project-store",
     "test:database": "node src/core/database.test.js",
     "test:security": "node src/security/security.test.js",
     "test:user-store": "node src/security/user-store.test.js",
@@ -22,7 +21,8 @@
     "test:rate-limiter": "node src/security/rate-limiter.test.js",
     "test:auth-rate-limit": "node src/security/auth-rate-limit.test.js",
     "test:rate-limit-integration": "node src/api/rate-limit-integration.test.js",
-    "test:database-routes": "node src/api/database-routes.test.js"
+    "test:database-routes": "node src/api/database-routes.test.js",
+    "test:project-store": "node src/security/project-store.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE"
 }
