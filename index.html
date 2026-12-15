@@ -10,13 +10,11 @@
 :root {
   --bg:#0b1220;
   --panel:#121d2d;
-  --panel2:#172438;
   --blue:#2774d8;
   --blue2:#398df5;
   --text:#edf3fc;
   --muted:#94a5bb;
   --border:#26364c;
-  --danger:#d94b5b;
 }
 * { box-sizing:border-box; }
 body {
@@ -68,17 +66,9 @@ input,textarea {
   outline:none;
   margin:7px 0 15px;
 }
-input:focus,textarea:focus {
-  border-color:var(--blue2);
-}
-textarea {
-  min-height:110px;
-  resize:vertical;
-}
-label {
-  color:#c4d1e1;
-  font-size:13px;
-}
+input:focus,textarea:focus { border-color:var(--blue2); }
+textarea { min-height:110px; resize:vertical; }
+label { color:#c4d1e1; font-size:13px; }
 .primary {
   background:linear-gradient(135deg,var(--blue),var(--blue2));
   border:0;
@@ -87,7 +77,7 @@ label {
   border-radius:9px;
   font-weight:700;
 }
-.primary:hover { filter:brightness(1.12); }
+.primary:disabled { opacity:.6; cursor:not-allowed; }
 .secondary {
   background:#1c2b40;
   border:1px solid var(--border);
@@ -118,10 +108,7 @@ label {
 }
 .success { color:#8ee0b0; }
 
-.app {
-  min-height:100vh;
-  display:flex;
-}
+.app { min-height:100vh; display:flex; }
 .sidebar {
   width:245px;
   flex-shrink:0;
@@ -158,14 +145,8 @@ label {
   background:#1b3554;
   color:white;
 }
-.sidebar-bottom {
-  margin-top:auto;
-  padding-top:25px;
-}
-.main {
-  flex:1;
-  min-width:0;
-}
+.sidebar-bottom { margin-top:auto; padding-top:25px; }
+.main { flex:1; min-width:0; }
 .topbar {
   min-height:72px;
   display:flex;
@@ -177,21 +158,9 @@ label {
   background:#101a29;
 }
 .topbar small { color:var(--muted); }
-.content {
-  max-width:1150px;
-  margin:auto;
-  padding:28px;
-}
-.heading {
-  font-size:27px;
-  font-weight:750;
-  margin:0 0 8px;
-}
-.subheading {
-  color:var(--muted);
-  line-height:1.6;
-  margin-bottom:25px;
-}
+.content { max-width:1150px; margin:auto; padding:28px; }
+.heading { font-size:27px; font-weight:750; margin:0 0 8px; }
+.subheading { color:var(--muted); line-height:1.6; margin-bottom:25px; }
 .panel {
   background:var(--panel);
   border:1px solid var(--border);
@@ -204,11 +173,7 @@ label {
   gap:15px;
   margin:23px 0;
 }
-.stat-number {
-  font-size:29px;
-  font-weight:800;
-  margin-top:12px;
-}
+.stat-number { font-size:29px; font-weight:800; margin-top:12px; }
 .muted { color:var(--muted); }
 .project-grid {
   display:grid;
@@ -223,21 +188,11 @@ label {
   border-radius:12px;
   transition:.2s;
 }
-.project-card:hover {
-  border-color:#398df5;
-  transform:translateY(-2px);
-}
+.project-card:hover { border-color:#398df5; transform:translateY(-2px); }
 .project-card h3 { margin:0 0 9px; }
-.project-card p {
-  color:var(--muted);
-  font-size:13px;
-  line-height:1.5;
-}
-.card-actions {
-  display:flex;
-  gap:8px;
-  margin-top:17px;
-}
+.project-card p { color:var(--muted); font-size:13px; line-height:1.5; }
+.card-date { color:#8da6c4; font-size:12px; margin-top:12px; }
+.card-actions { display:flex; gap:8px; margin-top:17px; }
 .card-actions button { flex:1; }
 .workspace-header {
   display:flex;
@@ -266,10 +221,7 @@ label {
   margin-bottom:10px;
 }
 .detail-box strong { font-size:14px; }
-.section-title {
-  font-size:17px;
-  margin:0 0 16px;
-}
+.section-title { font-size:17px; margin:0 0 16px; }
 .empty {
   text-align:center;
   padding:42px 15px;
@@ -278,12 +230,7 @@ label {
   border-radius:12px;
   margin-top:18px;
 }
-.footer {
-  color:#71839a;
-  text-align:center;
-  font-size:11px;
-  padding:25px;
-}
+.footer { color:#71839a; text-align:center; font-size:11px; padding:25px; }
 .mobile-menu { display:none; }
 
 @media(max-width:760px) {
@@ -313,56 +260,39 @@ label {
     <div id="loginForm">
       <h2>Welcome Back</h2>
       <p class="muted">Sign in to your BalaBase account.</p>
-
       <label>Email address</label>
       <input id="loginEmail" type="email" placeholder="Enter your email">
-
       <label>Password</label>
       <input id="loginPassword" type="password" placeholder="Enter your password">
-
       <div id="loginMessage" class="message"></div>
       <button class="primary full" id="loginButton" onclick="login()">Sign In</button>
-
-      <div class="auth-switch" onclick="showRegister()">
-        Don't have an account? Create one
-      </div>
+      <div class="auth-switch" onclick="showRegister()">Don't have an account? Create one</div>
     </div>
 
     <div id="registerForm" class="hidden">
       <h2>Create Account</h2>
       <p class="muted">Start building with BalaBase.</p>
-
       <label>Your name</label>
       <input id="registerName" type="text" placeholder="Enter your name">
-
       <label>Email address</label>
       <input id="registerEmail" type="email" placeholder="Enter your email">
-
       <label>Password</label>
       <input id="registerPassword" type="password" placeholder="Create a password">
-
       <div id="registerMessage" class="message"></div>
       <button class="primary full" id="registerButton" onclick="register()">Create Account</button>
-
-      <div class="auth-switch" onclick="showLogin()">
-        Already have an account? Sign in
-      </div>
+      <div class="auth-switch" onclick="showLogin()">Already have an account? Sign in</div>
     </div>
   </div>
 </section>
 
 <div id="app" class="app hidden">
-
   <aside id="sidebar" class="sidebar">
     <div class="side-brand">BALABASE</div>
-
     <div class="nav-label">PLATFORM</div>
     <button class="nav-btn active" onclick="showPage('overview')">Overview</button>
     <button class="nav-btn" onclick="showPage('projects')">My Projects</button>
-
     <div class="nav-label">ACCOUNT</div>
     <button class="nav-btn" onclick="showPage('account')">My Account</button>
-
     <div class="sidebar-bottom">
       <button class="nav-btn" onclick="logout()">Sign Out</button>
       <div class="footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div>
@@ -382,11 +312,9 @@ label {
     </header>
 
     <section class="content">
-
       <div id="overviewPage">
         <h1 class="heading">Welcome to BalaBase</h1>
         <p class="subheading">Your platform for building and managing software projects.</p>
-
         <div class="stats">
           <div class="panel">
             <div class="muted">Your Projects</div>
@@ -397,7 +325,6 @@ label {
             <div class="stat-number" style="font-size:20px">Connected</div>
           </div>
         </div>
-
         <div class="panel">
           <h2 class="section-title">Start building</h2>
           <p class="muted">Create a project to begin managing your applications and services.</p>
@@ -416,13 +343,10 @@ label {
 
         <div id="createProjectPanel" class="panel hidden">
           <h2 class="section-title">Create a project</h2>
-
           <label>Project name</label>
           <input id="newProjectName" maxlength="60" placeholder="Enter project name">
-
           <label>Description</label>
           <textarea id="newProjectDescription" maxlength="500" placeholder="What will this project do?"></textarea>
-
           <div id="createMessage" class="message"></div>
           <button class="primary" id="createButton" onclick="createProject()">Create Project</button>
           <button class="secondary" onclick="hideCreateProject()">Cancel</button>
@@ -446,11 +370,15 @@ label {
             <strong id="workspaceId"></strong>
           </div>
           <div class="detail-box">
-            <small>Created</small>
+            <small>Created On</small>
             <strong id="workspaceCreated"></strong>
           </div>
           <div class="detail-box">
-            <small>Project status</small>
+            <small>Last Updated</small>
+            <strong id="workspaceUpdated"></strong>
+          </div>
+          <div class="detail-box">
+            <small>Project Status</small>
             <strong>Created</strong>
           </div>
         </div>
@@ -459,10 +387,8 @@ label {
           <h2 class="section-title">Project information</h2>
           <label>Project name</label>
           <input id="editProjectName" maxlength="60">
-
           <label>Project description</label>
           <textarea id="editProjectDescription" maxlength="500"></textarea>
-
           <div id="editMessage" class="message"></div>
           <button class="primary" id="saveProjectButton" onclick="saveProject()">Save Changes</button>
         </div>
@@ -485,7 +411,6 @@ label {
           <button class="secondary" onclick="logout()">Sign Out</button>
         </div>
       </div>
-
     </section>
   </main>
 </div>
@@ -542,6 +467,15 @@ function message(id,text,isSuccess=false) {
   el.className = isSuccess ? "message success" : "message";
 }
 
+function formatDate(timestamp) {
+  if (!timestamp) return "Date unavailable";
+  const date = timestamp.toDate
+    ? timestamp.toDate()
+    : new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return date.toLocaleString();
+}
+
 window.showLogin = function() {
   $("loginForm").classList.remove("hidden");
   $("registerForm").classList.add("hidden");
@@ -587,7 +521,6 @@ window.register = async function() {
     message("registerMessage","Complete all the fields.");
     return;
   }
-
   if (password.length < 6) {
     message("registerMessage","Password must contain at least 6 characters.");
     return;
@@ -655,6 +588,7 @@ onAuthStateChanged(auth,async user => {
 
       await loadProjects();
       showPage("overview",false);
+
     } catch(error) {
       alert("Could not load your BalaBase data: " + error.message);
     }
@@ -679,7 +613,6 @@ async function loadProjects() {
   if (!currentUser) return;
 
   const snapshot = await getDocs(getProjectsCollection());
-
   projects = snapshot.docs.map(item => ({
     id:item.id,
     ...item.data()
@@ -719,6 +652,10 @@ function displayProjects() {
     description.textContent =
       project.description || "No description provided.";
 
+    const date = document.createElement("div");
+    date.className = "card-date";
+    date.textContent = "Created: " + formatDate(project.createdAt);
+
     const actions = document.createElement("div");
     actions.className = "card-actions";
 
@@ -733,7 +670,7 @@ function displayProjects() {
     remove.onclick = () => deleteProject(project.id);
 
     actions.append(open,remove);
-    card.append(title,description,actions);
+    card.append(title,description,date,actions);
     container.appendChild(card);
   });
 }
@@ -784,7 +721,7 @@ window.createProject = async function() {
 
     await loadProjects();
     hideCreateProject();
-    openProject(projectRef.id);
+    await openProject(projectRef.id);
 
   } catch(error) {
     message("createMessage","Could not create project: " + error.message);
@@ -810,14 +747,21 @@ window.openProject = async function(projectId) {
     currentProjectId = projectId;
     currentProject = {id:snapshot.id,...snapshot.data()};
 
-    $("workspaceName").textContent = currentProject.name || "Untitled project";
+    $("workspaceName").textContent =
+      currentProject.name || "Untitled project";
     $("workspaceId").textContent = projectId;
-    $("workspaceCreated").textContent = formatDate(currentProject.createdAt);
-    $("editProjectName").value = currentProject.name || "";
-    $("editProjectDescription").value = currentProject.description || "";
-    message("editMessage","");
+    $("workspaceCreated").textContent =
+      formatDate(currentProject.createdAt);
+    $("workspaceUpdated").textContent =
+      formatDate(currentProject.updatedAt);
 
+    $("editProjectName").value = currentProject.name || "";
+    $("editProjectDescription").value =
+      currentProject.description || "";
+
+    message("editMessage","");
     showPage("workspace");
+
   } catch(error) {
     alert("Could not open project: " + error.message);
   }
@@ -858,13 +802,19 @@ window.saveProject = async function() {
       updatedAt:serverTimestamp()
     });
 
-    currentProject.name = name;
-    currentProject.description = description;
+    await loadProjects();
+
+    const refreshed = await getDoc(projectRef);
+    currentProject = {id:refreshed.id,...refreshed.data()};
 
     $("workspaceName").textContent = name;
+    $("workspaceCreated").textContent =
+      formatDate(currentProject.createdAt);
+    $("workspaceUpdated").textContent =
+      formatDate(currentProject.updatedAt);
+
     message("editMessage","Project changes saved successfully.",true);
 
-    await loadProjects();
   } catch(error) {
     message("editMessage","Could not save changes: " + error.message);
   } finally {
@@ -901,16 +851,6 @@ window.deleteCurrentProject = async function() {
   await deleteProject(currentProjectId);
 };
 
-function formatDate(timestamp) {
-  if (!timestamp) return "Date unavailable";
-
-  const date = timestamp.toDate
-    ? timestamp.toDate()
-    : new Date(timestamp);
-
-  return date.toLocaleString();
-}
-
 window.copyProjectId = async function() {
   if (!currentProjectId) return;
 
@@ -918,13 +858,12 @@ window.copyProjectId = async function() {
     await navigator.clipboard.writeText(currentProjectId);
     alert("Project ID copied.");
   } catch(error) {
-    alert("Copy is unavailable in this browser. Project ID: " + currentProjectId);
+    alert("Copy is unavailable. Project ID: " + currentProjectId);
   }
 };
 
 window.showPage = function(page,remember=true) {
   const pages = ["overview","projects","workspace","account"];
-
   if (!pages.includes(page)) return;
 
   pages.forEach(p => {
@@ -950,33 +889,13 @@ window.toggleSidebar = function() {
   $("sidebar").classList.toggle("open");
 };
 
-// Phone/browser back-button navigation.
+// Browser and phone Back button navigation.
 history.replaceState(
   {balabase:true,page:"overview"},
   "",
   "#overview"
 );
 
-function navigateToPage(page) {
-  history.pushState(
-    {balabase:true,page},
-    "",
-    "#" + page
-  );
-  window.showPage(page);
-}
-
-window.addEventListener("popstate",event => {
-  const page = event.state?.page;
-
-  if (page && $(page + "Page")) {
-    window.showPage(page);
-  } else {
-    window.showPage("overview");
-  }
-});
-
-// Keep the navigation buttons connected to browser history.
 const originalShowPage = window.showPage;
 
 window.showPage = function(page,remember=true) {
@@ -990,6 +909,14 @@ window.showPage = function(page,remember=true) {
   }
 };
 
+window.addEventListener("popstate",event => {
+  const page = event.state?.page;
+  if (page && $(page + "Page")) {
+    originalShowPage(page,false);
+  } else {
+    originalShowPage("overview",false);
+  }
+});
 </script>
 </body>
 </html>
