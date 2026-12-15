@@ -6,14 +6,15 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset",
+    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service",
     "test:database": "node src/core/database.test.js",
     "test:security": "node src/security/security.test.js",
     "test:user-store": "node src/security/user-store.test.js",
     "test:registration": "node src/security/registration-service.test.js",
     "test:login": "node src/security/login-service.test.js",
     "test:logout": "node src/security/logout-service.test.js",
-    "test:password-reset": "node src/security/password-reset.test.js"
+    "test:password-reset": "node src/security/password-reset.test.js",
+    "test:password-reset-service": "node src/security/password-reset-service.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE"
 }
