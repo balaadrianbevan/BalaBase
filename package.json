@@ -2,10 +2,12 @@
 {
   "name": "balabase",
   "version": "1.0.0",
-  "description": "BalaBase independent backend platform",
-  "main": "server.js",
+  "description": "BALABASE Independent Cloud Database Platform",
+  "type": "module",
+  "private": true,
   "scripts": {
-    "start": "node server.js"
+    "test": "node src/core/database.test.js",
+    "test:database": "node src/core/database.test.js"
   },
-  "license": "UNLICENSED"
+  "copyright": "Copyright (c) 2026 BALABASE"
 }
