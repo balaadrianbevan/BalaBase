@@ -14,10 +14,7 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import {
-  mkdirSync,
-  chmodSync
-} from "node:fs";
+import { mkdirSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -94,24 +91,17 @@ export class SQLiteProjectStore {
 
     this.insertProject = this.db.prepare(`
       INSERT INTO projects (
-        id,
-        name,
-        owner_user_id,
-        created_at,
-        updated_at
+        id, name, owner_user_id, created_at, updated_at
       )
       VALUES (?, ?, ?, ?, ?)
     `);
 
     this.findProject = this.db.prepare(`
-      SELECT *
-      FROM projects
-      WHERE id = ?
+      SELECT * FROM projects WHERE id = ?
     `);
 
     this.findProjectsByOwner = this.db.prepare(`
-      SELECT *
-      FROM projects
+      SELECT * FROM projects
       WHERE owner_user_id = ?
       ORDER BY created_at DESC
     `);
@@ -132,25 +122,19 @@ export class SQLiteProjectStore {
     `);
 
     this.deleteProjectStatement = this.db.prepare(`
-      DELETE FROM projects
-      WHERE id = ?
+      DELETE FROM projects WHERE id = ?
     `);
 
     this.insertMember = this.db.prepare(`
       INSERT INTO project_members (
-        project_id,
-        user_id,
-        role,
-        created_at
+        project_id, user_id, role, created_at
       )
       VALUES (?, ?, ?, ?)
     `);
 
     this.findMember = this.db.prepare(`
-      SELECT *
-      FROM project_members
-      WHERE project_id = ?
-        AND user_id = ?
+      SELECT * FROM project_members
+      WHERE project_id = ? AND user_id = ?
     `);
 
     this.findMembers = this.db.prepare(`
@@ -163,16 +147,13 @@ export class SQLiteProjectStore {
     this.updateMemberRole = this.db.prepare(`
       UPDATE project_members
       SET role = ?
-      WHERE project_id = ?
-        AND user_id = ?
+      WHERE project_id = ? AND user_id = ?
     `);
 
-    // FIX: Use a different property name so it
-    // does not overwrite the removeMember() method.
+    // Keep the SQL statement separate from the method.
     this.removeMemberStatement = this.db.prepare(`
       DELETE FROM project_members
-      WHERE project_id = ?
-        AND user_id = ?
+      WHERE project_id = ? AND user_id = ?
     `);
   }
 
@@ -205,9 +186,7 @@ export class SQLiteProjectStore {
   }
 
   validateRole(role) {
-    const allowed = ["owner", "editor", "viewer"];
-
-    if (!allowed.includes(role)) {
+    if (!["owner", "editor", "viewer"].includes(role)) {
       throw new ProjectStoreError(
         "Invalid project role.",
         "INVALID_PROJECT_ROLE"
@@ -228,24 +207,17 @@ export class SQLiteProjectStore {
 
     try {
       this.insertProject.run(
-        id,
-        cleanName,
-        ownerUserId,
-        now,
-        now
+        id, cleanName, ownerUserId, now, now
       );
 
       this.insertMember.run(
-        id,
-        ownerUserId,
-        "owner",
-        now
+        id, ownerUserId, "owner", now
       );
 
       this.db.exec("COMMIT");
 
       return this.getProject(id);
-    } catch (error) {
+    } catch {
       this.db.exec("ROLLBACK");
 
       throw new ProjectStoreError(
@@ -257,21 +229,16 @@ export class SQLiteProjectStore {
 
   getProject(projectId) {
     this.validateId(projectId, "project ID");
-
-    const project = this.findProject.get(projectId);
-
-    return project || null;
+    return this.findProject.get(projectId) || null;
   }
 
   listProjectsByOwner(ownerUserId) {
     this.validateId(ownerUserId, "owner user ID");
-
     return this.findProjectsByOwner.all(ownerUserId);
   }
 
   listProjectsForMember(userId) {
     this.validateId(userId, "user ID");
-
     return this.findProjectsForMember.all(userId);
   }
 
@@ -290,9 +257,7 @@ export class SQLiteProjectStore {
     }
 
     this.updateProjectStatement.run(
-      cleanName,
-      Date.now(),
-      projectId
+      cleanName, Date.now(), projectId
     );
 
     return this.getProject(projectId);
@@ -313,10 +278,7 @@ export class SQLiteProjectStore {
 
     this.deleteProjectStatement.run(projectId);
 
-    return {
-      success: true,
-      projectId
-    };
+    return { success: true, projectId };
   }
 
   addMember(projectId, ownerUserId, memberUserId, role) {
@@ -349,10 +311,7 @@ export class SQLiteProjectStore {
     }
 
     this.insertMember.run(
-      projectId,
-      memberUserId,
-      cleanRole,
-      Date.now()
+      projectId, memberUserId, cleanRole, Date.now()
     );
 
     return this.findMember.get(projectId, memberUserId);
@@ -378,12 +337,7 @@ export class SQLiteProjectStore {
       );
     }
 
-    const membership = this.getMember(
-      projectId,
-      requestingUserId
-    );
-
-    if (!membership) {
+    if (!this.getMember(projectId, requestingUserId)) {
       throw new ProjectStoreError(
         "You are not a member of this project.",
         "PROJECT_ACCESS_DENIED"
@@ -394,10 +348,7 @@ export class SQLiteProjectStore {
   }
 
   changeMemberRole(
-    projectId,
-    ownerUserId,
-    memberUserId,
-    newRole
+    projectId, ownerUserId, memberUserId, newRole
   ) {
     this.validateId(projectId, "project ID");
     this.validateId(ownerUserId, "owner user ID");
@@ -420,9 +371,7 @@ export class SQLiteProjectStore {
       );
     }
 
-    const member = this.getMember(projectId, memberUserId);
-
-    if (!member) {
+    if (!this.getMember(projectId, memberUserId)) {
       throw new ProjectStoreError(
         "Project member not found.",
         "MEMBER_NOT_FOUND"
@@ -430,9 +379,7 @@ export class SQLiteProjectStore {
     }
 
     this.updateMemberRole.run(
-      cleanRole,
-      projectId,
-      memberUserId
+      cleanRole, projectId, memberUserId
     );
 
     return this.getMember(projectId, memberUserId);
@@ -459,10 +406,8 @@ export class SQLiteProjectStore {
       );
     }
 
-    // FIX: Call the renamed SQL statement.
     const result = this.removeMemberStatement.run(
-      projectId,
-      memberUserId
+      projectId, memberUserId
     );
 
     if (result.changes === 0) {
