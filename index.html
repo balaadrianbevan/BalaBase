@@ -80,7 +80,8 @@ body {
   margin-top: 7px;
 }
 
-/* MINIMAL OPENING DOOR LOGO */
+/* MINIMAL OPENING DOOR */
+
 .logo {
   width: 86px;
   height: 86px;
@@ -99,7 +100,6 @@ body {
 
 .door-opening {
   fill: var(--surface-light);
-  opacity: .85;
 }
 
 .open-door {
@@ -107,28 +107,18 @@ body {
   stroke: var(--primary);
   stroke-width: 2.5;
   stroke-linejoin: round;
+  transform-box: view-box;
   transform-origin: 29px 16px;
-  animation: doorOpen 1.4s ease-out both;
-}
-
-.door-light {
-  fill: var(--primary);
-  opacity: .16;
-  animation: lightAppear 1.4s ease-out both;
+  animation: doorOpen 1.5s ease-in-out forwards;
 }
 
 @keyframes doorOpen {
-  from {
-    transform: perspective(200px) rotateY(0deg);
+  0% {
+    transform: skewY(0deg) scaleX(1);
   }
-  to {
-    transform: perspective(200px) rotateY(-48deg);
+  100% {
+    transform: skewY(-13deg) scaleX(.65);
   }
-}
-
-@keyframes lightAppear {
-  from { opacity: 0; }
-  to { opacity: .16; }
 }
 
 .forward {
@@ -301,8 +291,9 @@ input:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .open-door, .door-light {
+  .open-door {
     animation: none;
+    transform: skewY(-13deg) scaleX(.65);
   }
 }
 </style>
@@ -312,180 +303,177 @@ input:focus {
 
 <main class="container">
 
-  <header class="brand">
-    <div class="brand-name">BalaBase</div>
-    <div class="motto">Build With Wisdom</div>
+<header class="brand">
+  <div class="brand-name">BalaBase</div>
+  <div class="motto">Build With Wisdom</div>
 
-    <!-- SIMPLE OPENING DOOR -->
-    <svg class="logo" viewBox="0 0 100 100"
-         xmlns="http://www.w3.org/2000/svg"
-         role="img" aria-label="A simple opening door">
+  <svg class="logo" viewBox="0 0 100 100"
+       xmlns="http://www.w3.org/2000/svg"
+       role="img" aria-label="An opening door">
 
-      <!-- Doorway -->
-      <path class="door-opening"
-            d="M29 85 V16 H75 V85 Z"/>
+    <path class="door-opening"
+          d="M29 85 V16 H75 V85 Z"/>
 
-      <!-- Light inside the doorway -->
-      <path class="door-light"
-            d="M29 16 L75 16 L75 85 L29 85 Z"/>
+    <path class="door-frame"
+          d="M29 85 V16 H75 V85"/>
 
-      <!-- Door frame -->
-      <path class="door-frame"
-            d="M29 85 V16 H75 V85"/>
+    <path class="open-door"
+          d="M29 16 L70 16 L70 85 L29 85 Z"/>
 
-      <!-- Door panel opening inward -->
-      <path class="open-door"
-            d="M29 16 L62 25 L62 77 L29 85 Z"/>
+  </svg>
 
-    </svg>
+  <div class="forward">LET'S GO FORWARD</div>
+</header>
 
-    <div class="forward">LET'S GO FORWARD</div>
-  </header>
+<!-- LOGIN -->
 
-  <!-- LOGIN SECTION -->
-  <section class="card" id="loginCard">
+<section class="card" id="loginCard">
 
-    <h2>Welcome Back</h2>
+  <h2>Welcome Back</h2>
 
-    <p class="description">
-      Sign in to continue to your BalaBase account.
-    </p>
+  <p class="description">
+    Sign in to continue to your BalaBase account.
+  </p>
 
-    <div class="message" id="loginMessage"></div>
+  <div class="message" id="loginMessage"></div>
 
-    <form id="loginForm">
+  <form id="loginForm">
 
-      <div class="field">
-        <label for="loginEmail">Email Address</label>
-        <input
-          type="email"
-          id="loginEmail"
-          placeholder="Enter your email"
-          autocomplete="email"
-          required>
-      </div>
-
-      <div class="field">
-        <label for="loginPassword">Password</label>
-
-        <div class="password-wrap">
-          <input
-            type="password"
-            id="loginPassword"
-            placeholder="Enter your password"
-            autocomplete="current-password"
-            required>
-
-          <button
-            type="button"
-            class="show-password"
-            data-target="loginPassword">
-            SHOW PASSWORD
-          </button>
-        </div>
-      </div>
-
-      <button type="submit" class="primary-button" id="loginButton">
-        SIGN IN
-      </button>
-
-    </form>
-
-    <div class="switch-text">
-      Don't have an account?
-      <button type="button" id="showRegister">Create Account</button>
+    <div class="field">
+      <label for="loginEmail">Email Address</label>
+      <input
+        type="email"
+        id="loginEmail"
+        placeholder="Enter your email"
+        autocomplete="email"
+        required>
     </div>
 
-  </section>
+    <div class="field">
+      <label for="loginPassword">Password</label>
 
-  <!-- REGISTRATION SECTION -->
-  <section class="card hidden" id="registerCard">
-
-    <h2>Create Account</h2>
-
-    <p class="description">
-      Create your BalaBase account to get started.
-    </p>
-
-    <div class="message" id="registerMessage"></div>
-
-    <form id="registerForm">
-
-      <div class="field">
-        <label for="registerName">Full Name</label>
+      <div class="password-wrap">
         <input
-          type="text"
-          id="registerName"
-          placeholder="Enter your name"
-          autocomplete="name"
+          type="password"
+          id="loginPassword"
+          placeholder="Enter your password"
+          autocomplete="current-password"
           required>
+
+        <button type="button"
+                class="show-password"
+                data-target="loginPassword">
+          SHOW PASSWORD
+        </button>
       </div>
-
-      <div class="field">
-        <label for="registerEmail">Email Address</label>
-        <input
-          type="email"
-          id="registerEmail"
-          placeholder="Enter your email"
-          autocomplete="email"
-          required>
-      </div>
-
-      <div class="field">
-        <label for="registerPassword">Create Password</label>
-
-        <div class="password-wrap">
-          <input
-            type="password"
-            id="registerPassword"
-            placeholder="Create a password"
-            autocomplete="new-password"
-            minlength="6"
-            required>
-
-          <button
-            type="button"
-            class="show-password"
-            data-target="registerPassword">
-            SHOW PASSWORD
-          </button>
-        </div>
-      </div>
-
-      <button type="submit" class="primary-button" id="registerButton">
-        CREATE ACCOUNT
-      </button>
-
-    </form>
-
-    <div class="switch-text">
-      Already have an account?
-      <button type="button" id="showLogin">Sign In</button>
     </div>
 
-  </section>
-
-  <!-- DASHBOARD -->
-  <section class="card dashboard" id="dashboard">
-
-    <h2>Welcome to BalaBase</h2>
-
-    <p id="welcomeMessage">
-      You are signed in.
-    </p>
-
-    <p>
-      Your BalaBase account is connected.
-      This is the beginning of building with wisdom.
-    </p>
-
-    <button type="button"
+    <button type="submit"
             class="primary-button"
-            id="signOutButton">
-      SIGN OUT
+            id="loginButton">
+      SIGN IN
     </button>
 
-  </section>
+  </form>
+
+  <div class="switch-text">
+    Don't have an account?
+    <button type="button" id="showRegister">Create Account</button>
+  </div>
+
+</section>
+
+<!-- REGISTRATION -->
+
+<section class="card hidden" id="registerCard">
+
+  <h2>Create Account</h2>
+
+  <p class="description">
+    Create your BalaBase account to get started.
+  </p>
+
+  <div class="message" id="registerMessage"></div>
+
+  <form id="registerForm">
+
+    <div class="field">
+      <label for="registerName">Full Name</label>
+      <input
+        type="text"
+        id="registerName"
+        placeholder="Enter your name"
+        autocomplete="name"
+        required>
+    </div>
+
+    <div class="field">
+      <label for="registerEmail">Email Address</label>
+      <input
+        type="email"
+        id="registerEmail"
+        placeholder="Enter your email"
+        autocomplete="email"
+        required>
+    </div>
+
+    <div class="field">
+      <label for="registerPassword">Create Password</label>
+
+      <div class="password-wrap">
+        <input
+          type="password"
+          id="registerPassword"
+          placeholder="Create a password"
+          autocomplete="new-password"
+          minlength="6"
+          required>
+
+        <button type="button"
+                class="show-password"
+                data-target="registerPassword">
+          SHOW PASSWORD
+        </button>
+      </div>
+    </div>
+
+    <button type="submit"
+            class="primary-button"
+            id="registerButton">
+      CREATE ACCOUNT
+    </button>
+
+  </form>
+
+  <div class="switch-text">
+    Already have an account?
+    <button type="button" id="showLogin">Sign In</button>
+  </div>
+
+</section>
+
+<!-- DASHBOARD -->
+
+<section class="card dashboard" id="dashboard">
+
+  <h2>Welcome to BalaBase</h2>
+
+  <p id="welcomeMessage">
+    You are signed in.
+  </p>
+
+  <p>
+    Your BalaBase account is connected.
+    This is the beginning of building with wisdom.
+  </p>
+
+  <button type="button"
+          class="primary-button"
+          id="signOutButton">
+    SIGN OUT
+  </button>
+
+</section>
 
 </main>
 
@@ -497,7 +485,7 @@ input:focus {
 <script type="module">
 
 import { initializeApp }
-  from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 
 import {
   getAuth,
@@ -508,8 +496,10 @@ import {
   updateProfile
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
+/* YOUR BALABASE FIREBASE CONFIGURATION */
+
 const firebaseConfig = {
-  apiKey: "AIzaSyCyPJbFi-83XYET84fJ2tNVVyH_LlOYzmw",
+  apiKey: "AIzaSyCyPJbFi-83XYET84Jj2tNVVyH_LlOYzmw",
   authDomain: "balabase-90eca.firebaseapp.com",
   projectId: "balabase-90eca",
   storageBucket: "balabase-90eca.firebasestorage.app",
@@ -542,7 +532,7 @@ function setLoading(button, loading, normalText) {
   button.textContent = loading ? "PLEASE WAIT..." : normalText;
 }
 
-/* PASSWORD VISIBILITY */
+/* SHOW AND HIDE PASSWORD */
 
 document.querySelectorAll(".show-password").forEach(button => {
   button.addEventListener("click", () => {
@@ -558,7 +548,7 @@ document.querySelectorAll(".show-password").forEach(button => {
   });
 });
 
-/* SWITCH BETWEEN LOGIN AND REGISTRATION */
+/* SWITCH FORMS */
 
 document.getElementById("showRegister").addEventListener("click", () => {
   hideMessage(loginMessage);
@@ -594,7 +584,7 @@ document.getElementById("loginForm").addEventListener("submit", async event => {
   }
 });
 
-/* CREATE ACCOUNT */
+/* REGISTRATION */
 
 document.getElementById("registerForm").addEventListener("submit", async event => {
   event.preventDefault();
