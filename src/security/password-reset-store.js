@@ -2,7 +2,7 @@
 /*
  * BALABASE SQLITE PASSWORD RESET STORE
  * Module: Persistent Password Reset Storage
- * Version: 1.0.0
+ * Version: 1.0.1
  * Created: 15 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -70,7 +70,7 @@ export class SQLitePasswordResetStore {
     try {
       chmodSync(databasePath, 0o600);
     } catch {
-      // File permission changes may not be supported
+      // Permission changes may not be supported
       // on every operating system.
     }
 
@@ -84,8 +84,10 @@ export class SQLitePasswordResetStore {
       VALUES (?, ?, ?, ?)
     `);
 
+    // Include token_hash so tests and internal
+    // storage operations can verify hashed storage.
     this.findStatement = this.db.prepare(`
-      SELECT user_id, expires_at
+      SELECT token_hash, user_id, expires_at
       FROM password_reset_tokens
       WHERE token_hash = ?
     `);
@@ -152,7 +154,8 @@ export class SQLitePasswordResetStore {
         return null;
       }
 
-      // Delete the token regardless of whether it expired.
+      // Remove the token before returning its owner.
+      // This makes successful consumption one-time.
       this.deleteTokenStatement.run(tokenHash);
 
       this.db.exec("COMMIT");
