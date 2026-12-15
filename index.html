@@ -4,288 +4,662 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BalaBase | Backend Platform</title>
+<meta name="theme-color" content="#101925">
+<title>BalaBase — Build With Wisdom</title>
 
 <style>
-*{box-sizing:border-box}
-body{
- margin:0;
- background:#0b1020;
- color:#f4f7ff;
- font-family:Arial,sans-serif;
- min-height:100vh;
- display:grid;
- place-items:center;
- padding:20px
+:root {
+  color-scheme: dark;
+  --background: #101925;
+  --surface: #192636;
+  --surface-light: #26394d;
+  --text: #edf3fa;
+  --muted: #a5b4c5;
+  --primary: #79afe8;
+  --primary-hover: #9bc8f4;
+  --border: #35495f;
+  --input: #111e2c;
+  --message: #26394d;
 }
-.container{
- width:100%;
- max-width:430px;
- background:#151d32;
- border:1px solid #293653;
- border-radius:18px;
- padding:28px;
- box-shadow:0 15px 45px #0005
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --background: #edf3f9;
+    --surface: #ffffff;
+    --surface-light: #e5edf6;
+    --text: #17283a;
+    --muted: #62758a;
+    --primary: #286da9;
+    --primary-hover: #195a94;
+    --border: #cfdae6;
+    --input: #f5f8fc;
+    --message: #e5edf6;
+  }
 }
-.logo{
- font-size:30px;
- font-weight:bold;
- color:#69a7ff;
- text-align:center
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
 }
-.tag{
- text-align:center;
- color:#9eacc6;
- margin:9px 0 25px
+
+body {
+  min-height: 100vh;
+  background: var(--background);
+  color: var(--text);
+  font-family: Arial, Helvetica, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 25px 16px;
+  transition: background .3s, color .3s;
 }
-h2{font-size:21px;margin-bottom:8px}
-p{color:#aebbd2;font-size:14px;line-height:1.5}
-input{
- width:100%;
- padding:14px;
- margin:8px 0;
- background:#0c1426;
- border:1px solid #344362;
- border-radius:9px;
- color:white;
- font-size:15px
+
+.container {
+  width: 100%;
+  max-width: 430px;
+  margin: auto;
 }
-button{
- width:100%;
- padding:14px;
- margin-top:12px;
- background:#397ff0;
- color:white;
- border:0;
- border-radius:9px;
- font-size:15px;
- font-weight:bold;
- cursor:pointer
+
+.brand {
+  text-align: center;
+  margin-bottom: 28px;
 }
-button.secondary{background:#263652}
-button:disabled{opacity:.6}
-#message{min-height:25px;font-size:13px;color:#ffcf70}
-#dashboard{display:none}
-.small{text-align:center;margin-top:20px}
-a{color:#75aaff;cursor:pointer}
+
+.brand-name {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: -1.5px;
+}
+
+.motto {
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 2px;
+  margin-top: 7px;
+}
+
+/* MINIMAL OPENING DOOR LOGO */
+.logo {
+  width: 86px;
+  height: 86px;
+  margin: 20px auto 13px;
+  display: block;
+  overflow: visible;
+}
+
+.door-frame {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.door-opening {
+  fill: var(--surface-light);
+  opacity: .85;
+}
+
+.open-door {
+  fill: var(--surface);
+  stroke: var(--primary);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  transform-origin: 29px 16px;
+  animation: doorOpen 1.4s ease-out both;
+}
+
+.door-light {
+  fill: var(--primary);
+  opacity: .16;
+  animation: lightAppear 1.4s ease-out both;
+}
+
+@keyframes doorOpen {
+  from {
+    transform: perspective(200px) rotateY(0deg);
+  }
+  to {
+    transform: perspective(200px) rotateY(-48deg);
+  }
+}
+
+@keyframes lightAppear {
+  from { opacity: 0; }
+  to { opacity: .16; }
+}
+
+.forward {
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 3px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 27px 23px;
+  box-shadow: 0 12px 35px rgba(0,0,0,.12);
+}
+
+.card h2 {
+  font-size: 23px;
+  margin-bottom: 8px;
+}
+
+.description {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 24px;
+}
+
+.field {
+  margin-bottom: 17px;
+}
+
+.field label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+input {
+  width: 100%;
+  padding: 14px;
+  background: var(--input);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 15px;
+  outline: none;
+}
+
+input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(109,169,232,.12);
+}
+
+.password-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.password-wrap input {
+  width: 100%;
+  padding: 14px;
+}
+
+.show-password {
+  align-self: flex-end;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 5px 0;
+  margin-right: 2px;
+}
+
+.show-password:hover {
+  color: var(--primary-hover);
+}
+
+.primary-button {
+  width: 100%;
+  padding: 15px;
+  border: none;
+  border-radius: 9px;
+  background: var(--primary);
+  color: #071525;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  margin-top: 8px;
+  transition: .2s;
+}
+
+.primary-button:hover {
+  background: var(--primary-hover);
+}
+
+.primary-button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
+
+.switch-text {
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 21px;
+}
+
+.switch-text button {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.message {
+  display: none;
+  padding: 11px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--message);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.dashboard {
+  display: none;
+}
+
+.dashboard p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 12px 0 20px;
+}
+
+.footer {
+  text-align: center;
+  margin-top: 35px;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  line-height: 2;
+}
+
+.footer span {
+  display: block;
+}
+
+.hidden {
+  display: none !important;
+}
+
+@media (max-width: 380px) {
+  .brand-name {
+    font-size: 31px;
+  }
+
+  .card {
+    padding: 23px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .open-door, .door-light {
+    animation: none;
+  }
+}
 </style>
 </head>
 
 <body>
-<div class="container">
 
-<div class="logo">BalaBase</div>
-<div class="tag">Your backend. Your platform.</div>
+<main class="container">
 
-<section id="auth">
+  <header class="brand">
+    <div class="brand-name">BalaBase</div>
+    <div class="motto">Build With Wisdom</div>
 
-<h2 id="heading">Welcome back</h2>
-<p id="description">Sign in to your BalaBase account.</p>
+    <!-- SIMPLE OPENING DOOR -->
+    <svg class="logo" viewBox="0 0 100 100"
+         xmlns="http://www.w3.org/2000/svg"
+         role="img" aria-label="A simple opening door">
 
-<input
- id="email"
- type="email"
- placeholder="Email address"
- autocomplete="email"
->
+      <!-- Doorway -->
+      <path class="door-opening"
+            d="M29 85 V16 H75 V85 Z"/>
 
-<input
- id="password"
- type="password"
- placeholder="Password"
- autocomplete="current-password"
->
+      <!-- Light inside the doorway -->
+      <path class="door-light"
+            d="M29 16 L75 16 L75 85 L29 85 Z"/>
 
-<button id="mainButton" onclick="authenticate()">
-Sign In
-</button>
+      <!-- Door frame -->
+      <path class="door-frame"
+            d="M29 85 V16 H75 V85"/>
 
-<button class="secondary" onclick="toggleMode()">
-Create Account
-</button>
+      <!-- Door panel opening inward -->
+      <path class="open-door"
+            d="M29 16 L62 25 L62 77 L29 85 Z"/>
 
-<div class="small">
-<a onclick="toggleMode()" id="switchText">
-New to BalaBase? Register
-</a>
-</div>
+    </svg>
 
-<p id="message"></p>
+    <div class="forward">LET'S GO FORWARD</div>
+  </header>
 
-</section>
+  <!-- LOGIN SECTION -->
+  <section class="card" id="loginCard">
 
-<section id="dashboard">
+    <h2>Welcome Back</h2>
 
-<h2>Welcome to BalaBase!</h2>
-<p>You are successfully authenticated.</p>
-<p id="accountEmail"></p>
+    <p class="description">
+      Sign in to continue to your BalaBase account.
+    </p>
 
-<button onclick="logout()">Sign Out</button>
+    <div class="message" id="loginMessage"></div>
 
-</section>
+    <form id="loginForm">
 
-</div>
+      <div class="field">
+        <label for="loginEmail">Email Address</label>
+        <input
+          type="email"
+          id="loginEmail"
+          placeholder="Enter your email"
+          autocomplete="email"
+          required>
+      </div>
+
+      <div class="field">
+        <label for="loginPassword">Password</label>
+
+        <div class="password-wrap">
+          <input
+            type="password"
+            id="loginPassword"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+            required>
+
+          <button
+            type="button"
+            class="show-password"
+            data-target="loginPassword">
+            SHOW PASSWORD
+          </button>
+        </div>
+      </div>
+
+      <button type="submit" class="primary-button" id="loginButton">
+        SIGN IN
+      </button>
+
+    </form>
+
+    <div class="switch-text">
+      Don't have an account?
+      <button type="button" id="showRegister">Create Account</button>
+    </div>
+
+  </section>
+
+  <!-- REGISTRATION SECTION -->
+  <section class="card hidden" id="registerCard">
+
+    <h2>Create Account</h2>
+
+    <p class="description">
+      Create your BalaBase account to get started.
+    </p>
+
+    <div class="message" id="registerMessage"></div>
+
+    <form id="registerForm">
+
+      <div class="field">
+        <label for="registerName">Full Name</label>
+        <input
+          type="text"
+          id="registerName"
+          placeholder="Enter your name"
+          autocomplete="name"
+          required>
+      </div>
+
+      <div class="field">
+        <label for="registerEmail">Email Address</label>
+        <input
+          type="email"
+          id="registerEmail"
+          placeholder="Enter your email"
+          autocomplete="email"
+          required>
+      </div>
+
+      <div class="field">
+        <label for="registerPassword">Create Password</label>
+
+        <div class="password-wrap">
+          <input
+            type="password"
+            id="registerPassword"
+            placeholder="Create a password"
+            autocomplete="new-password"
+            minlength="6"
+            required>
+
+          <button
+            type="button"
+            class="show-password"
+            data-target="registerPassword">
+            SHOW PASSWORD
+          </button>
+        </div>
+      </div>
+
+      <button type="submit" class="primary-button" id="registerButton">
+        CREATE ACCOUNT
+      </button>
+
+    </form>
+
+    <div class="switch-text">
+      Already have an account?
+      <button type="button" id="showLogin">Sign In</button>
+    </div>
+
+  </section>
+
+  <!-- DASHBOARD -->
+  <section class="card dashboard" id="dashboard">
+
+    <h2>Welcome to BalaBase</h2>
+
+    <p id="welcomeMessage">
+      You are signed in.
+    </p>
+
+    <p>
+      Your BalaBase account is connected.
+      This is the beginning of building with wisdom.
+    </p>
+
+    <button type="button"
+            class="primary-button"
+            id="signOutButton">
+      SIGN OUT
+    </button>
+
+  </section>
+
+</main>
+
+<footer class="footer">
+  <span>© BALABASE</span>
+  <span>FOR THE GLORY OF YAHUAH.</span>
+</footer>
 
 <script type="module">
 
 import { initializeApp }
-from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+  from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 
 import {
- getAuth,
- createUserWithEmailAndPassword,
- signInWithEmailAndPassword,
- signOut,
- onAuthStateChanged
-}
-from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut,
+  updateProfile
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
-// FIREBASE CONFIGURATION
 const firebaseConfig = {
- apiKey: "AIzaSyCyPJbFi-83XYET84fJ2tNVVyH_LlOYzmw",
- authDomain: "balabase-90eca.firebaseapp.com",
- projectId: "balabase-90eca",
- storageBucket: "balabase-90eca.firebasestorage.app",
- messagingSenderId: "18349420318",
- appId: "1:18349420318:web:de3b624f699bbb6e18230f"
+  apiKey: "AIzaSyCyPJbFi-83XYET84fJ2tNVVyH_LlOYzmw",
+  authDomain: "balabase-90eca.firebaseapp.com",
+  projectId: "balabase-90eca",
+  storageBucket: "balabase-90eca.firebasestorage.app",
+  messagingSenderId: "18349420318",
+  appId: "1:18349420318:web:de3b624f699bbb6e18230f"
 };
 
-// INITIALIZE FIREBASE
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
-let registering = false;
+const loginCard = document.getElementById("loginCard");
+const registerCard = document.getElementById("registerCard");
+const dashboard = document.getElementById("dashboard");
 
-// SWITCH BETWEEN LOGIN AND REGISTRATION
-window.toggleMode = function(){
+const loginMessage = document.getElementById("loginMessage");
+const registerMessage = document.getElementById("registerMessage");
 
- registering = !registering;
-
- document.getElementById("heading").textContent =
- registering ? "Create account" : "Welcome back";
-
- document.getElementById("description").textContent =
- registering
- ? "Register for BalaBase."
- : "Sign in to your BalaBase account.";
-
- document.getElementById("mainButton").textContent =
- registering ? "Register" : "Sign In";
-
- document.getElementById("switchText").textContent =
- registering
- ? "Already registered? Sign in"
- : "New to BalaBase? Register";
-
- document.getElementById("message").textContent = "";
-};
-
-// AUTHENTICATION
-window.authenticate = async function(){
-
- const email =
- document.getElementById("email").value.trim();
-
- const password =
- document.getElementById("password").value;
-
- const message =
- document.getElementById("message");
-
- const button =
- document.getElementById("mainButton");
-
- if(!email || !password){
-  message.textContent = "Enter your email and password.";
-  return;
- }
-
- if(password.length < 6){
-  message.textContent =
-  "Password must contain at least 6 characters.";
-  return;
- }
-
- button.disabled = true;
- message.textContent = "Please wait...";
-
- try{
-
-  if(registering){
-
-   await createUserWithEmailAndPassword(
-    auth,
-    email,
-    password
-   );
-
-  }else{
-
-   await signInWithEmailAndPassword(
-    auth,
-    email,
-    password
-   );
-
-  }
-
- }catch(error){
-
-  message.textContent = error.message;
-
- }finally{
-
-  button.disabled = false;
-
- }
-
-};
-
-// DASHBOARD
-function showDashboard(user){
-
- document.getElementById("auth").style.display = "none";
-
- document.getElementById("dashboard").style.display = "block";
-
- document.getElementById("accountEmail").textContent =
- "Signed in as: " + user.email;
-
+function showMessage(element, message) {
+  element.textContent = message;
+  element.style.display = "block";
 }
 
-// MONITOR LOGIN STATE
-onAuthStateChanged(auth, (user)=>{
+function hideMessage(element) {
+  element.textContent = "";
+  element.style.display = "none";
+}
 
- if(user){
+function setLoading(button, loading, normalText) {
+  button.disabled = loading;
+  button.textContent = loading ? "PLEASE WAIT..." : normalText;
+}
 
-  showDashboard(user);
+/* PASSWORD VISIBILITY */
 
- }else{
+document.querySelectorAll(".show-password").forEach(button => {
+  button.addEventListener("click", () => {
+    const input = document.getElementById(button.dataset.target);
 
-  document.getElementById("auth").style.display = "block";
+    if (input.type === "password") {
+      input.type = "text";
+      button.textContent = "HIDE PASSWORD";
+    } else {
+      input.type = "password";
+      button.textContent = "SHOW PASSWORD";
+    }
+  });
+});
 
-  document.getElementById("dashboard").style.display = "none";
+/* SWITCH BETWEEN LOGIN AND REGISTRATION */
 
- }
+document.getElementById("showRegister").addEventListener("click", () => {
+  hideMessage(loginMessage);
+  loginCard.classList.add("hidden");
+  registerCard.classList.remove("hidden");
+});
+
+document.getElementById("showLogin").addEventListener("click", () => {
+  hideMessage(registerMessage);
+  registerCard.classList.add("hidden");
+  loginCard.classList.remove("hidden");
+});
+
+/* LOGIN */
+
+document.getElementById("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  hideMessage(loginMessage);
+
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  const button = document.getElementById("loginButton");
+
+  setLoading(button, true, "SIGN IN");
+
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (error) {
+    showMessage(loginMessage, error.message);
+  } finally {
+    setLoading(button, false, "SIGN IN");
+  }
+});
+
+/* CREATE ACCOUNT */
+
+document.getElementById("registerForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  hideMessage(registerMessage);
+
+  const name = document.getElementById("registerName").value.trim();
+  const email = document.getElementById("registerEmail").value.trim();
+  const password = document.getElementById("registerPassword").value;
+
+  const button = document.getElementById("registerButton");
+
+  setLoading(button, true, "CREATE ACCOUNT");
+
+  try {
+    const result = await createUserWithEmailAndPassword(
+      auth,
+      email,
+      password
+    );
+
+    await updateProfile(result.user, {
+      displayName: name
+    });
+
+  } catch (error) {
+    showMessage(registerMessage, error.message);
+  } finally {
+    setLoading(button, false, "CREATE ACCOUNT");
+  }
+});
+
+/* AUTHENTICATION STATE */
+
+onAuthStateChanged(auth, user => {
+
+  if (user) {
+    loginCard.classList.add("hidden");
+    registerCard.classList.add("hidden");
+    dashboard.style.display = "block";
+
+    const name = user.displayName || user.email || "User";
+
+    document.getElementById("welcomeMessage").textContent =
+      "Welcome, " + name + ". You are signed in to BalaBase.";
+
+  } else {
+    dashboard.style.display = "none";
+    loginCard.classList.remove("hidden");
+    registerCard.classList.add("hidden");
+  }
 
 });
 
-// LOGOUT
-window.logout = async function(){
+/* SIGN OUT */
 
- try{
-
-  await signOut(auth);
-
- }catch(error){
-
-  document.getElementById("message").textContent =
-  error.message;
-
- }
-
-};
+document.getElementById("signOutButton").addEventListener("click", async () => {
+  try {
+    await signOut(auth);
+  } catch (error) {
+    alert("Unable to sign out: " + error.message);
+  }
+});
 
 </script>
+
 </body>
 </html>
