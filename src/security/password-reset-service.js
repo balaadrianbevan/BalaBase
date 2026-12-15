@@ -2,7 +2,7 @@
 /*
  * BALABASE PASSWORD RESET SERVICE
  * Module: Account Recovery and Password Replacement
- * Version: 1.0.0
+ * Version: 1.0.1
  * Created: 15 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -73,7 +73,7 @@ export class BalaBasePasswordResetService {
       typeof delivery.sendPasswordReset !== "function"
     ) {
       throw new PasswordResetServiceError(
-        "A verified password reset delivery service is required.",
+        "A trusted reset delivery service is required.",
         "INVALID_DELIVERY_SERVICE"
       );
     }
@@ -122,8 +122,6 @@ export class BalaBasePasswordResetService {
   async requestPasswordReset(email) {
     const normalizedEmail = this.normalizeEmail(email);
 
-    // Always return the same public response.
-    // This prevents account enumeration.
     const publicResponse = {
       success: true,
       message:
@@ -137,7 +135,7 @@ export class BalaBasePasswordResetService {
     if (
       !user ||
       !user.id ||
-      user.status === "disabled" ||
+      user.status !== "active" ||
       !this.isEmailVerified(user)
     ) {
       return publicResponse;
@@ -148,21 +146,16 @@ export class BalaBasePasswordResetService {
     );
 
     try {
-      // The delivery adapter must send the token only
-      // to the account's verified email address.
-      // Never return the raw token to the API caller.
       await this.delivery.sendPasswordReset({
         email: normalizedEmail,
         token: reset.token,
         expiresAt: reset.expiresAt
       });
     } catch {
-      // Do not leave an unusable outstanding token.
       await this.resetManager.invalidateUserTokens(
         user.id
       );
 
-      // Keep the public response generic.
       return publicResponse;
     }
 
@@ -172,10 +165,8 @@ export class BalaBasePasswordResetService {
   validateNewPassword(password) {
     if (
       typeof password !== "string" ||
-      password.length <
-        PASSWORD_RESET_SERVICE_CONFIG.MIN_PASSWORD_LENGTH ||
-      password.length >
-        PASSWORD_RESET_SERVICE_CONFIG.MAX_PASSWORD_LENGTH
+      password.length < 12 ||
+      password.length > 1024
     ) {
       throw new PasswordResetServiceError(
         "The new password must contain between 12 and 1024 characters.",
@@ -187,38 +178,44 @@ export class BalaBasePasswordResetService {
   async completePasswordReset(token, newPassword) {
     this.validateNewPassword(newPassword);
 
-    // Consume the token before changing the password.
-    // The token cannot be reused after successful consumption.
     const reset = await this.resetManager.consumeResetToken(
       token
     );
 
-    if (!reset || !reset.userId) {
+    if (
+      !reset ||
+      typeof reset.userId !== "string" ||
+      !reset.userId.trim()
+    ) {
       throw new PasswordResetServiceError(
         "The password reset request is invalid or expired.",
         "INVALID_OR_EXPIRED_RESET"
       );
     }
 
-    const user = await this.userStore.getUserByEmail
-      ? null
-      : null;
+    // Confirm the account still exists and is active.
+    const user = await this.userStore.getUserById(
+      reset.userId
+    );
 
-    // Hash the new password on the trusted backend.
+    if (!user || user.status !== "active") {
+      throw new PasswordResetServiceError(
+        "The password reset request is invalid or expired.",
+        "INVALID_OR_EXPIRED_RESET"
+      );
+    }
+
     const passwordHash = await hashPassword(newPassword);
 
-    // Update the stored password hash.
     await this.userStore.updatePasswordHash(
       reset.userId,
       passwordHash
     );
 
-    // Revoke every existing session after password change.
     await this.sessionManager.revokeAllSessions(
       reset.userId
     );
 
-    // Invalidate any other outstanding reset tokens.
     await this.resetManager.invalidateUserTokens(
       reset.userId
     );
