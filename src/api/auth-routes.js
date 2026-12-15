@@ -1,0 +1,383 @@
+
+/*
+ * BALABASE AUTHENTICATION API
+ * Module: HTTP Authentication Routes
+ * Version: 1.0.0
+ * Created: 15 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ *
+ * Runtime: Node.js 22+
+ */
+
+const SESSION_COOKIE = "__Host-balabase_session";
+const LOCAL_SESSION_COOKIE = "balabase_session";
+
+const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
+const MAX_BODY_SIZE = 16 * 1024;
+
+function sendJSON(response, status, data, headers = {}) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    ...headers
+  });
+
+  response.end(JSON.stringify(data));
+}
+
+function getCookie(request, cookieName) {
+  const cookieHeader = request.headers.cookie || "";
+
+  for (const item of cookieHeader.split(";")) {
+    const separator = item.indexOf("=");
+
+    if (separator === -1) continue;
+
+    const name = item.slice(0, separator).trim();
+    const value = item.slice(separator + 1).trim();
+
+    if (name === cookieName) {
+      return value;
+    }
+  }
+
+  return null;
+}
+
+async function readJSON(request) {
+  const contentType = request.headers["content-type"] || "";
+
+  if (!contentType.toLowerCase().startsWith("application/json")) {
+    const error = new Error("Content-Type must be application/json.");
+    error.status = 415;
+    throw error;
+  }
+
+  let body = "";
+  let size = 0;
+
+  for await (const chunk of request) {
+    size += chunk.length;
+
+    if (size > MAX_BODY_SIZE) {
+      const error = new Error("Request body is too large.");
+      error.status = 413;
+      throw error;
+    }
+
+    body += chunk.toString("utf8");
+  }
+
+  try {
+    const parsed = JSON.parse(body);
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+      throw new Error("Invalid request body.");
+    }
+
+    return parsed;
+  } catch {
+    const error = new Error("Invalid JSON request body.");
+    error.status = 400;
+    throw error;
+  }
+}
+
+function getCookieName(secureCookies) {
+  return secureCookies
+    ? SESSION_COOKIE
+    : LOCAL_SESSION_COOKIE;
+}
+
+function setSessionCookie(response, token, secureCookies) {
+  const cookieName = getCookieName(secureCookies);
+
+  const attributes = [
+    `${cookieName}=${token}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Strict",
+    `Max-Age=${SESSION_MAX_AGE}`
+  ];
+
+  if (secureCookies) {
+    attributes.push("Secure");
+  }
+
+  response.setHeader(
+    "Set-Cookie",
+    attributes.join("; ")
+  );
+}
+
+function clearSessionCookie(response, secureCookies) {
+  const cookieName = getCookieName(secureCookies);
+
+  const attributes = [
+    `${cookieName}=`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Strict",
+    "Max-Age=0"
+  ];
+
+  if (secureCookies) {
+    attributes.push("Secure");
+  }
+
+  response.setHeader(
+    "Set-Cookie",
+    attributes.join("; ")
+  );
+}
+
+function publicUser(user) {
+  if (!user) return null;
+
+  return {
+    id: user.id,
+    email: user.email
+  };
+}
+
+function errorStatus(error) {
+  if (error.status) return error.status;
+
+  switch (error.code) {
+    case "EMAIL_ALREADY_EXISTS":
+      return 409;
+
+    case "INVALID_EMAIL":
+    case "INVALID_PASSWORD":
+      return 400;
+
+    case "INVALID_CREDENTIALS":
+    case "SESSION_NOT_FOUND":
+    case "INVALID_SESSION_TOKEN":
+      return 401;
+
+    default:
+      return 500;
+  }
+}
+
+export function createAuthenticationRoutes(
+  authenticationSystem,
+  options = {}
+) {
+  if (
+    !authenticationSystem ||
+    !authenticationSystem.registration ||
+    !authenticationSystem.login ||
+    !authenticationSystem.logout ||
+    !authenticationSystem.sessionManager ||
+    !authenticationSystem.userStore
+  ) {
+    throw new Error(
+      "A valid BalaBase authentication system is required."
+    );
+  }
+
+  const secureCookies = options.secureCookies !== false;
+  const allowedOrigin = options.allowedOrigin;
+
+  return async function authenticationHandler(request, response) {
+    try {
+      const requestURL = new URL(
+        request.url,
+        "http://localhost"
+      );
+
+      const route = requestURL.pathname;
+      const method = request.method;
+
+      response.setHeader("X-Content-Type-Options", "nosniff");
+
+      // Only these authentication routes are handled here.
+      const knownRoutes = [
+        "/api/auth/register",
+        "/api/auth/login",
+        "/api/auth/logout",
+        "/api/auth/me"
+      ];
+
+      if (!knownRoutes.includes(route)) {
+        return sendJSON(response, 404, {
+          success: false,
+          error: "Route not found."
+        });
+      }
+
+      // Prevent unexpected HTTP methods.
+      const allowedMethods = {
+        "/api/auth/register": ["POST"],
+        "/api/auth/login": ["POST"],
+        "/api/auth/logout": ["POST"],
+        "/api/auth/me": ["GET"]
+      };
+
+      if (!allowedMethods[route].includes(method)) {
+        return sendJSON(
+          response,
+          405,
+          {
+            success: false,
+            error: "Method not allowed."
+          },
+          {
+            Allow: allowedMethods[route].join(", ")
+          }
+        );
+      }
+
+      // Browser state-changing requests must come from
+      // the configured application origin.
+      if (method === "POST") {
+        if (!allowedOrigin) {
+          return sendJSON(response, 503, {
+            success: false,
+            error: "Authentication API origin is not configured."
+          });
+        }
+
+        if (request.headers.origin !== allowedOrigin) {
+          return sendJSON(response, 403, {
+            success: false,
+            error: "Request origin not allowed."
+          });
+        }
+      }
+
+      // REGISTER
+      if (route === "/api/auth/register") {
+        const body = await readJSON(request);
+
+        const result =
+          await authenticationSystem.registration.register({
+            email: body.email,
+            password: body.password
+          });
+
+        return sendJSON(response, 201, {
+          success: true,
+          message: result.message,
+          user: publicUser(result.user)
+        });
+      }
+
+      // LOGIN
+      if (route === "/api/auth/login") {
+        const body = await readJSON(request);
+
+        const result =
+          await authenticationSystem.login.login({
+            email: body.email,
+            password: body.password
+          });
+
+        setSessionCookie(
+          response,
+          result.session.token,
+          secureCookies
+        );
+
+        return sendJSON(response, 200, {
+          success: true,
+          message: result.message,
+          user: publicUser(result.user),
+          expiresAt: result.session.expiresAt
+        });
+      }
+
+      // LOGOUT
+      if (route === "/api/auth/logout") {
+        const cookieName = getCookieName(secureCookies);
+        const token = getCookie(request, cookieName);
+
+        if (!token) {
+          clearSessionCookie(response, secureCookies);
+
+          return sendJSON(response, 401, {
+            success: false,
+            error: "No active session was found."
+          });
+        }
+
+        await authenticationSystem.logout.logout(token);
+
+        clearSessionCookie(response, secureCookies);
+
+        return sendJSON(response, 200, {
+          success: true,
+          message: "Successfully logged out."
+        });
+      }
+
+      // CURRENT USER
+      if (route === "/api/auth/me") {
+        const cookieName = getCookieName(secureCookies);
+        const token = getCookie(request, cookieName);
+
+        if (!token) {
+          return sendJSON(response, 401, {
+            success: false,
+            error: "Authentication required."
+          });
+        }
+
+        const session =
+          await authenticationSystem.sessionManager.validateSession(
+            token
+          );
+
+        if (!session) {
+          clearSessionCookie(response, secureCookies);
+
+          return sendJSON(response, 401, {
+            success: false,
+            error: "Session is invalid or expired."
+          });
+        }
+
+        const user =
+          authenticationSystem.userStore.getUserById(
+            session.userId
+          );
+
+        if (!user || user.status !== "active") {
+          clearSessionCookie(response, secureCookies);
+
+          return sendJSON(response, 401, {
+            success: false,
+            error: "Account is unavailable."
+          });
+        }
+
+        return sendJSON(response, 200, {
+          success: true,
+          user: publicUser(user)
+        });
+      }
+
+    } catch (error) {
+      const status = errorStatus(error);
+
+      const message =
+        status >= 500
+          ? "An internal authentication error occurred."
+          : error.message;
+
+      return sendJSON(response, status, {
+        success: false,
+        error: message
+      });
+    }
+  };
+}
