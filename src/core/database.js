@@ -1,17 +1,22 @@
 
 /*
  * BALABASE DATABASE ENGINE
+ * Module: Core Database Service
+ * Version: 1.0.0
  * Created: 15 December 2026
- * Copyright (c) 2026 BALABASE
  *
- * Core database service.
- * Independent of any specific storage provider.
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
  */
 
 import {
   createCollectionSchema,
   validateRecordData
 } from "./schema.js";
+
+import {
+  executeQuery
+} from "./queries.js";
 
 export class BalaBaseDatabase {
   constructor(storage) {
@@ -40,7 +45,11 @@ export class BalaBaseDatabase {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
 
-    if (!details || typeof details !== "object") {
+    if (
+      !details ||
+      typeof details !== "object" ||
+      Array.isArray(details)
+    ) {
       throw new Error("Collection details are required.");
     }
 
@@ -60,10 +69,10 @@ export class BalaBaseDatabase {
       projectId
     );
 
-    const duplicate = existing.some(
-      item =>
-        item.name.toLowerCase() ===
-        details.name.trim().toLowerCase()
+    const duplicate = existing.some(item =>
+      typeof item.name === "string" &&
+      item.name.toLowerCase() ===
+      details.name.trim().toLowerCase()
     );
 
     if (duplicate) {
@@ -77,14 +86,21 @@ export class BalaBaseDatabase {
       projectId,
       {
         name: details.name.trim(),
-        description: details.description || "",
+        description:
+          typeof details.description === "string"
+            ? details.description.trim()
+            : "",
         fields: schema.fields,
-        schemaVersion: schema.version || 1
+        schemaVersion: schema.schemaVersion,
+        databaseVersion: schema.databaseVersion
       }
     );
   }
 
   async listCollections(userId, projectId) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+
     return this.storage.listCollections(
       userId,
       projectId
@@ -92,6 +108,10 @@ export class BalaBaseDatabase {
   }
 
   async getCollection(userId, projectId, collectionId) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
+
     return this.storage.getCollection(
       userId,
       projectId,
@@ -100,21 +120,10 @@ export class BalaBaseDatabase {
   }
 
   async deleteCollection(userId, projectId, collectionId) {
-    return this.storage.deleteCollection(
-      userId,
-      projectId,
-      collectionId
-    );
-  }
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
 
-  // RECORD MANAGEMENT
-
-  async createRecord(
-    userId,
-    projectId,
-    collectionId,
-    data
-  ) {
     const collection = await this.getCollection(
       userId,
       projectId,
@@ -125,14 +134,51 @@ export class BalaBaseDatabase {
       throw new Error("Collection does not exist.");
     }
 
-    const validation = validateRecordData(
+    return this.storage.deleteCollection(
+      userId,
+      projectId,
+      collectionId
+    );
+  }
+
+  // RECORD VALIDATION
+
+  validateRecord(collection, data) {
+    const result = validateRecordData(
       { fields: collection.fields || [] },
       data
     );
 
-    if (!validation.valid) {
-      throw new Error(validation.errors.join("; "));
+    if (!result.valid) {
+      throw new Error(result.errors.join("; "));
     }
+
+    return true;
+  }
+
+  // RECORD MANAGEMENT
+
+  async createRecord(
+    userId,
+    projectId,
+    collectionId,
+    data
+  ) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
+
+    const collection = await this.getCollection(
+      userId,
+      projectId,
+      collectionId
+    );
+
+    if (!collection) {
+      throw new Error("Collection does not exist.");
+    }
+
+    this.validateRecord(collection, data);
 
     return this.storage.createRecord(
       userId,
@@ -148,6 +194,18 @@ export class BalaBaseDatabase {
     collectionId,
     options = {}
   ) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
+
+    if (
+      !options ||
+      typeof options !== "object" ||
+      Array.isArray(options)
+    ) {
+      throw new Error("Invalid query options.");
+    }
+
     const collection = await this.getCollection(
       userId,
       projectId,
@@ -158,12 +216,13 @@ export class BalaBaseDatabase {
       throw new Error("Collection does not exist.");
     }
 
-    return this.storage.listRecords(
+    const records = await this.storage.listRecords(
       userId,
       projectId,
-      collectionId,
-      options
+      collectionId
     );
+
+    return executeQuery(records, options);
   }
 
   async getRecord(
@@ -172,6 +231,11 @@ export class BalaBaseDatabase {
     collectionId,
     recordId
   ) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
+    this.validateId(recordId, "Record ID");
+
     return this.storage.getRecord(
       userId,
       projectId,
@@ -187,6 +251,11 @@ export class BalaBaseDatabase {
     recordId,
     data
   ) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
+    this.validateId(recordId, "Record ID");
+
     const collection = await this.getCollection(
       userId,
       projectId,
@@ -197,14 +266,18 @@ export class BalaBaseDatabase {
       throw new Error("Collection does not exist.");
     }
 
-    const validation = validateRecordData(
-      { fields: collection.fields || [] },
-      data
+    const existing = await this.storage.getRecord(
+      userId,
+      projectId,
+      collectionId,
+      recordId
     );
 
-    if (!validation.valid) {
-      throw new Error(validation.errors.join("; "));
+    if (!existing) {
+      throw new Error("Record does not exist.");
     }
+
+    this.validateRecord(collection, data);
 
     return this.storage.updateRecord(
       userId,
@@ -221,6 +294,11 @@ export class BalaBaseDatabase {
     collectionId,
     recordId
   ) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
+    this.validateId(collectionId, "Collection ID");
+    this.validateId(recordId, "Record ID");
+
     return this.storage.deleteRecord(
       userId,
       projectId,
@@ -229,7 +307,7 @@ export class BalaBaseDatabase {
     );
   }
 
-  // CONNECTION STATUS
+  // DATABASE CONNECTION
 
   async checkConnection() {
     return this.storage.checkConnection();
