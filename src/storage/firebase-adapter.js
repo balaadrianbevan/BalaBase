@@ -4,28 +4,29 @@
  * Created: 15 December 2026
  * Copyright (c) 2026 BALABASE
  *
- * Purpose:
- * Implements the BalaBase StorageInterface
- * using Firebase Firestore.
+ * Storage provider: Firebase Firestore
+ * Architecture: User-owned projects
  */
 
 import { StorageInterface } from "./storage-interface.js";
 
 export class FirebaseStorageAdapter extends StorageInterface {
-  constructor(firestore, firestoreFunctions) {
+  constructor(db, firestoreFunctions) {
     super();
 
-    if (!firestore) {
-      throw new Error("A Firestore database instance is required.");
+    if (!db || !firestoreFunctions) {
+      throw new Error("Firestore configuration is required.");
     }
 
-    const requiredFunctions = [
+    this.db = db;
+    this.fs = firestoreFunctions;
+
+    const required = [
       "collection",
       "doc",
       "getDocs",
       "getDoc",
       "addDoc",
-      "setDoc",
       "updateDoc",
       "deleteDoc",
       "serverTimestamp",
@@ -34,37 +35,14 @@ export class FirebaseStorageAdapter extends StorageInterface {
       "limit"
     ];
 
-    for (const name of requiredFunctions) {
-      if (typeof firestoreFunctions?.[name] !== "function") {
-        throw new Error(
-          `Missing Firestore function: ${name}`
-        );
+    for (const name of required) {
+      if (typeof this.fs[name] !== "function") {
+        throw new Error(`Missing Firestore function: ${name}`);
       }
     }
-
-    this.db = firestore;
-    this.fs = firestoreFunctions;
   }
 
-  // INTERNAL PATH HELPERS
-
-  projectPath(projectId) {
-    this.requireId(projectId, "Project ID");
-
-    return `projects/${projectId}`;
-  }
-
-  collectionPath(projectId, collectionId) {
-    this.requireId(collectionId, "Collection ID");
-
-    return `${this.projectPath(projectId)}/collections/${collectionId}`;
-  }
-
-  recordsPath(projectId, collectionId) {
-    return `${this.collectionPath(projectId, collectionId)}/records`;
-  }
-
-  requireId(value, label) {
+  validateId(value, label) {
     if (
       typeof value !== "string" ||
       !value.trim() ||
@@ -74,53 +52,76 @@ export class FirebaseStorageAdapter extends StorageInterface {
     }
   }
 
-  // COLLECTION OPERATIONS
+  projectPath(userId, projectId) {
+    this.validateId(userId, "User ID");
+    this.validateId(projectId, "Project ID");
 
-  async listCollections(projectId) {
+    return `users/${userId}/projects/${projectId}`;
+  }
+
+  collectionsPath(userId, projectId) {
+    return `${this.projectPath(userId, projectId)}/databaseCollections`;
+  }
+
+  collectionPath(userId, projectId, collectionId) {
+    this.validateId(collectionId, "Collection ID");
+
+    return `${this.collectionsPath(userId, projectId)}/${collectionId}`;
+  }
+
+  recordsPath(userId, projectId, collectionId) {
+    return `${this.collectionPath(
+      userId,
+      projectId,
+      collectionId
+    )}/records`;
+  }
+
+  // COLLECTIONS
+
+  async listCollections(userId, projectId) {
     const ref = this.fs.collection(
       this.db,
-      `${this.projectPath(projectId)}/collections`
+      this.collectionsPath(userId, projectId)
     );
 
     const snapshot = await this.fs.getDocs(ref);
 
-    return snapshot.docs.map(item => ({
-      id: item.id,
-      ...item.data()
+    return snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
     }));
   }
 
-  async createCollection(projectId, collectionData) {
+  async createCollection(userId, projectId, data) {
     const ref = this.fs.collection(
       this.db,
-      `${this.projectPath(projectId)}/collections`
+      this.collectionsPath(userId, projectId)
     );
 
-    const payload = {
-      ...collectionData,
-      createdAt: this.fs.serverTimestamp(),
-      updatedAt: this.fs.serverTimestamp()
-    };
+    const now = this.fs.serverTimestamp();
 
-    const result = await this.fs.addDoc(ref, payload);
+    const result = await this.fs.addDoc(ref, {
+      ...data,
+      createdAt: now,
+      updatedAt: now
+    });
 
     return {
       id: result.id,
-      ...collectionData
+      ...data
     };
   }
 
-  async getCollection(projectId, collectionId) {
+  async getCollection(userId, projectId, collectionId) {
     const ref = this.fs.doc(
       this.db,
-      this.collectionPath(projectId, collectionId)
+      this.collectionPath(userId, projectId, collectionId)
     );
 
     const snapshot = await this.fs.getDoc(ref);
 
-    if (!snapshot.exists()) {
-      return null;
-    }
+    if (!snapshot.exists()) return null;
 
     return {
       id: snapshot.id,
@@ -128,10 +129,15 @@ export class FirebaseStorageAdapter extends StorageInterface {
     };
   }
 
-  async updateCollection(projectId, collectionId, updates) {
+  async updateCollection(
+    userId,
+    projectId,
+    collectionId,
+    updates
+  ) {
     const ref = this.fs.doc(
       this.db,
-      this.collectionPath(projectId, collectionId)
+      this.collectionPath(userId, projectId, collectionId)
     );
 
     await this.fs.updateDoc(ref, {
@@ -139,29 +145,50 @@ export class FirebaseStorageAdapter extends StorageInterface {
       updatedAt: this.fs.serverTimestamp()
     });
 
-    return this.getCollection(projectId, collectionId);
+    return this.getCollection(
+      userId,
+      projectId,
+      collectionId
+    );
   }
 
-  async deleteCollection(projectId, collectionId) {
-    const ref = this.fs.doc(
-      this.db,
-      this.collectionPath(projectId, collectionId)
+  async deleteCollection(userId, projectId, collectionId) {
+    const records = await this.listRecords(
+      userId,
+      projectId,
+      collectionId
     );
 
-    // Firestore does not automatically delete subcollections.
-    // Record cleanup must be handled separately.
+    for (const record of records) {
+      await this.deleteRecord(
+        userId,
+        projectId,
+        collectionId,
+        record.id
+      );
+    }
+
+    const ref = this.fs.doc(
+      this.db,
+      this.collectionPath(userId, projectId, collectionId)
+    );
 
     await this.fs.deleteDoc(ref);
 
     return { success: true };
   }
 
-  // RECORD OPERATIONS
+  // RECORDS
 
-  async listRecords(projectId, collectionId, options = {}) {
-    const recordsRef = this.fs.collection(
+  async listRecords(
+    userId,
+    projectId,
+    collectionId,
+    options = {}
+  ) {
+    const ref = this.fs.collection(
       this.db,
-      this.recordsPath(projectId, collectionId)
+      this.recordsPath(userId, projectId, collectionId)
     );
 
     const constraints = [];
@@ -183,57 +210,55 @@ export class FirebaseStorageAdapter extends StorageInterface {
         amount < 1 ||
         amount > 500
       ) {
-        throw new Error("Record limit must be between 1 and 500.");
+        throw new Error("Limit must be between 1 and 500.");
       }
 
       constraints.push(this.fs.limit(amount));
     }
 
-    const recordsQuery = constraints.length
-      ? this.fs.query(recordsRef, ...constraints)
-      : recordsRef;
+    const target = constraints.length
+      ? this.fs.query(ref, ...constraints)
+      : ref;
 
-    const snapshot = await this.fs.getDocs(recordsQuery);
+    const snapshot = await this.fs.getDocs(target);
 
-    return snapshot.docs.map(item => ({
-      id: item.id,
-      ...item.data()
+    return snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
     }));
   }
 
-  async createRecord(projectId, collectionId, recordData) {
+  async createRecord(userId, projectId, collectionId, data) {
     const ref = this.fs.collection(
       this.db,
-      this.recordsPath(projectId, collectionId)
+      this.recordsPath(userId, projectId, collectionId)
     );
 
-    const payload = {
-      ...recordData,
-      createdAt: this.fs.serverTimestamp(),
-      updatedAt: this.fs.serverTimestamp()
-    };
+    const now = this.fs.serverTimestamp();
 
-    const result = await this.fs.addDoc(ref, payload);
+    const result = await this.fs.addDoc(ref, {
+      ...data,
+      createdAt: now,
+      updatedAt: now
+    });
 
     return {
       id: result.id,
-      ...recordData
+      ...data
     };
   }
 
-  async getRecord(projectId, collectionId, recordId) {
-    this.requireId(recordId, "Record ID");
+  async getRecord(userId, projectId, collectionId, recordId) {
+    this.validateId(recordId, "Record ID");
 
     const ref = this.fs.doc(
       this.db,
-      `${this.recordsPath(projectId, collectionId)}/${recordId}`
+      `${this.recordsPath(userId, projectId, collectionId)}/${recordId}`
     );
 
     const snapshot = await this.fs.getDoc(ref);
 
-    if (!snapshot.exists()) {
-      return null;
-    }
+    if (!snapshot.exists()) return null;
 
     return {
       id: snapshot.id,
@@ -242,16 +267,17 @@ export class FirebaseStorageAdapter extends StorageInterface {
   }
 
   async updateRecord(
+    userId,
     projectId,
     collectionId,
     recordId,
     updates
   ) {
-    this.requireId(recordId, "Record ID");
+    this.validateId(recordId, "Record ID");
 
     const ref = this.fs.doc(
       this.db,
-      `${this.recordsPath(projectId, collectionId)}/${recordId}`
+      `${this.recordsPath(userId, projectId, collectionId)}/${recordId}`
     );
 
     await this.fs.updateDoc(ref, {
@@ -259,15 +285,20 @@ export class FirebaseStorageAdapter extends StorageInterface {
       updatedAt: this.fs.serverTimestamp()
     });
 
-    return this.getRecord(projectId, collectionId, recordId);
+    return this.getRecord(
+      userId,
+      projectId,
+      collectionId,
+      recordId
+    );
   }
 
-  async deleteRecord(projectId, collectionId, recordId) {
-    this.requireId(recordId, "Record ID");
+  async deleteRecord(userId, projectId, collectionId, recordId) {
+    this.validateId(recordId, "Record ID");
 
     const ref = this.fs.doc(
       this.db,
-      `${this.recordsPath(projectId, collectionId)}/${recordId}`
+      `${this.recordsPath(userId, projectId, collectionId)}/${recordId}`
     );
 
     await this.fs.deleteDoc(ref);
@@ -275,7 +306,7 @@ export class FirebaseStorageAdapter extends StorageInterface {
     return { success: true };
   }
 
-  // CONNECTION CHECK
+  // CONNECTION STATUS
 
   async checkConnection() {
     try {
