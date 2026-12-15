@@ -5,16 +5,63 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BalaBase | Backend Platform</title>
+
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#0b1020;color:#f4f7ff;font-family:Arial,sans-serif;min-height:100vh;display:grid;place-items:center;padding:20px}
-.container{width:100%;max-width:430px;background:#151d32;border:1px solid #293653;border-radius:18px;padding:28px;box-shadow:0 15px 45px #0005}
-.logo{font-size:30px;font-weight:bold;color:#69a7ff;text-align:center}
-.tag{text-align:center;color:#9eacc6;margin:9px 0 25px}
+body{
+ margin:0;
+ background:#0b1020;
+ color:#f4f7ff;
+ font-family:Arial,sans-serif;
+ min-height:100vh;
+ display:grid;
+ place-items:center;
+ padding:20px
+}
+.container{
+ width:100%;
+ max-width:430px;
+ background:#151d32;
+ border:1px solid #293653;
+ border-radius:18px;
+ padding:28px;
+ box-shadow:0 15px 45px #0005
+}
+.logo{
+ font-size:30px;
+ font-weight:bold;
+ color:#69a7ff;
+ text-align:center
+}
+.tag{
+ text-align:center;
+ color:#9eacc6;
+ margin:9px 0 25px
+}
 h2{font-size:21px;margin-bottom:8px}
 p{color:#aebbd2;font-size:14px;line-height:1.5}
-input{width:100%;padding:14px;margin:8px 0;background:#0c1426;border:1px solid #344362;border-radius:9px;color:white;font-size:15px}
-button{width:100%;padding:14px;margin-top:12px;background:#397ff0;color:white;border:0;border-radius:9px;font-size:15px;font-weight:bold;cursor:pointer}
+input{
+ width:100%;
+ padding:14px;
+ margin:8px 0;
+ background:#0c1426;
+ border:1px solid #344362;
+ border-radius:9px;
+ color:white;
+ font-size:15px
+}
+button{
+ width:100%;
+ padding:14px;
+ margin-top:12px;
+ background:#397ff0;
+ color:white;
+ border:0;
+ border-radius:9px;
+ font-size:15px;
+ font-weight:bold;
+ cursor:pointer
+}
 button.secondary{background:#263652}
 button:disabled{opacity:.6}
 #message{min-height:25px;font-size:13px;color:#ffcf70}
@@ -23,112 +70,222 @@ button:disabled{opacity:.6}
 a{color:#75aaff;cursor:pointer}
 </style>
 </head>
+
 <body>
 <div class="container">
+
 <div class="logo">BalaBase</div>
 <div class="tag">Your backend. Your platform.</div>
 
 <section id="auth">
+
 <h2 id="heading">Welcome back</h2>
 <p id="description">Sign in to your BalaBase account.</p>
 
-<input id="email" type="email" placeholder="Email address" autocomplete="email">
-<input id="password" type="password" placeholder="Password" autocomplete="current-password">
+<input
+ id="email"
+ type="email"
+ placeholder="Email address"
+ autocomplete="email"
+>
 
-<button id="mainButton" onclick="authenticate()">Sign In</button>
-<button class="secondary" onclick="toggleMode()">Create Account</button>
-<div class="small"><a onclick="toggleMode()" id="switchText">New to BalaBase? Register</a></div>
+<input
+ id="password"
+ type="password"
+ placeholder="Password"
+ autocomplete="current-password"
+>
+
+<button id="mainButton" onclick="authenticate()">
+Sign In
+</button>
+
+<button class="secondary" onclick="toggleMode()">
+Create Account
+</button>
+
+<div class="small">
+<a onclick="toggleMode()" id="switchText">
+New to BalaBase? Register
+</a>
+</div>
+
 <p id="message"></p>
+
 </section>
 
 <section id="dashboard">
+
 <h2>Welcome to BalaBase!</h2>
 <p>You are successfully authenticated.</p>
 <p id="accountEmail"></p>
+
 <button onclick="logout()">Sign Out</button>
+
 </section>
+
 </div>
 
 <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+
+import { initializeApp }
+from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+
 import {
- getAuth, createUserWithEmailAndPassword,
- signInWithEmailAndPassword, signOut
-} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+ getAuth,
+ createUserWithEmailAndPassword,
+ signInWithEmailAndPassword,
+ signOut,
+ onAuthStateChanged
+}
+from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
+// FIREBASE CONFIGURATION
 const firebaseConfig = {
-  // ‎
-‎const firebaseConfig = {
-‎  apiKey: "AIzaSyCyPJbFi-83XYET84Jj2tNVVyH_LlOYzmw",
-‎  authDomain: "balabase-90eca.firebaseapp.com",
-‎  projectId: "balabase-90eca",
-‎  storageBucket: "balabase-90eca.firebasestorage.app",
-‎  messagingSenderId: "18349420318",
-‎  appId: "1:18349420318:web:de3b624f699bbb6e18230f"
-‎};
+ apiKey: "AIzaSyCyPJbFi-83XYET84fJ2tNVVyH_LlOYzmw",
+ authDomain: "balabase-90eca.firebaseapp.com",
+ projectId: "balabase-90eca",
+ storageBucket: "balabase-90eca.firebasestorage.app",
+ messagingSenderId: "18349420318",
+ appId: "1:18349420318:web:de3b624f699bbb6e18230f"
+};
 
+// INITIALIZE FIREBASE
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
 let registering = false;
 
+// SWITCH BETWEEN LOGIN AND REGISTRATION
 window.toggleMode = function(){
+
  registering = !registering;
- document.getElementById("heading").textContent = registering ? "Create account" : "Welcome back";
- document.getElementById("description").textContent = registering ? "Register for BalaBase." : "Sign in to your BalaBase account.";
- document.getElementById("mainButton").textContent = registering ? "Register" : "Sign In";
- document.getElementById("switchText").textContent = registering ? "Already registered? Sign in" : "New to BalaBase? Register";
+
+ document.getElementById("heading").textContent =
+ registering ? "Create account" : "Welcome back";
+
+ document.getElementById("description").textContent =
+ registering
+ ? "Register for BalaBase."
+ : "Sign in to your BalaBase account.";
+
+ document.getElementById("mainButton").textContent =
+ registering ? "Register" : "Sign In";
+
+ document.getElementById("switchText").textContent =
+ registering
+ ? "Already registered? Sign in"
+ : "New to BalaBase? Register";
+
  document.getElementById("message").textContent = "";
 };
 
+// AUTHENTICATION
 window.authenticate = async function(){
- const email = document.getElementById("email").value.trim();
- const password = document.getElementById("password").value;
- const message = document.getElementById("message");
- const button = document.getElementById("mainButton");
+
+ const email =
+ document.getElementById("email").value.trim();
+
+ const password =
+ document.getElementById("password").value;
+
+ const message =
+ document.getElementById("message");
+
+ const button =
+ document.getElementById("mainButton");
 
  if(!email || !password){
-   message.textContent = "Enter your email and password.";
-   return;
+  message.textContent = "Enter your email and password.";
+  return;
  }
+
  if(password.length < 6){
-   message.textContent = "Password must contain at least 6 characters.";
-   return;
+  message.textContent =
+  "Password must contain at least 6 characters.";
+  return;
  }
 
  button.disabled = true;
  message.textContent = "Please wait...";
 
  try{
-   if(registering){
-     await createUserWithEmailAndPassword(auth,email,password);
-   }else{
-     await signInWithEmailAndPassword(auth,email,password);
-   }
+
+  if(registering){
+
+   await createUserWithEmailAndPassword(
+    auth,
+    email,
+    password
+   );
+
+  }else{
+
+   await signInWithEmailAndPassword(
+    auth,
+    email,
+    password
+   );
+
+  }
+
  }catch(error){
-   message.textContent = error.message;
+
+  message.textContent = error.message;
+
  }finally{
-   button.disabled = false;
+
+  button.disabled = false;
+
  }
+
 };
 
+// DASHBOARD
 function showDashboard(user){
+
  document.getElementById("auth").style.display = "none";
+
  document.getElementById("dashboard").style.display = "block";
- document.getElementById("accountEmail").textContent = "Signed in as: " + user.email;
+
+ document.getElementById("accountEmail").textContent =
+ "Signed in as: " + user.email;
+
 }
 
-auth.onAuthStateChanged(user=>{
- if(user) showDashboard(user);
- else{
-   document.getElementById("auth").style.display = "block";
-   document.getElementById("dashboard").style.display = "none";
+// MONITOR LOGIN STATE
+onAuthStateChanged(auth, (user)=>{
+
+ if(user){
+
+  showDashboard(user);
+
+ }else{
+
+  document.getElementById("auth").style.display = "block";
+
+  document.getElementById("dashboard").style.display = "none";
+
  }
+
 });
 
+// LOGOUT
 window.logout = async function(){
- await signOut(auth);
+
+ try{
+
+  await signOut(auth);
+
+ }catch(error){
+
+  document.getElementById("message").textContent =
+  error.message;
+
+ }
+
 };
+
 </script>
 </body>
 </html>
