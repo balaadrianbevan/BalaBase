@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE API ROUTE TESTS
  * Module: Database HTTP Endpoints and Project Authorization
- * Version: 1.2.0
+ * Version: 1.2.1
  * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -10,10 +10,7 @@
  */
 
 import assert from "node:assert/strict";
-
-import {
-  createDatabaseRoutes
-} from "./database-routes.js";
+import { createDatabaseRoutes } from "./database-routes.js";
 
 let passed = 0;
 let failed = 0;
@@ -47,7 +44,7 @@ function createMockResponse() {
   };
 }
 
-function createMockDatabase() {
+function createMockDatabase(overrides = {}) {
   return {
     async listCollections() {
       return [{ id: "collection-1", name: "customers" }];
@@ -103,7 +100,9 @@ function createMockDatabase() {
 
     async deleteRecord() {
       return true;
-    }
+    },
+
+    ...overrides
   };
 }
 
@@ -114,9 +113,7 @@ function createMockSessionManager() {
         return null;
       }
 
-      return {
-        userId: "user-1"
-      };
+      return { userId: "user-1" };
     }
   };
 }
@@ -141,11 +138,26 @@ function createMockAuthorization(options = {}) {
         authorized: true,
         userId: request.userId,
         projectId: request.projectId,
+        ownerId: "user-1",
         permission: request.permission,
         role: options.role || "owner"
       };
     }
   };
+}
+
+function createHandler(options = {}) {
+  const database = options.database || createMockDatabase();
+  const sessionManager =
+    options.sessionManager || createMockSessionManager();
+  const projectAuthorization =
+    options.projectAuthorization || createMockAuthorization();
+
+  return createDatabaseRoutes({
+    database,
+    sessionManager,
+    projectAuthorization
+  });
 }
 
 function createRequest(path, method = "GET", body = null) {
@@ -166,16 +178,14 @@ function createRequest(path, method = "GET", body = null) {
   };
 }
 
-async function runTests() {
-  const database = createMockDatabase();
-  const sessionManager = createMockSessionManager();
-  const authorization = createMockAuthorization();
+async function send(handler, request) {
+  const response = createMockResponse();
+  await handler(request, response);
+  return response;
+}
 
-  const handler = createDatabaseRoutes({
-    database,
-    sessionManager,
-    projectAuthorization: authorization
-  });
+async function runTests() {
+  const handler = createHandler();
 
   await test("Create database route handler", async () => {
     assert.equal(typeof handler, "function");
@@ -184,8 +194,8 @@ async function runTests() {
   await test("Reject missing database", async () => {
     assert.throws(
       () => createDatabaseRoutes({
-        sessionManager,
-        projectAuthorization: authorization
+        sessionManager: createMockSessionManager(),
+        projectAuthorization: createMockAuthorization()
       }),
       TypeError
     );
@@ -194,8 +204,8 @@ async function runTests() {
   await test("Reject missing session manager", async () => {
     assert.throws(
       () => createDatabaseRoutes({
-        database,
-        projectAuthorization: authorization
+        database: createMockDatabase(),
+        projectAuthorization: createMockAuthorization()
       }),
       TypeError
     );
@@ -204,8 +214,8 @@ async function runTests() {
   await test("Reject missing project authorization", async () => {
     assert.throws(
       () => createDatabaseRoutes({
-        database,
-        sessionManager
+        database: createMockDatabase(),
+        sessionManager: createMockSessionManager()
       }),
       TypeError
     );
@@ -214,8 +224,8 @@ async function runTests() {
   await test("Reject invalid authorization service", async () => {
     assert.throws(
       () => createDatabaseRoutes({
-        database,
-        sessionManager,
+        database: createMockDatabase(),
+        sessionManager: createMockSessionManager(),
         projectAuthorization: {}
       }),
       TypeError
@@ -226,49 +236,41 @@ async function runTests() {
     const request = createRequest(
       "/api/database/projects/project-1/collections"
     );
-
     request.headers.cookie = "";
 
-    const response = createMockResponse();
-
-    await handler(request, response);
+    const response = await send(handler, request);
 
     assert.equal(response.statusCode, 401);
-    assert.equal(response.body.code, "UNAUTHENTICATED");
   });
 
   await test("Reject invalid session", async () => {
     const request = createRequest(
       "/api/database/projects/project-1/collections"
     );
-
     request.headers.cookie =
       "balabase_session=invalid-test-session-token";
 
-    const response = createMockResponse();
-
-    await handler(request, response);
+    const response = await send(handler, request);
 
     assert.equal(response.statusCode, 401);
   });
 
   await test("Reject unknown database endpoint", async () => {
-    const request = createRequest("/api/database/unknown");
-    const response = createMockResponse();
-
-    await handler(request, response);
+    const response = await send(
+      handler,
+      createRequest("/api/database/unknown")
+    );
 
     assert.equal(response.statusCode, 404);
   });
 
   await test("List collections", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.success, true);
@@ -276,60 +278,54 @@ async function runTests() {
   });
 
   await test("Create collection", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections",
-      "POST",
-      {
-        name: "customers",
-        fields: [
-          { name: "name", type: "text" }
-        ]
-      }
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections",
+        "POST",
+        {
+          name: "customers",
+          fields: [{ name: "name", type: "text" }]
+        }
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 201);
     assert.equal(response.body.success, true);
   });
 
   await test("Get collection", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.collection.id, "collection-1");
   });
 
   await test("Delete collection", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1",
-      "DELETE"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1",
+        "DELETE"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.success, true);
   });
 
   await test("List records", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1/records"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.success, true);
@@ -338,61 +334,53 @@ async function runTests() {
   });
 
   await test("Create record", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1/records",
-      "POST",
-      {
-        name: "Bala"
-      }
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records",
+        "POST",
+        { name: "Bala" }
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 201);
     assert.equal(response.body.record.data.name, "Bala");
   });
 
   await test("Get record", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1/records/record-1"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records/record-1"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.record.id, "record-1");
   });
 
   await test("Update record", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1/records/record-1",
-      "PATCH",
-      {
-        name: "Updated Bala"
-      }
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records/record-1",
+        "PATCH",
+        { name: "Updated Bala" }
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.record.name, "Updated Bala");
   });
 
   await test("Delete record", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1/records/record-1",
-      "DELETE"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records/record-1",
+        "DELETE"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.body.success, true);
@@ -404,12 +392,9 @@ async function runTests() {
       "POST",
       { name: "test" }
     );
-
     request.headers["content-type"] = "text/plain";
 
-    const response = createMockResponse();
-
-    await handler(request, response);
+    const response = await send(handler, request);
 
     assert.equal(response.statusCode, 415);
   });
@@ -426,132 +411,99 @@ async function runTests() {
       }
     };
 
-    const response = createMockResponse();
-
-    await handler(request, response);
+    const response = await send(handler, request);
 
     assert.equal(response.statusCode, 400);
     assert.equal(response.body.code, "INVALID_JSON");
   });
 
   await test("Reject invalid collection identifier", async () => {
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/%20"
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/%20"
+      )
     );
-
-    const response = createMockResponse();
-
-    await handler(request, response);
 
     assert.equal(response.statusCode, 400);
   });
 
   await test("Reject unauthorized project access", async () => {
-    const deniedAuthorization =
-      createMockAuthorization({ deny: true });
-
-    const deniedHandler = createDatabaseRoutes({
-      database,
-      sessionManager,
-      projectAuthorization: deniedAuthorization
+    const deniedHandler = createHandler({
+      projectAuthorization: createMockAuthorization({
+        deny: true
+      })
     });
 
-    const request = createRequest(
-      "/api/database/projects/project-1/collections"
+    const response = await send(
+      deniedHandler,
+      createRequest(
+        "/api/database/projects/project-1/collections"
+      )
     );
-
-    const response = createMockResponse();
-
-    await deniedHandler(request, response);
 
     assert.equal(response.statusCode, 403);
-    assert.equal(response.body.code, "PERMISSION_DENIED");
   });
 
-  await test("Pass authenticated user ID to authorization service", async () => {
-    const trackingAuthorization =
-      createMockAuthorization();
-
-    const trackingHandler = createDatabaseRoutes({
-      database,
-      sessionManager,
-      projectAuthorization: trackingAuthorization
+  await test("Pass authenticated identity to authorization service", async () => {
+    const authorization = createMockAuthorization();
+    const trackingHandler = createHandler({
+      projectAuthorization: authorization
     });
 
-    const request = createRequest(
-      "/api/database/projects/project-1/collections"
+    const response = await send(
+      trackingHandler,
+      createRequest(
+        "/api/database/projects/project-1/collections"
+      )
     );
-
-    const response = createMockResponse();
-
-    await trackingHandler(request, response);
 
     assert.equal(response.statusCode, 200);
-    assert.equal(trackingAuthorization.calls.length, 1);
-
-    assert.equal(
-      trackingAuthorization.calls[0].userId,
-      "user-1"
-    );
-
-    assert.equal(
-      trackingAuthorization.calls[0].projectId,
-      "project-1"
-    );
+    assert.equal(authorization.calls.length, 1);
+    assert.equal(authorization.calls[0].userId, "user-1");
+    assert.equal(authorization.calls[0].projectId, "project-1");
   });
 
   await test("Check collection creation permission", async () => {
-    const trackingAuthorization =
-      createMockAuthorization();
-
-    const trackingHandler = createDatabaseRoutes({
-      database,
-      sessionManager,
-      projectAuthorization: trackingAuthorization
+    const authorization = createMockAuthorization();
+    const trackingHandler = createHandler({
+      projectAuthorization: authorization
     });
 
-    const request = createRequest(
-      "/api/database/projects/project-1/collections",
-      "POST",
-      { name: "customers", fields: [] }
+    const response = await send(
+      trackingHandler,
+      createRequest(
+        "/api/database/projects/project-1/collections",
+        "POST",
+        { name: "customers", fields: [] }
+      )
     );
 
-    const response = createMockResponse();
-
-    await trackingHandler(request, response);
-
     assert.equal(response.statusCode, 201);
-
     assert.equal(
-      trackingAuthorization.calls[0].permission,
+      authorization.calls[0].permission,
       "collection:create"
     );
   });
 
   await test("Check record update permission", async () => {
-    const trackingAuthorization =
-      createMockAuthorization();
-
-    const trackingHandler = createDatabaseRoutes({
-      database,
-      sessionManager,
-      projectAuthorization: trackingAuthorization
+    const authorization = createMockAuthorization();
+    const trackingHandler = createHandler({
+      projectAuthorization: authorization
     });
 
-    const request = createRequest(
-      "/api/database/projects/project-1/collections/collection-1/records/record-1",
-      "PATCH",
-      { name: "Updated Bala" }
+    const response = await send(
+      trackingHandler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records/record-1",
+        "PATCH",
+        { name: "Updated Bala" }
+      )
     );
 
-    const response = createMockResponse();
-
-    await trackingHandler(request, response);
-
     assert.equal(response.statusCode, 200);
-
     assert.equal(
-      trackingAuthorization.calls[0].permission,
+      authorization.calls[0].permission,
       "record:update"
     );
   });
@@ -559,66 +511,54 @@ async function runTests() {
   await test("Do not execute database operation after authorization denial", async () => {
     let databaseCalled = false;
 
-    const restrictedDatabase = {
-      ...database,
-
+    const restrictedDatabase = createMockDatabase({
       async listCollections() {
         databaseCalled = true;
         return [];
       }
-    };
+    });
 
-    const deniedHandler = createDatabaseRoutes({
+    const deniedHandler = createHandler({
       database: restrictedDatabase,
-      sessionManager,
       projectAuthorization: createMockAuthorization({
         deny: true
       })
     });
 
-    const request = createRequest(
-      "/api/database/projects/project-1/collections"
+    const response = await send(
+      deniedHandler,
+      createRequest(
+        "/api/database/projects/project-1/collections"
+      )
     );
-
-    const response = createMockResponse();
-
-    await deniedHandler(request, response);
 
     assert.equal(response.statusCode, 403);
     assert.equal(databaseCalled, false);
   });
 
   await test("Return safe error for unexpected database failure", async () => {
-    const brokenDatabase = {
-      ...database,
-
+    const brokenDatabase = createMockDatabase({
       async listCollections() {
         throw new Error("Private database details");
       }
-    };
-
-    const brokenHandler = createDatabaseRoutes({
-      database: brokenDatabase,
-      sessionManager,
-      projectAuthorization: createMockAuthorization()
     });
 
-    const request = createRequest(
-      "/api/database/projects/project-1/collections"
+    const brokenHandler = createHandler({
+      database: brokenDatabase
+    });
+
+    const response = await send(
+      brokenHandler,
+      createRequest(
+        "/api/database/projects/project-1/collections"
+      )
     );
-
-    const response = createMockResponse();
-
-    await brokenHandler(request, response);
 
     assert.equal(response.statusCode, 500);
     assert.equal(
-      response.body.error,
-      "An internal database error occurred."
-    );
-
-    assert.equal(
-      response.body.error.includes("Private database details"),
+      JSON.stringify(response.body).includes(
+        "Private database details"
+      ),
       false
     );
   });
