@@ -1,0 +1,118 @@
+
+/*
+ * BALABASE LOGIN SERVICE
+ * Module: Independent User Authentication
+ * Version: 1.0.0
+ * Created: 15 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import { verifyPassword } from "./authentication.js";
+
+export class LoginError extends Error {
+  constructor(
+    message = "Invalid email or password.",
+    code = "INVALID_CREDENTIALS"
+  ) {
+    super(message);
+    this.name = "LoginError";
+    this.code = code;
+  }
+}
+
+export class BalaBaseLoginService {
+  constructor(userStore, sessionManager) {
+    if (
+      !userStore ||
+      typeof userStore.getCredentialByEmail !== "function"
+    ) {
+      throw new LoginError(
+        "A valid user store is required.",
+        "INVALID_USER_STORE"
+      );
+    }
+
+    if (
+      !sessionManager ||
+      typeof sessionManager.createSession !== "function"
+    ) {
+      throw new LoginError(
+        "A valid session manager is required.",
+        "INVALID_SESSION_MANAGER"
+      );
+    }
+
+    this.userStore = userStore;
+    this.sessionManager = sessionManager;
+  }
+
+  validateEmail(email) {
+    if (typeof email !== "string") {
+      throw new LoginError();
+    }
+
+    const normalized = email.trim().toLowerCase();
+
+    if (
+      normalized.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
+    ) {
+      throw new LoginError();
+    }
+
+    return normalized;
+  }
+
+  validatePassword(password) {
+    if (
+      typeof password !== "string" ||
+      password.length < 12 ||
+      password.length > 1024
+    ) {
+      throw new LoginError();
+    }
+  }
+
+  async login({ email, password } = {}) {
+    const normalizedEmail = this.validateEmail(email);
+    this.validatePassword(password);
+
+    const credentials =
+      this.userStore.getCredentialByEmail(normalizedEmail);
+
+    if (!credentials) {
+      throw new LoginError();
+    }
+
+    const passwordMatches = await verifyPassword(
+      password,
+      credentials.password_hash
+    );
+
+    if (
+      !passwordMatches ||
+      credentials.status !== "active"
+    ) {
+      throw new LoginError();
+    }
+
+    const session = await this.sessionManager.createSession(
+      credentials.id
+    );
+
+    return {
+      success: true,
+      message: "Login successful.",
+      user: {
+        id: credentials.id,
+        email: credentials.email
+      },
+      session: {
+        token: session.token,
+        expiresAt: session.expiresAt
+      }
+    };
+  }
+}
