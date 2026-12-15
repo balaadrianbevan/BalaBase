@@ -1,7 +1,8 @@
+
 /*
  * BALABASE SQLITE PROJECT STORE
  * Module: Project Ownership and Membership Storage
- * Version: 1.0.0
+ * Version: 1.0.1
  * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -166,7 +167,9 @@ export class SQLiteProjectStore {
         AND user_id = ?
     `);
 
-    this.removeMember = this.db.prepare(`
+    // FIX: Use a different property name so it
+    // does not overwrite the removeMember() method.
+    this.removeMemberStatement = this.db.prepare(`
       DELETE FROM project_members
       WHERE project_id = ?
         AND user_id = ?
@@ -221,8 +224,7 @@ export class SQLiteProjectStore {
     const id = randomUUID();
     const now = Date.now();
 
-    const transaction = this.db.prepare("BEGIN IMMEDIATE");
-    transaction.run();
+    this.db.exec("BEGIN IMMEDIATE");
 
     try {
       this.insertProject.run(
@@ -457,7 +459,8 @@ export class SQLiteProjectStore {
       );
     }
 
-    const result = this.removeMember.run(
+    // FIX: Call the renamed SQL statement.
+    const result = this.removeMemberStatement.run(
       projectId,
       memberUserId
     );
