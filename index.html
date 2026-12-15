@@ -294,9 +294,7 @@ button {cursor:pointer}
   min-height:85px;
   resize:vertical;
 }
-.project-form .primary {
-  max-width:190px;
-}
+.project-form .primary {max-width:190px}
 .project-list {
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
@@ -745,7 +743,7 @@ async function renderProjects() {
   await displayProjects();
 }
 
-/* CREATE PROJECT */
+/* CREATE PROJECT WITH DUPLICATE-NAME PROTECTION */
 async function createProject(event) {
   event.preventDefault();
 
@@ -766,10 +764,31 @@ async function createProject(event) {
   }
 
   button.disabled = true;
-  button.textContent = "Creating...";
-  message.textContent = "Saving your project...";
+  button.textContent = "Checking...";
+  message.textContent = "Checking your existing projects...";
 
   try {
+    // Retrieve projects belonging to this signed-in user.
+    const existingProjects = await loadProjects();
+
+    // Compare names without considering capitalisation.
+    const normalizedName = name.toLowerCase();
+
+    const duplicate = existingProjects.some(project =>
+      String(project.name || "").trim().toLowerCase() === normalizedName
+    );
+
+    if (duplicate) {
+      message.textContent =
+        "This project name already exists. Please choose another name.";
+
+      nameInput.focus();
+      return;
+    }
+
+    button.textContent = "Creating...";
+    message.textContent = "Saving your project...";
+
     await addDoc(getProjectsCollection(), {
       name:name,
       description:description,
@@ -779,10 +798,11 @@ async function createProject(event) {
     });
 
     document.getElementById("projectForm").reset();
+
     message.textContent = "Project created successfully.";
 
     await displayProjects();
-    refreshProjectCount();
+    await refreshProjectCount();
 
   } catch(error) {
     console.error("Project creation error:",error);
@@ -955,7 +975,7 @@ async function deleteProject(projectId) {
     if (detail) detail.innerHTML = "";
 
     await displayProjects();
-    refreshProjectCount();
+    await refreshProjectCount();
 
   } catch(error) {
     console.error("Delete project error:",error);
