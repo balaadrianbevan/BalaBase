@@ -6,6 +6,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "start": "node src/api/server.js",
     "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api",
     "test:database": "node src/core/database.test.js",
     "test:security": "node src/security/security.test.js",
