@@ -24,7 +24,7 @@ body {
   margin:0;
   background:var(--bg);
   color:var(--text);
-  font-family:Arial, sans-serif;
+  font-family:Arial,sans-serif;
 }
 button,input {font:inherit}
 button {cursor:pointer}
@@ -73,15 +73,8 @@ button {cursor:pointer}
   from {transform:perspective(100px) rotateY(0deg)}
   to {transform:perspective(100px) rotateY(-48deg)}
 }
-.brand {
-  font-size:30px;
-  font-weight:bold;
-  letter-spacing:1px;
-}
-.motto {
-  color:var(--muted);
-  margin:7px 0 25px;
-}
+.brand {font-size:30px;font-weight:bold;letter-spacing:1px}
+.motto {color:var(--muted);margin:7px 0 25px}
 .login-card input {
   width:100%;
   padding:14px;
@@ -103,7 +96,6 @@ button {cursor:pointer}
   font-weight:bold;
   margin-top:12px;
 }
-.primary:active {background:#2868b6}
 .secondary {
   background:transparent;
   border:1px solid var(--border);
@@ -189,15 +181,8 @@ button {cursor:pointer}
 }
 .nav-button:hover {background:var(--panel2)}
 .nav-icon {width:22px;text-align:center}
-.main {
-  flex:1;
-  min-width:0;
-  padding:25px;
-}
-.welcome {
-  font-size:26px;
-  margin:0 0 7px;
-}
+.main {flex:1;min-width:0;padding:25px}
+.welcome {font-size:26px;margin:0 0 7px}
 .subtext {color:var(--muted);font-size:14px}
 .section {margin-top:25px}
 .section-title {font-size:18px;margin-bottom:14px}
@@ -237,10 +222,7 @@ button {cursor:pointer}
   text-align:right;
   overflow-wrap:anywhere;
 }
-.status {
-  color:var(--green);
-  font-size:12px;
-}
+.status {color:var(--green);font-size:12px}
 .module-status {
   display:inline-block;
   font-size:10px;
@@ -295,7 +277,6 @@ button {cursor:pointer}
 
 <body>
 
-<!-- LOGIN SCREEN -->
 <div id="loginScreen">
   <div class="login-card">
     <svg class="logo" viewBox="0 0 100 100"
@@ -313,10 +294,8 @@ button {cursor:pointer}
              placeholder="Email address" required>
       <input id="password" type="password"
              placeholder="Password" required minlength="6">
-
       <button type="button" class="show-password"
               id="togglePassword">Show password</button>
-
       <button type="submit" class="primary" id="loginButton">
         Sign In
       </button>
@@ -335,7 +314,6 @@ button {cursor:pointer}
   </div>
 </div>
 
-<!-- DASHBOARD -->
 <div id="dashboard" class="hidden">
   <header class="topbar">
     <div class="top-brand">Bala<span>Base</span></div>
@@ -345,52 +323,27 @@ button {cursor:pointer}
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <div class="side-label">DEVELOPER PLATFORM</div>
-
-      <button class="nav-button active" data-page="overview">
-        <span class="nav-icon">⌂</span> Overview
-      </button>
-      <button class="nav-button" data-page="projects">
-        <span class="nav-icon">▦</span> Projects
-      </button>
+      <button class="nav-button active" data-page="overview">⌂ Overview</button>
+      <button class="nav-button" data-page="projects">▦ Projects</button>
 
       <div class="side-label">BACKEND SERVICES</div>
-      <button class="nav-button" data-page="users">
-        <span class="nav-icon">♙</span> Authentication
-      </button>
-      <button class="nav-button" data-page="database">
-        <span class="nav-icon">▤</span> Database
-      </button>
-      <button class="nav-button" data-page="storage">
-        <span class="nav-icon">▣</span> File Storage
-      </button>
-      <button class="nav-button" data-page="apis">
-        <span class="nav-icon">⌘</span> API Management
-      </button>
+      <button class="nav-button" data-page="users">♙ Authentication</button>
+      <button class="nav-button" data-page="database">▤ Database</button>
+      <button class="nav-button" data-page="storage">▣ File Storage</button>
+      <button class="nav-button" data-page="apis">⌘ API Management</button>
 
       <div class="side-label">INTELLIGENCE</div>
-      <button class="nav-button" data-page="ai">
-        <span class="nav-icon">✧</span> AI Studio
-      </button>
+      <button class="nav-button" data-page="ai">✧ AI Studio</button>
 
       <div class="side-label">PLATFORM TOOLS</div>
-      <button class="nav-button" data-page="hosting">
-        <span class="nav-icon">◎</span> Hosting
-      </button>
-      <button class="nav-button" data-page="analytics">
-        <span class="nav-icon">▥</span> Analytics
-      </button>
-      <button class="nav-button" data-page="settings">
-        <span class="nav-icon">⚙</span> Settings
-      </button>
-
-      <button class="nav-button" id="signOutButton">
-        <span class="nav-icon">⇥</span> Sign Out
-      </button>
+      <button class="nav-button" data-page="hosting">◎ Hosting</button>
+      <button class="nav-button" data-page="analytics">▥ Analytics</button>
+      <button class="nav-button" data-page="settings">⚙ Settings</button>
+      <button class="nav-button" id="signOutButton">⇥ Sign Out</button>
     </aside>
 
     <main class="main">
       <div id="pageContent"></div>
-
       <div class="bottom-footer">
         © BALABASE<br>
         FOR THE GLORY OF YAHUAH.
@@ -400,16 +353,15 @@ button {cursor:pointer}
 </div>
 
 <script type="module">
-import { initializeApp }
-  from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import {initializeApp}
+from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
 
 import {
   getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
-  signOut,
-  updateProfile
+  signOut
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
 
 import {
@@ -420,7 +372,7 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
-/* YOUR BALABASE FIREBASE PROJECT */
+/* FIREBASE CONFIGURATION */
 const firebaseConfig = {
   apiKey: "AIzaSyCyPJbFi-83XYET84Jj2tNVVyH_LlOYzmw",
   authDomain: "balabase-90eca.firebaseapp.com",
@@ -445,6 +397,9 @@ const pageContent = document.getElementById("pageContent");
 
 let currentUser = null;
 let currentPage = "overview";
+let pageHistory = [];
+let historyReady = false;
+let handlingBack = false;
 
 function showMessage(message) {
   loginMessage.textContent = message;
@@ -452,29 +407,28 @@ function showMessage(message) {
 
 function readableError(error) {
   const messages = {
-    "auth/invalid-email": "Please enter a valid email address.",
-    "auth/invalid-credential": "Incorrect email or password. Check your account and try again.",
-    "auth/email-already-in-use": "This email already has an account. Please sign in.",
-    "auth/weak-password": "Choose a stronger password with at least 6 characters.",
-    "auth/network-request-failed": "Network error. Check your internet connection.",
-    "auth/too-many-requests": "Too many attempts. Please try again later.",
-    "auth/operation-not-allowed": "Email and password sign-in is not enabled in Firebase."
+    "auth/invalid-email":"Please enter a valid email address.",
+    "auth/invalid-credential":"Incorrect email or password. Check your account.",
+    "auth/email-already-in-use":"This email already has an account.",
+    "auth/weak-password":"Choose a stronger password with at least 6 characters.",
+    "auth/network-request-failed":"Network error. Check your internet connection.",
+    "auth/too-many-requests":"Too many attempts. Try again later.",
+    "auth/operation-not-allowed":"Email/password sign-in is not enabled."
   };
   return messages[error.code] || error.message || "Something went wrong.";
 }
 
-/* SHOW OR HIDE PASSWORD */
+/* PASSWORD VISIBILITY */
 document.getElementById("togglePassword").addEventListener("click", () => {
-  const isHidden = passwordInput.type === "password";
-  passwordInput.type = isHidden ? "text" : "password";
+  const hidden = passwordInput.type === "password";
+  passwordInput.type = hidden ? "text" : "password";
   document.getElementById("togglePassword").textContent =
-    isHidden ? "Hide password" : "Show password";
+    hidden ? "Hide password" : "Show password";
 });
 
 /* SIGN IN */
-authForm.addEventListener("submit", async (event) => {
+authForm.addEventListener("submit", async event => {
   event.preventDefault();
-
   loginButton.disabled = true;
   showMessage("Signing in...");
 
@@ -484,15 +438,14 @@ authForm.addEventListener("submit", async (event) => {
       document.getElementById("email").value.trim(),
       passwordInput.value
     );
-    showMessage("Signed in successfully.");
-  } catch (error) {
+  } catch(error) {
     showMessage(readableError(error));
   } finally {
     loginButton.disabled = false;
   }
 });
 
-/* CREATE ACCOUNT */
+/* REGISTER */
 registerButton.addEventListener("click", async () => {
   const email = document.getElementById("email").value.trim();
   const password = passwordInput.value;
@@ -506,25 +459,25 @@ registerButton.addEventListener("click", async () => {
   showMessage("Creating your account...");
 
   try {
-    await createUserWithEmailAndPassword(auth, email, password);
+    await createUserWithEmailAndPassword(auth,email,password);
     showMessage("Account created successfully.");
-  } catch (error) {
+  } catch(error) {
     showMessage(readableError(error));
   } finally {
     registerButton.disabled = false;
   }
 });
 
-/* SAVE USER PROFILE IN FIRESTORE */
+/* SAVE USER PROFILE */
 async function saveUserProfile(user) {
-  const userRef = doc(db, "users", user.uid);
+  const userRef = doc(db,"users",user.uid);
   const existing = await getDoc(userRef);
 
   const profile = {
-    uid: user.uid,
-    email: user.email || "",
-    name: user.displayName || "",
-    updatedAt: serverTimestamp()
+    uid:user.uid,
+    email:user.email || "",
+    name:user.displayName || "",
+    updatedAt:serverTimestamp()
   };
 
   if (!existing.exists()) {
@@ -534,80 +487,72 @@ async function saveUserProfile(user) {
     profile.role = "user";
   }
 
-  await setDoc(userRef, profile, { merge: true });
+  await setDoc(userRef,profile,{merge:true});
 }
 
-/* ACCOUNT DATE */
-function formatDate(dateValue) {
-  if (!dateValue) return "Not available";
-
-  const date = new Date(dateValue);
+function formatDate(value) {
+  if (!value) return "Not available";
+  const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Not available";
-
-  return date.toLocaleDateString("en-UG", {
-    year: "numeric",
-    month: "long",
-    day: "numeric"
+  return date.toLocaleDateString("en-UG",{
+    year:"numeric",month:"long",day:"numeric"
   });
 }
 
-/* DASHBOARD CONTENT */
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",
+    '"':"&quot;","'":"&#39;"
+  })[character]);
+}
+
+/* MODULES */
 const modules = {
-  projects: {
-    icon:"▦",
-    title:"Projects",
-    description:"Create and organize the applications you build with BalaBase."
+  projects:{
+    icon:"▦",title:"Projects",
+    description:"Create and organize your applications."
   },
-  users: {
-    icon:"♙",
-    title:"Authentication",
-    description:"Manage account authentication, user profiles and access permissions."
+  users:{
+    icon:"♙",title:"Authentication",
+    description:"Manage user profiles and access permissions."
   },
-  database: {
-    icon:"▤",
-    title:"Database",
-    description:"Manage application data, collections, documents and queries."
+  database:{
+    icon:"▤",title:"Database",
+    description:"Manage application data, collections and documents."
   },
-  storage: {
-    icon:"▣",
-    title:"File Storage",
-    description:"Build file upload, download and storage management services."
+  storage:{
+    icon:"▣",title:"File Storage",
+    description:"Upload, download and organize files."
   },
-  apis: {
-    icon:"⌘",
-    title:"API Management",
-    description:"Create API endpoints, manage keys and connect applications."
+  apis:{
+    icon:"⌘",title:"API Management",
+    description:"Create API endpoints and connect applications."
   },
-  ai: {
-    icon:"✧",
-    title:"BalaBase AI Studio",
-    description:"Build AI applications using connected models, AI APIs and memory services."
+  ai:{
+    icon:"✧",title:"BalaBase AI Studio",
+    description:"Build AI applications using connected models."
   },
-  hosting: {
-    icon:"◎",
-    title:"Hosting",
+  hosting:{
+    icon:"◎",title:"Hosting",
     description:"Deploy websites and applications."
   },
-  analytics: {
-    icon:"▥",
-    title:"Analytics",
-    description:"Monitor application activity, usage and performance."
+  analytics:{
+    icon:"▥",title:"Analytics",
+    description:"Monitor application usage and performance."
   },
-  settings: {
-    icon:"⚙",
-    title:"Settings",
-    description:"Configure your BalaBase account and developer preferences."
+  settings:{
+    icon:"⚙",title:"Settings",
+    description:"Configure your account and developer preferences."
   }
 };
 
+/* OVERVIEW */
 function renderOverview() {
   const user = currentUser;
 
   pageContent.innerHTML = `
     <h1 class="welcome">Welcome to BalaBase</h1>
-    <div class="subtext">
-      Your developer workspace. Build with wisdom.
-    </div>
+    <div class="subtext">Your developer workspace. Build with wisdom.</div>
 
     <div class="section">
       <div class="section-title">Platform Overview</div>
@@ -688,24 +633,12 @@ function renderOverview() {
     </div>
   `;
 
-  document.getElementById("profileStatus").textContent =
-    "Profile connection pending";
-
   document.querySelectorAll(".module-open").forEach(button => {
-    button.addEventListener("click", () => openPage(button.dataset.page));
+    button.addEventListener("click",() => openPage(button.dataset.page));
   });
 }
 
-function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, character => ({
-    "&":"&amp;",
-    "<":"&lt;",
-    ">":"&gt;",
-    '"':"&quot;",
-    "'":"&#39;"
-  })[character]);
-}
-
+/* MODULE PAGE */
 function renderModule(key) {
   const item = modules[key];
   if (!item) return renderOverview();
@@ -713,7 +646,6 @@ function renderModule(key) {
   pageContent.innerHTML = `
     <h1 class="welcome">${item.title}</h1>
     <div class="subtext">BalaBase Developer Platform</div>
-
     <div class="panel-message">
       <div style="font-size:35px">${item.icon}</div>
       <h2>${item.title}</h2>
@@ -721,8 +653,7 @@ function renderModule(key) {
       <span class="module-status">Module under development</span>
       <p>
         This section is part of the BalaBase development roadmap.
-        We will build its actual backend functionality and connect it
-        to the platform in stages.
+        We will build its actual backend functionality in stages.
       </p>
       <button class="secondary" id="backButton">
         Back to Overview
@@ -730,17 +661,21 @@ function renderModule(key) {
     </div>
   `;
 
-  document.getElementById("backButton").addEventListener("click", () => {
+  document.getElementById("backButton").addEventListener("click",() => {
     openPage("overview");
   });
 }
 
-function openPage(page) {
-  currentPage = page;
-
+/* NAVIGATION AND PHONE BACK BUTTON */
+function updateNavigation(page) {
   document.querySelectorAll(".nav-button[data-page]").forEach(button => {
-    button.classList.toggle("active", button.dataset.page === page);
+    button.classList.toggle("active",button.dataset.page === page);
   });
+}
+
+function showPage(page) {
+  currentPage = page;
+  updateNavigation(page);
 
   if (page === "overview") {
     renderOverview();
@@ -751,28 +686,104 @@ function openPage(page) {
   document.getElementById("sidebar").classList.remove("open");
 }
 
-/* NAVIGATION */
-document.querySelectorAll(".nav-button[data-page]").forEach(button => {
-  button.addEventListener("click", () => openPage(button.dataset.page));
+function openPage(page) {
+  if (!modules[page] && page !== "overview") return;
+
+  if (page === currentPage) {
+    showPage(page);
+    return;
+  }
+
+  pageHistory.push(currentPage);
+  history.pushState(
+    {balaBase:true,page:page},
+    "",
+    location.pathname + location.search + "#" + page
+  );
+
+  showPage(page);
+}
+
+/* HANDLE ANDROID BACK BUTTON */
+function startBackNavigation() {
+  pageHistory = [];
+  historyReady = true;
+
+  // Keep a protected Overview entry underneath the dashboard.
+  history.replaceState(
+    {balaBase:true,guard:true,page:"overview"},
+    "",
+    location.pathname + location.search + "#overview"
+  );
+
+  history.pushState(
+    {balaBase:true,page:"overview"},
+    "",
+    location.pathname + location.search + "#overview"
+  );
+
+  showPage("overview");
+}
+
+window.addEventListener("popstate", event => {
+  if (!currentUser || !historyReady || handlingBack) return;
+
+  handlingBack = true;
+
+  if (currentPage !== "overview") {
+    const previousPage = pageHistory.pop() || "overview";
+
+    // Restore the page represented by the history entry.
+    showPage(previousPage);
+    handlingBack = false;
+    return;
+  }
+
+  // The user is already on Overview.
+  const shouldExit = window.confirm(
+    "Do you want to leave BalaBase?"
+  );
+
+  if (!shouldExit) {
+    // Put the dashboard history entry back.
+    history.pushState(
+      {balaBase:true,page:"overview"},
+      "",
+      location.pathname + location.search + "#overview"
+    );
+  } else {
+    // Allow the browser to return to the previous page.
+    historyReady = false;
+  }
+
+  handlingBack = false;
 });
 
-document.getElementById("menuButton").addEventListener("click", () => {
+/* SIDEBAR NAVIGATION */
+document.querySelectorAll(".nav-button[data-page]").forEach(button => {
+  button.addEventListener("click",() => openPage(button.dataset.page));
+});
+
+document.getElementById("menuButton").addEventListener("click",() => {
   document.getElementById("sidebar").classList.toggle("open");
 });
 
 /* SIGN OUT */
-document.getElementById("signOutButton").addEventListener("click", async () => {
+document.getElementById("signOutButton").addEventListener("click",async () => {
+  historyReady = false;
+  pageHistory = [];
   await signOut(auth);
 });
 
 /* AUTHENTICATION STATE */
-onAuthStateChanged(auth, async (user) => {
+onAuthStateChanged(auth,async user => {
   currentUser = user;
 
   if (user) {
     loginScreen.classList.add("hidden");
     dashboard.classList.remove("hidden");
-    openPage("overview");
+
+    startBackNavigation();
 
     try {
       await saveUserProfile(user);
@@ -782,20 +793,19 @@ onAuthStateChanged(auth, async (user) => {
         status.textContent = "Saved successfully";
         status.className = "status";
       }
-    } catch (error) {
+    } catch(error) {
       const status = document.getElementById("profileStatus");
-      if (status) {
-        status.textContent = "Could not save profile";
-      }
+      if (status) status.textContent = "Could not save profile";
 
       const notice = document.getElementById("notice");
       if (notice) {
         notice.textContent =
-          "Profile saving needs a Firestore security-rules check: " +
-          error.message;
+          "Firestore profile error: " + error.message;
       }
     }
   } else {
+    historyReady = false;
+    pageHistory = [];
     dashboard.classList.add("hidden");
     loginScreen.classList.remove("hidden");
   }
