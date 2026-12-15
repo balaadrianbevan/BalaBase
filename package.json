@@ -2,12 +2,13 @@
 {
   "name": "balabase",
   "version": "1.0.0",
-  "description": "BALABASE Independent Cloud Database Platform",
+  "description": "BALABASE Independent Cloud Platform",
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node src/core/database.test.js",
-    "test:database": "node src/core/database.test.js"
+    "test": "npm run test:database && npm run test:security",
+    "test:database": "node src/core/database.test.js",
+    "test:security": "node src/security/security.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE"
 }
