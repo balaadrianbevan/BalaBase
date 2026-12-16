@@ -2,16 +2,29 @@
 /*
  * BALABASE FILE STORAGE QUOTA INTEGRATION
  * Module: Enforce Storage Quotas on Upload and Deletion
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Version: 1.1.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
+ *
+ * Responsibilities:
+ * - Reserve quota before file uploads.
+ * - Commit quota after successful uploads.
+ * - Roll back uploaded files if quota commitment fails.
+ * - Cancel reservations after failed uploads.
+ * - Release quota only after successful deletion.
+ * - Fail closed when quota protection is unavailable.
  */
 
 export class FileStorageQuotaIntegrationError extends Error {
-  constructor(message, status = 503, code = "QUOTA_INTEGRATION_ERROR") {
+  constructor(
+    message,
+    status = 503,
+    code = "QUOTA_INTEGRATION_ERROR"
+  ) {
     super(message);
+
     this.name = "FileStorageQuotaIntegrationError";
     this.status = status;
     this.code = code;
@@ -25,7 +38,9 @@ function validateDependencies(fileStorage, quota) {
     typeof fileStorage.deleteFile !== "function" ||
     typeof fileStorage.getFile !== "function"
   ) {
-    throw new TypeError("A valid file storage engine is required.");
+    throw new TypeError(
+      "A valid file storage engine is required."
+    );
   }
 
   if (
@@ -35,12 +50,34 @@ function validateDependencies(fileStorage, quota) {
     typeof quota.cancelUpload !== "function" ||
     typeof quota.releaseStorage !== "function"
   ) {
-    throw new TypeError("A valid file storage quota engine is required.");
+    throw new TypeError(
+      "A valid file storage quota engine is required."
+    );
+  }
+}
+
+function validateUploadInput(input) {
+  if (
+    !input ||
+    typeof input.ownerId !== "string" ||
+    !input.ownerId.trim() ||
+    typeof input.projectId !== "string" ||
+    !input.projectId.trim() ||
+    !Buffer.isBuffer(input.data) ||
+    input.data.length < 1
+  ) {
+    throw new FileStorageQuotaIntegrationError(
+      "Invalid file upload request.",
+      400,
+      "INVALID_FILE_UPLOAD"
+    );
   }
 }
 
 function mapQuotaError(error) {
-  const code = String(error.code || "").toUpperCase();
+  const code = String(
+    error?.code || ""
+  ).toUpperCase();
 
   if (
     code.includes("QUOTA") ||
@@ -48,7 +85,8 @@ function mapQuotaError(error) {
     code.includes("FILE_COUNT")
   ) {
     return new FileStorageQuotaIntegrationError(
-      error.message || "Project storage quota exceeded.",
+      error.message ||
+        "Storage quota exceeded.",
       507,
       error.code || "STORAGE_QUOTA_EXCEEDED"
     );
@@ -57,8 +95,55 @@ function mapQuotaError(error) {
   return new FileStorageQuotaIntegrationError(
     "Storage quota protection is temporarily unavailable.",
     503,
-    error.code || "QUOTA_SERVICE_UNAVAILABLE"
+    error?.code || "QUOTA_SERVICE_UNAVAILABLE"
   );
+}
+
+async function cancelReservation(quota, reservationId) {
+  try {
+    const result = await quota.cancelUpload(
+      reservationId
+    );
+
+    if (result?.success !== true) {
+      throw new Error(
+        "Reservation cancellation was not confirmed."
+      );
+    }
+  } catch {
+    throw new FileStorageQuotaIntegrationError(
+      "Upload reservation cleanup failed. Quota reconciliation may be required.",
+      503,
+      "RESERVATION_CLEANUP_FAILED"
+    );
+  }
+}
+
+async function rollbackUploadedFile(
+  fileStorage,
+  ownerId,
+  projectId,
+  fileId
+) {
+  try {
+    const result = await fileStorage.deleteFile(
+      ownerId,
+      projectId,
+      fileId
+    );
+
+    if (result?.success !== true) {
+      throw new Error(
+        "Uploaded file cleanup was not confirmed."
+      );
+    }
+  } catch {
+    throw new FileStorageQuotaIntegrationError(
+      "Upload rollback failed. Storage reconciliation requires attention.",
+      503,
+      "UPLOAD_ROLLBACK_FAILED"
+    );
+  }
 }
 
 export function createQuotaEnforcedFileStorage(options = {}) {
@@ -69,16 +154,12 @@ export function createQuotaEnforcedFileStorage(options = {}) {
 
   return new Proxy(fileStorage, {
     get(target, property) {
+
+      // QUOTA-PROTECTED UPLOAD
+
       if (property === "upload") {
         return async function quotaProtectedUpload(input) {
-          if (
-            !input ||
-            typeof input.ownerId !== "string" ||
-            typeof input.projectId !== "string" ||
-            !Buffer.isBuffer(input.data)
-          ) {
-            throw new TypeError("Invalid file upload request.");
-          }
+          validateUploadInput(input);
 
           let reservation;
 
@@ -93,9 +174,14 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           }
 
           const reservationId =
-            reservation?.reservationId || reservation?.id;
+            reservation?.reservationId ||
+            reservation?.id;
 
-          if (!reservationId) {
+          if (
+            reservation?.success !== true ||
+            typeof reservationId !== "string" ||
+            !reservationId.trim()
+          ) {
             throw new FileStorageQuotaIntegrationError(
               "Storage reservation could not be verified.",
               503,
@@ -106,37 +192,62 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           let uploadedFile;
 
           try {
+            // Store the actual file.
             uploadedFile = await target.upload(input);
 
-            if (!uploadedFile || !uploadedFile.id) {
-              throw new Error("File upload did not return a valid file.");
+            if (
+              !uploadedFile ||
+              typeof uploadedFile.id !== "string" ||
+              !uploadedFile.id.trim()
+            ) {
+              throw new FileStorageQuotaIntegrationError(
+                "File storage did not return valid file metadata.",
+                503,
+                "INVALID_UPLOADED_FILE"
+              );
             }
 
-            await quota.commitUpload(reservationId);
+            if (
+              uploadedFile.size !== undefined &&
+              uploadedFile.size !== input.data.length
+            ) {
+              throw new FileStorageQuotaIntegrationError(
+                "Stored file size does not match the upload.",
+                503,
+                "FILE_SIZE_MISMATCH"
+              );
+            }
+
+            // Commit quota only after successful storage.
+            const committed = await quota.commitUpload(
+              reservationId
+            );
+
+            if (committed?.success !== true) {
+              throw new Error(
+                "Quota commitment was not confirmed."
+              );
+            }
 
             return uploadedFile;
+
           } catch (error) {
+
+            // If the file exists, remove it before
+            // releasing its reservation.
             if (uploadedFile?.id) {
-              try {
-                await target.deleteFile(
-                  input.ownerId,
-                  input.projectId,
-                  uploadedFile.id
-                );
-              } catch {
-                throw new FileStorageQuotaIntegrationError(
-                  "Upload finalization failed and cleanup requires attention.",
-                  503,
-                  "UPLOAD_ROLLBACK_FAILED"
-                );
-              }
+              await rollbackUploadedFile(
+                target,
+                input.ownerId,
+                input.projectId,
+                uploadedFile.id
+              );
             }
 
-            try {
-              await quota.cancelUpload(reservationId);
-            } catch {
-              // Preserve the original error.
-            }
+            await cancelReservation(
+              quota,
+              reservationId
+            );
 
             if (
               error instanceof FileStorageQuotaIntegrationError
@@ -153,17 +264,29 @@ export function createQuotaEnforcedFileStorage(options = {}) {
         };
       }
 
+      // QUOTA-PROTECTED DELETION
+
       if (property === "deleteFile") {
         return async function quotaProtectedDelete(
           ownerId,
           projectId,
           fileId
         ) {
-          const existingFile = target.getFile(
-            ownerId,
-            projectId,
-            fileId
-          );
+          let existingFile;
+
+          try {
+            existingFile = await target.getFile(
+              ownerId,
+              projectId,
+              fileId
+            );
+          } catch {
+            throw new FileStorageQuotaIntegrationError(
+              "File metadata could not be verified.",
+              503,
+              "FILE_METADATA_UNAVAILABLE"
+            );
+          }
 
           const result = await target.deleteFile(
             ownerId,
@@ -175,16 +298,35 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             return result;
           }
 
+          // Release usage only after actual deletion.
           if (existingFile) {
+            if (
+              !Number.isSafeInteger(existingFile.size) ||
+              existingFile.size < 1
+            ) {
+              throw new FileStorageQuotaIntegrationError(
+                "Deleted file metadata is invalid. Quota reconciliation is required.",
+                503,
+                "INVALID_DELETED_FILE_SIZE"
+              );
+            }
+
             try {
-              await quota.releaseStorage({
+              const released = await quota.releaseStorage({
                 ownerId,
                 projectId,
                 size: existingFile.size
               });
+
+              if (released?.success !== true) {
+                throw new Error(
+                  "Quota release was not confirmed."
+                );
+              }
+
             } catch {
               throw new FileStorageQuotaIntegrationError(
-                "File was deleted, but quota usage could not be updated.",
+                "File was deleted, but quota usage could not be updated. Reconciliation is required.",
                 503,
                 "QUOTA_RELEASE_FAILED"
               );
@@ -195,7 +337,13 @@ export function createQuotaEnforcedFileStorage(options = {}) {
         };
       }
 
-      const value = Reflect.get(target, property, target);
+      // PRESERVE OTHER STORAGE METHODS
+
+      const value = Reflect.get(
+        target,
+        property,
+        target
+      );
 
       return typeof value === "function"
         ? value.bind(target)
