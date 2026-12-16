@@ -1,20 +1,22 @@
 
 /*
  * BALABASE PROJECT AUTHORIZATION SERVICE
- * Module: Project Ownership and Access Control
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Trusted Project Ownership and Access Control
+ * Version: 1.1.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Purpose:
- * Verify project ownership and membership before
- * allowing access to protected project resources.
+ * Verify project ownership and membership using
+ * an authentic BalaBase security context.
  *
- * IMPORTANT:
- * userId must come from a successfully validated
- * BalaBase server session, never from request data.
+ * SECURITY:
+ * - Deny by default.
+ * - Never trust caller-supplied user IDs.
+ * - Never trust caller-supplied roles.
+ * - Identity must come from a genuine security context.
  */
 
 import {
@@ -22,12 +24,20 @@ import {
   PERMISSIONS
 } from "./permissions.js";
 
+import {
+  getTrustedUserId
+} from "./security-context.js";
+
+/**
+ * Project authorization errors.
+ */
 export class ProjectAuthorizationError extends Error {
   constructor(
     message = "Project access denied.",
     code = "PROJECT_ACCESS_DENIED"
   ) {
     super(message);
+
     this.name = "ProjectAuthorizationError";
     this.code = code;
   }
@@ -59,6 +69,10 @@ export class BalaBaseProjectAuthorization {
     this.projectStore = projectStore;
   }
 
+  /**
+   * Validate an identity obtained from the trusted
+   * security-context verification system.
+   */
   validateUserId(userId) {
     if (
       typeof userId !== "string" ||
@@ -100,13 +114,43 @@ export class BalaBaseProjectAuthorization {
     return permission;
   }
 
+  /**
+   * Authorize a project operation.
+   *
+   * IMPORTANT:
+   * A plain userId is never accepted as proof
+   * of identity.
+   *
+   * Identity is derived exclusively from a genuine
+   * BalaBase security context.
+   */
   async authorize({
-    userId,
+    securityContext,
     projectId,
     permission
   } = {}) {
+    let trustedUserId;
+
+    try {
+      trustedUserId = getTrustedUserId(
+        securityContext
+      );
+    } catch {
+      throw new ProjectAuthorizationError(
+        "Unable to verify authenticated identity.",
+        "IDENTITY_VERIFICATION_FAILED"
+      );
+    }
+
+    if (!trustedUserId) {
+      throw new ProjectAuthorizationError(
+        "A valid trusted security context is required.",
+        "INVALID_SECURITY_CONTEXT"
+      );
+    }
+
     const authenticatedUserId =
-      this.validateUserId(userId);
+      this.validateUserId(trustedUserId);
 
     const cleanProjectId =
       this.validateProjectId(projectId);
@@ -141,9 +185,13 @@ export class BalaBaseProjectAuthorization {
     let membership = null;
     let role = null;
 
-    // The project owner receives the owner role
-    // from the trusted project record.
-    if (project.owner_user_id === authenticatedUserId) {
+    /*
+     * Project ownership is determined only
+     * by the trusted project record.
+     */
+    if (
+      project.owner_user_id === authenticatedUserId
+    ) {
       role = "owner";
 
       membership = {
@@ -171,11 +219,16 @@ export class BalaBaseProjectAuthorization {
         );
       }
 
-      // Never accept a role supplied by the client.
-      // The role must come from the trusted project store.
+      /*
+       * Membership roles must come from the
+       * trusted project store, never request data.
+       */
       role = membership.role;
 
-      if (!VALID_ROLES.includes(role) || role === "owner") {
+      if (
+        !VALID_ROLES.includes(role) ||
+        role === "owner"
+      ) {
         throw new ProjectAuthorizationError(
           "Invalid project membership.",
           "INVALID_MEMBERSHIP"
@@ -193,9 +246,10 @@ export class BalaBaseProjectAuthorization {
       }
     }
 
-    // This identity is created internally only after
-    // the caller supplies an authenticated server-side
-    // user ID obtained from a validated session.
+    /*
+     * This identity is constructed only after
+     * successful trusted-context verification.
+     */
     const verifiedIdentity = {
       uid: authenticatedUserId,
       verified: true
@@ -235,6 +289,9 @@ export class BalaBaseProjectAuthorization {
     };
   }
 
+  /**
+   * Require authorization or throw an error.
+   */
   async requireAccess(options) {
     const result = await this.authorize(options);
 
