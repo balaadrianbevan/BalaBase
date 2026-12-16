@@ -2,8 +2,8 @@
 /*
  * BALABASE FILE STORAGE QUOTA TESTS
  * Module: Project Storage Limits and Usage Tracking
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Version: 1.0.2
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import {
   BalaBaseFileStorageQuota,
   DEFAULT_FILE_STORAGE_QUOTA,
@@ -45,14 +46,9 @@ async function test(name, callback) {
 }
 
 function expectQuotaError(callback) {
-  assert.throws(callback, error =>
-    error instanceof FileStorageQuotaError
-  );
-}
-
-function expectQuotaErrorAsync(callback) {
-  return assert.rejects(callback, error =>
-    error instanceof FileStorageQuotaError
+  assert.throws(
+    callback,
+    error => error instanceof FileStorageQuotaError
   );
 }
 
@@ -63,7 +59,7 @@ async function runTests() {
     assert.equal(quota.checkConnection(), true);
   });
 
-  await test("provides the default quota configuration", () => {
+  await test("provides default quota configuration", () => {
     assert.equal(
       DEFAULT_FILE_STORAGE_QUOTA.maxBytes,
       100 * 1024 * 1024
@@ -92,14 +88,16 @@ async function runTests() {
   await test("starts project usage at zero", () => {
     const usage = quota.getUsage("owner-1", "project-1");
 
-    assert.equal(usage.used_bytes, 0);
-    assert.equal(usage.used_files, 0);
-    assert.equal(usage.reserved_bytes, 0);
-    assert.equal(usage.reserved_files, 0);
+    assert.equal(usage.usedBytes, 0);
+    assert.equal(usage.usedFiles, 0);
+    assert.equal(usage.reservedBytes, 0);
+    assert.equal(usage.reservedFiles, 0);
   });
 
   await test("sets a custom project quota", () => {
-    const result = quota.setQuota("owner-1", "project-1", {
+    const result = quota.setQuota({
+      ownerId: "owner-1",
+      projectId: "project-1",
       maxBytes: 5000,
       maxFiles: 5
     });
@@ -109,81 +107,95 @@ async function runTests() {
   });
 
   await test("reserves storage for an upload", () => {
-    const reservation = quota.reserveUpload(
-      "owner-1",
-      "project-1",
-      1000
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-1",
+      projectId: "project-1",
+      size: 1000
+    });
 
-    assert.ok(reservation.id);
+    assert.ok(reservation.reservationId);
 
     const usage = quota.getUsage("owner-1", "project-1");
 
-    assert.equal(usage.reserved_bytes, 1000);
-    assert.equal(usage.reserved_files, 1);
+    assert.equal(usage.reservedBytes, 1000);
+    assert.equal(usage.reservedFiles, 1);
+
+    quota.cancelUpload(reservation.reservationId);
   });
 
   await test("commits an upload reservation", () => {
-    const reservation = quota.reserveUpload(
-      "owner-1",
-      "project-1",
-      500
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-2",
+      projectId: "project-2",
+      size: 500
+    });
 
-    quota.commitUpload(reservation.id);
+    quota.commitUpload(reservation.reservationId);
 
-    const usage = quota.getUsage("owner-1", "project-1");
+    const usage = quota.getUsage("owner-2", "project-2");
 
-    assert.equal(usage.used_bytes, 500);
-    assert.equal(usage.used_files, 1);
-    assert.equal(usage.reserved_bytes, 0);
-    assert.equal(usage.reserved_files, 0);
+    assert.equal(usage.usedBytes, 500);
+    assert.equal(usage.usedFiles, 1);
+    assert.equal(usage.reservedBytes, 0);
+    assert.equal(usage.reservedFiles, 0);
   });
 
   await test("rejects an upload exceeding the byte quota", () => {
-    quota.setQuota("owner-1", "project-1", {
+    quota.setQuota({
+      ownerId: "owner-3",
+      projectId: "project-3",
       maxBytes: 1000,
       maxFiles: 10
     });
 
     expectQuotaError(() => {
-      quota.reserveUpload("owner-1", "project-1", 2000);
+      quota.reserveUpload({
+        ownerId: "owner-3",
+        projectId: "project-3",
+        size: 2000
+      });
     });
   });
 
   await test("rejects an upload exceeding the file count quota", () => {
-    quota.setQuota("owner-2", "project-2", {
+    quota.setQuota({
+      ownerId: "owner-4",
+      projectId: "project-4",
       maxBytes: 10000,
       maxFiles: 1
     });
 
-    const reservation = quota.reserveUpload(
-      "owner-2",
-      "project-2",
-      100
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-4",
+      projectId: "project-4",
+      size: 100
+    });
 
-    quota.commitUpload(reservation.id);
+    quota.commitUpload(reservation.reservationId);
 
     expectQuotaError(() => {
-      quota.reserveUpload("owner-2", "project-2", 100);
+      quota.reserveUpload({
+        ownerId: "owner-4",
+        projectId: "project-4",
+        size: 100
+      });
     });
   });
 
   await test("cancels an upload reservation", () => {
-    const reservation = quota.reserveUpload(
-      "owner-3",
-      "project-3",
-      300
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-5",
+      projectId: "project-5",
+      size: 300
+    });
 
-    quota.cancelUpload(reservation.id);
+    quota.cancelUpload(reservation.reservationId);
 
-    const usage = quota.getUsage("owner-3", "project-3");
+    const usage = quota.getUsage("owner-5", "project-5");
 
-    assert.equal(usage.reserved_bytes, 0);
-    assert.equal(usage.reserved_files, 0);
-    assert.equal(usage.used_bytes, 0);
+    assert.equal(usage.reservedBytes, 0);
+    assert.equal(usage.reservedFiles, 0);
+    assert.equal(usage.usedBytes, 0);
   });
 
   await test("rejects cancellation of a missing reservation", () => {
@@ -193,44 +205,49 @@ async function runTests() {
   });
 
   await test("releases storage after file deletion", () => {
-    quota.setQuota("owner-4", "project-4", {
-      maxBytes: 10000,
-      maxFiles: 10
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-6",
+      projectId: "project-6",
+      size: 700
     });
 
-    const reservation = quota.reserveUpload(
-      "owner-4",
-      "project-4",
-      700
-    );
+    quota.commitUpload(reservation.reservationId);
 
-    quota.commitUpload(reservation.id);
+    quota.releaseStorage({
+      ownerId: "owner-6",
+      projectId: "project-6",
+      size: 700
+    });
 
-    quota.releaseStorage("owner-4", "project-4", 700);
+    const usage = quota.getUsage("owner-6", "project-6");
 
-    const usage = quota.getUsage("owner-4", "project-4");
-
-    assert.equal(usage.used_bytes, 0);
-    assert.equal(usage.used_files, 0);
+    assert.equal(usage.usedBytes, 0);
+    assert.equal(usage.usedFiles, 0);
   });
 
   await test("rejects releasing more storage than is used", () => {
     expectQuotaError(() => {
-      quota.releaseStorage("owner-5", "project-5", 100);
+      quota.releaseStorage({
+        ownerId: "owner-7",
+        projectId: "project-7",
+        size: 100
+      });
     });
   });
 
   await test("does not allow a quota below current usage", () => {
-    const reservation = quota.reserveUpload(
-      "owner-6",
-      "project-6",
-      800
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-8",
+      projectId: "project-8",
+      size: 800
+    });
 
-    quota.commitUpload(reservation.id);
+    quota.commitUpload(reservation.reservationId);
 
     expectQuotaError(() => {
-      quota.setQuota("owner-6", "project-6", {
+      quota.setQuota({
+        ownerId: "owner-8",
+        projectId: "project-8",
         maxBytes: 500,
         maxFiles: 10
       });
@@ -238,19 +255,19 @@ async function runTests() {
   });
 
   await test("keeps usage separate between projects", () => {
-    const reservation = quota.reserveUpload(
-      "owner-7",
-      "project-A",
-      250
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-9",
+      projectId: "project-A",
+      size: 250
+    });
 
-    quota.commitUpload(reservation.id);
+    quota.commitUpload(reservation.reservationId);
 
-    const first = quota.getUsage("owner-7", "project-A");
-    const second = quota.getUsage("owner-7", "project-B");
+    const first = quota.getUsage("owner-9", "project-A");
+    const second = quota.getUsage("owner-9", "project-B");
 
-    assert.equal(first.used_bytes, 250);
-    assert.equal(second.used_bytes, 0);
+    assert.equal(first.usedBytes, 250);
+    assert.equal(second.usedBytes, 0);
   });
 
   await test("rejects an empty owner ID", () => {
@@ -267,7 +284,9 @@ async function runTests() {
 
   await test("rejects a negative maximum byte quota", () => {
     expectQuotaError(() => {
-      quota.setQuota("owner-8", "project-8", {
+      quota.setQuota({
+        ownerId: "owner-10",
+        projectId: "project-10",
         maxBytes: -1,
         maxFiles: 10
       });
@@ -276,7 +295,9 @@ async function runTests() {
 
   await test("rejects a negative maximum file quota", () => {
     expectQuotaError(() => {
-      quota.setQuota("owner-9", "project-9", {
+      quota.setQuota({
+        ownerId: "owner-11",
+        projectId: "project-11",
         maxBytes: 1000,
         maxFiles: -1
       });
@@ -285,75 +306,85 @@ async function runTests() {
 
   await test("rejects an upload with a negative size", () => {
     expectQuotaError(() => {
-      quota.reserveUpload("owner-10", "project-10", -1);
+      quota.reserveUpload({
+        ownerId: "owner-12",
+        projectId: "project-12",
+        size: -1
+      });
     });
   });
 
   await test("rejects an upload with an invalid size", () => {
     expectQuotaError(() => {
-      quota.reserveUpload("owner-10", "project-10", NaN);
+      quota.reserveUpload({
+        ownerId: "owner-12",
+        projectId: "project-12",
+        size: NaN
+      });
     });
   });
 
   await test("tracks multiple independent reservations", () => {
-    quota.setQuota("owner-11", "project-11", {
+    quota.setQuota({
+      ownerId: "owner-13",
+      projectId: "project-13",
       maxBytes: 5000,
       maxFiles: 5
     });
 
-    const first = quota.reserveUpload(
-      "owner-11",
-      "project-11",
-      500
-    );
+    const first = quota.reserveUpload({
+      ownerId: "owner-13",
+      projectId: "project-13",
+      size: 500
+    });
 
-    const second = quota.reserveUpload(
-      "owner-11",
-      "project-11",
-      700
-    );
+    const second = quota.reserveUpload({
+      ownerId: "owner-13",
+      projectId: "project-13",
+      size: 700
+    });
 
-    let usage = quota.getUsage("owner-11", "project-11");
+    let usage = quota.getUsage("owner-13", "project-13");
 
-    assert.equal(usage.reserved_bytes, 1200);
-    assert.equal(usage.reserved_files, 2);
+    assert.equal(usage.reservedBytes, 1200);
+    assert.equal(usage.reservedFiles, 2);
 
-    quota.commitUpload(first.id);
-    quota.cancelUpload(second.id);
+    quota.commitUpload(first.reservationId);
+    quota.cancelUpload(second.reservationId);
 
-    usage = quota.getUsage("owner-11", "project-11");
+    usage = quota.getUsage("owner-13", "project-13");
 
-    assert.equal(usage.used_bytes, 500);
-    assert.equal(usage.used_files, 1);
-    assert.equal(usage.reserved_bytes, 0);
-    assert.equal(usage.reserved_files, 0);
+    assert.equal(usage.usedBytes, 500);
+    assert.equal(usage.usedFiles, 1);
+    assert.equal(usage.reservedBytes, 0);
+    assert.equal(usage.reservedFiles, 0);
   });
 
   await test("does not allow a reservation to be committed twice", () => {
-    const reservation = quota.reserveUpload(
-      "owner-12",
-      "project-12",
-      100
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-14",
+      projectId: "project-14",
+      size: 100
+    });
 
-    quota.commitUpload(reservation.id);
+    quota.commitUpload(reservation.reservationId);
 
     expectQuotaError(() => {
-      quota.commitUpload(reservation.id);
+      quota.commitUpload(reservation.reservationId);
     });
   });
 
   await test("does not allow a reservation to be cancelled twice", () => {
-    const reservation = quota.reserveUpload(
-      "owner-13",
-      "project-13",
-      100
-    );
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-15",
+      projectId: "project-15",
+      size: 100
+    });
 
-    quota.cancelUpload(reservation.id);
+    quota.cancelUpload(reservation.reservationId);
 
     expectQuotaError(() => {
-      quota.cancelUpload(reservation.id);
+      quota.cancelUpload(reservation.reservationId);
     });
   });
 
