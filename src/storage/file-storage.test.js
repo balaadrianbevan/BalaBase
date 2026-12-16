@@ -1,6 +1,8 @@
+
 /*
  * BALABASE FILE STORAGE TESTS
- * Version: 1.0.0
+ * Version: 1.0.1
+ * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -22,9 +24,9 @@ const storage = new BalaBaseFileStorage({
 let passed = 0;
 let failed = 0;
 
-function test(name, callback) {
+async function test(name, callback) {
   try {
-    callback();
+    await callback();
     console.log(`PASS: ${name}`);
     passed++;
   } catch (error) {
@@ -38,7 +40,7 @@ async function run() {
   let uploaded;
 
   try {
-    test("Connect to the file metadata database", () => {
+    await test("Connect to the file metadata database", () => {
       assert.equal(storage.checkConnection().connected, true);
     });
 
@@ -50,26 +52,30 @@ async function run() {
       data: Buffer.from("BalaBase file storage")
     });
 
-    test("Upload a file and create metadata", () => {
+    await test("Upload a file and create metadata", () => {
       assert.ok(uploaded.id);
       assert.equal(uploaded.name, "hello.txt");
       assert.equal(uploaded.size, 21);
     });
 
-    test("List files belonging to a project", () => {
-      const files = storage.listFiles("owner-1", "project-1");
+    await test("List files belonging to a project", () => {
+      const files = storage.listFiles(
+        "owner-1",
+        "project-1"
+      );
+
       assert.equal(files.length, 1);
       assert.equal(files[0].id, uploaded.id);
     });
 
-    test("Prevent files appearing in another project", () => {
+    await test("Prevent files appearing in another project", () => {
       assert.equal(
         storage.listFiles("owner-1", "project-2").length,
         0
       );
     });
 
-    test("Prevent files appearing under another owner", () => {
+    await test("Prevent files appearing under another owner", () => {
       assert.equal(
         storage.listFiles("owner-2", "project-1").length,
         0
@@ -82,14 +88,14 @@ async function run() {
       uploaded.id
     );
 
-    test("Download the original file contents", () => {
+    await test("Download the original file contents", () => {
       assert.equal(
         downloaded.data.toString(),
         "BalaBase file storage"
       );
     });
 
-    test("Reject empty files", async () => {
+    await test("Reject empty files", async () => {
       await assert.rejects(
         storage.upload({
           ownerId: "owner-1",
@@ -102,7 +108,7 @@ async function run() {
       );
     });
 
-    test("Reject files exceeding the size limit", async () => {
+    await test("Reject files exceeding the size limit", async () => {
       await assert.rejects(
         storage.upload({
           ownerId: "owner-1",
@@ -115,7 +121,7 @@ async function run() {
       );
     });
 
-    test("Sanitize path-like file names", async () => {
+    await test("Sanitize path-like file names", async () => {
       const file = await storage.upload({
         ownerId: "owner-1",
         projectId: "project-1",
@@ -127,7 +133,7 @@ async function run() {
       assert.equal(file.name, "safe.txt");
     });
 
-    test("Delete a file", async () => {
+    await test("Delete a file", async () => {
       const result = await storage.deleteFile(
         "owner-1",
         "project-1",
@@ -135,13 +141,18 @@ async function run() {
       );
 
       assert.equal(result.success, true);
+
       assert.equal(
-        storage.getFile("owner-1", "project-1", uploaded.id),
+        storage.getFile(
+          "owner-1",
+          "project-1",
+          uploaded.id
+        ),
         null
       );
     });
 
-    test("Reject deletion from the wrong project", async () => {
+    await test("Reject deletion from the wrong project", async () => {
       const result = await storage.deleteFile(
         "owner-1",
         "project-2",
@@ -156,6 +167,7 @@ async function run() {
     failed++;
   } finally {
     storage.close();
+
     await rm(directory, {
       recursive: true,
       force: true
