@@ -2,7 +2,7 @@
 /*
  * BALABASE FILE STORAGE ENGINE
  * Module: Independent Project File Storage
- * Version: 1.0.0
+ * Version: 1.1.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  * Runtime: Node.js 22.13+
@@ -10,33 +10,44 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile, readFile, rename, unlink } from "node:fs/promises";
+
+import {
+  mkdir,
+  writeFile,
+  readFile,
+  rename,
+  unlink
+} from "node:fs/promises";
+
 import { mkdirSync } from "node:fs";
-import { dirname, resolve, join } from "node:path";
+
+import {
+  dirname,
+  resolve,
+  join
+} from "node:path";
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 export class BalaBaseFileStorage {
   constructor(options = {}) {
     this.databasePath =
-      options.databasePath || "./data/balabase-files.sqlite";
+      options.databasePath ||
+      "./data/balabase-files.sqlite";
 
     this.storagePath = resolve(
-      options.storagePath || "./data/balabase-files"
+      options.storagePath ||
+      "./data/balabase-files"
     );
 
     if (
       typeof this.databasePath !== "string" ||
       !this.databasePath.trim()
     ) {
-      throw new Error("A valid file database path is required.");
+      throw new Error("A valid database path is required.");
     }
 
     mkdirSync(dirname(resolve(this.databasePath)), {
-      recursive: true
-    });
-
-    mkdirSync(this.storagePath, {
       recursive: true
     });
 
@@ -53,7 +64,7 @@ export class BalaBaseFileStorage {
         original_name TEXT NOT NULL,
         stored_name TEXT NOT NULL UNIQUE,
         content_type TEXT NOT NULL,
-        size INTEGER NOT NULL CHECK(size > 0),
+        size INTEGER NOT NULL,
         created_at TEXT NOT NULL
       );
 
@@ -83,7 +94,7 @@ export class BalaBaseFileStorage {
       throw new Error("Invalid file name.");
     }
 
-    const name = value
+    const cleaned = value
       .replace(/\\/g, "/")
       .split("/")
       .pop()
@@ -91,11 +102,15 @@ export class BalaBaseFileStorage {
       .replace(/[<>:"|?*]/g, "_")
       .trim();
 
-    if (!name || name === "." || name === "..") {
+    if (
+      !cleaned ||
+      cleaned === "." ||
+      cleaned === ".."
+    ) {
       throw new Error("Invalid file name.");
     }
 
-    return name;
+    return cleaned;
   }
 
   validateContentType(value) {
@@ -150,15 +165,24 @@ export class BalaBaseFileStorage {
 
     const id = randomUUID();
     const storedName = `${randomUUID()}.bin`;
-    const finalPath = join(this.storagePath, storedName);
+
+    const finalPath = join(
+      this.storagePath,
+      storedName
+    );
+
     const temporaryPath = join(
       this.storagePath,
       `${randomUUID()}.tmp`
     );
 
-    await mkdir(this.storagePath, { recursive: true });
+    const now = new Date().toISOString();
 
-    let finalFileCreated = false;
+    await mkdir(this.storagePath, {
+      recursive: true
+    });
+
+    let fileWritten = false;
 
     try {
       await writeFile(temporaryPath, data, {
@@ -167,7 +191,7 @@ export class BalaBaseFileStorage {
       });
 
       await rename(temporaryPath, finalPath);
-      finalFileCreated = true;
+      fileWritten = true;
 
       this.database.prepare(`
         INSERT INTO stored_files (
@@ -189,14 +213,19 @@ export class BalaBaseFileStorage {
         storedName,
         this.validateContentType(contentType),
         data.length,
-        new Date().toISOString()
+        now
       );
 
-      return this.getFile(ownerId, projectId, id);
+      return this.getFile(
+        ownerId,
+        projectId,
+        id
+      );
+
     } catch (error) {
       await unlink(temporaryPath).catch(() => {});
 
-      if (finalFileCreated) {
+      if (fileWritten) {
         await unlink(finalPath).catch(() => {});
       }
 
@@ -215,7 +244,11 @@ export class BalaBaseFileStorage {
       WHERE id = ?
         AND owner_id = ?
         AND project_id = ?
-    `).get(fileId, ownerId, projectId);
+    `).get(
+      fileId,
+      ownerId,
+      projectId
+    );
 
     return this.mapFile(row);
   }
@@ -230,31 +263,46 @@ export class BalaBaseFileStorage {
       WHERE owner_id = ?
         AND project_id = ?
       ORDER BY created_at DESC
-    `).all(ownerId, projectId);
+    `).all(
+      ownerId,
+      projectId
+    );
 
     return rows.map(row => this.mapFile(row));
   }
 
   async download(ownerId, projectId, fileId) {
-    ownerId = this.validateId(ownerId, "owner ID");
-    projectId = this.validateId(projectId, "project ID");
-    fileId = this.validateId(fileId, "file ID");
+    const file = this.getFile(
+      ownerId,
+      projectId,
+      fileId
+    );
+
+    if (!file) {
+      return null;
+    }
 
     const row = this.database.prepare(`
-      SELECT *
+      SELECT stored_name
       FROM stored_files
       WHERE id = ?
         AND owner_id = ?
         AND project_id = ?
-    `).get(fileId, ownerId, projectId);
+    `).get(
+      fileId,
+      ownerId,
+      projectId
+    );
 
-    if (!row) return null;
+    const path = join(
+      this.storagePath,
+      row.stored_name
+    );
 
-    const path = join(this.storagePath, row.stored_name);
     const data = await readFile(path);
 
     return {
-      file: this.mapFile(row),
+      file,
       data
     };
   }
@@ -270,14 +318,27 @@ export class BalaBaseFileStorage {
       WHERE id = ?
         AND owner_id = ?
         AND project_id = ?
-    `).get(fileId, ownerId, projectId);
+    `).get(
+      fileId,
+      ownerId,
+      projectId
+    );
 
-    if (!row) return { success: false };
+    if (!row) {
+      return {
+        success: false
+      };
+    }
 
-    const path = join(this.storagePath, row.stored_name);
+    const path = join(
+      this.storagePath,
+      row.stored_name
+    );
 
     await unlink(path).catch(error => {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
     });
 
     this.database.prepare(`
@@ -285,9 +346,15 @@ export class BalaBaseFileStorage {
       WHERE id = ?
         AND owner_id = ?
         AND project_id = ?
-    `).run(fileId, ownerId, projectId);
+    `).run(
+      fileId,
+      ownerId,
+      projectId
+    );
 
-    return { success: true };
+    return {
+      success: true
+    };
   }
 
   checkConnection() {
@@ -296,8 +363,10 @@ export class BalaBaseFileStorage {
 
       return {
         connected: true,
-        provider: "BalaBase File Storage"
+        provider: "BalaBase File Storage",
+        version: "1.1.0"
       };
+
     } catch {
       return {
         connected: false,
