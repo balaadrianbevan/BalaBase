@@ -1,22 +1,23 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION RECOVERY API TESTS
- * Module: Authenticated Recovery API Tests
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Secure Recovery Routes and Audit Tests
+ * Version: 1.2.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Tests:
- * - Authentication
- * - Project authorization
- * - Tenant isolation
- * - Permission enforcement
- * - Migration inspection
- * - Authorized reconciliation
- * - Invalid requests
- * - Error handling
+ * - Required security dependencies.
+ * - Authentication and trusted identity.
+ * - Project-level permission enforcement.
+ * - Tenant and project isolation.
+ * - Migration inspection.
+ * - Authorized reconciliation.
+ * - Mandatory audit recording.
+ * - Audit failure protection.
+ * - Error handling and HTTP responses.
  */
 
 import test from "node:test";
@@ -26,22 +27,22 @@ import {
   createDatabaseShardMigrationRecoveryRoutes
 } from "./database-shard-migration-recovery-routes.js";
 
+import {
+  PERMISSIONS
+} from "../security/permissions.js";
+
 const USER_ID = "user-test-001";
 const OTHER_USER_ID = "user-test-002";
+
 const PROJECT_ID = "project-test-001";
 const OTHER_PROJECT_ID = "project-test-002";
+
 const PLAN_ID = "migration-plan-001";
 
 const SESSION_TOKEN =
   "balabase-test-session-token-12345678901234567890";
 
 const COOKIE_NAME = "balabase_session";
-
-const READ_PERMISSION =
-  "database.migration.recovery.read";
-
-const RECOVERY_PERMISSION =
-  "database.migration.recovery.execute";
 
 function createHistory(overrides = {}) {
   return {
@@ -50,7 +51,8 @@ function createHistory(overrides = {}) {
     projectId: PROJECT_ID,
     sourceShardId: "shard-a",
     destinationShardId: "shard-b",
-    status: "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN",
+    status:
+      "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN",
     checksum: "test-checksum",
     ...overrides
   };
@@ -59,13 +61,15 @@ function createHistory(overrides = {}) {
 function createFixture(overrides = {}) {
   const calls = {
     authenticateSession: [],
-    getTrustedUserId: [],
     projectAuthorization: [],
     listRecoverableMigrations: [],
     inspectMigration: [],
     reconcileMigration: [],
-    historyLookup: []
+    historyLookup: [],
+    auditWrites: []
   };
+
+  const auditEvents = [];
 
   const history = overrides.history === undefined
     ? createHistory()
@@ -73,7 +77,10 @@ function createFixture(overrides = {}) {
 
   const historyStore = {
     getByPlanId(planId, userId) {
-      calls.historyLookup.push({ planId, userId });
+      calls.historyLookup.push({
+        planId,
+        userId
+      });
 
       if (
         !history ||
@@ -142,23 +149,16 @@ function createFixture(overrides = {}) {
       calls.authenticateSession.push(token);
 
       if (overrides.invalidSession) {
-        throw new Error("Invalid session");
+        const error = new Error("Invalid session");
+        error.status = 401;
+        error.code = "INVALID_SESSION";
+        throw error;
       }
 
       return {
         trusted: true,
         userId: USER_ID
       };
-    },
-
-    getTrustedUserId(context) {
-      calls.getTrustedUserId.push(context);
-
-      if (!context?.trusted) {
-        throw new Error("Untrusted context");
-      }
-
-      return context.userId;
     }
   };
 
@@ -172,10 +172,40 @@ function createFixture(overrides = {}) {
         throw error;
       }
 
+      if (overrides.authorizationError) {
+        throw overrides.authorizationError;
+      }
+
+      if (
+        !input.securityContext?.trusted ||
+        input.securityContext.userId !== USER_ID
+      ) {
+        const error = new Error("Invalid trusted identity");
+        error.code = "PROJECT_ACCESS_DENIED";
+        throw error;
+      }
+
       return {
         authorized: true,
-        userId: input.userId,
-        projectId: input.projectId
+        userId: USER_ID,
+        projectId: input.projectId,
+        permission: input.permission
+      };
+    }
+  };
+
+  const auditWriter = {
+    async write(event) {
+      calls.auditWrites.push(event);
+      auditEvents.push(event);
+
+      if (overrides.auditError) {
+        throw overrides.auditError;
+      }
+
+      return {
+        id: `audit-${auditEvents.length}`,
+        ...event
       };
     }
   };
@@ -185,16 +215,19 @@ function createFixture(overrides = {}) {
       recoveryManager,
       securityContext,
       projectAuthorization,
-      readPermission: READ_PERMISSION,
-      recoveryPermission: RECOVERY_PERMISSION,
+      auditWriter,
       cookieName: COOKIE_NAME
     });
 
   return {
     handler,
     calls,
+    auditEvents,
     history,
-    recoveryManager
+    recoveryManager,
+    securityContext,
+    projectAuthorization,
+    auditWriter
   };
 }
 
@@ -208,7 +241,8 @@ async function invoke(
 ) {
   const headers = token
     ? {
-        cookie: `${COOKIE_NAME}=${encodeURIComponent(token)}`
+        cookie:
+          `${COOKIE_NAME}=${encodeURIComponent(token)}`
       }
     : {};
 
@@ -229,7 +263,6 @@ async function invoke(
 
     writeHead(status, headers = {}) {
       statusCode = status;
-
       Object.assign(responseHeaders, headers);
     },
 
@@ -256,448 +289,834 @@ async function invoke(
 }
 
 function basePath(projectId = PROJECT_ID) {
-  return `/api/database/projects/${projectId}/migration-recovery`;
+  return (
+    `/api/database/projects/${projectId}` +
+    "/migration-recovery"
+  );
 }
 
 /* --------------------------------------------------
    CONSTRUCTION TESTS
 -------------------------------------------------- */
 
-test("requires a recovery manager", () => {
-  assert.throws(
-    () =>
-      createDatabaseShardMigrationRecoveryRoutes({
-        securityContext: {},
-        projectAuthorization: {}
-      }),
-    {
-      code: "RECOVERY_MANAGER_REQUIRED"
-    }
-  );
-});
+test(
+  "requires a recovery manager",
+  () => {
+    assert.throws(
+      () =>
+        createDatabaseShardMigrationRecoveryRoutes({
+          securityContext: {},
+          projectAuthorization: {},
+          auditWriter: {}
+        }),
+      {
+        code: "RECOVERY_MANAGER_REQUIRED"
+      }
+    );
+  }
+);
 
-test("requires a trusted security context", () => {
-  const fixture = createFixture();
+test(
+  "requires a trusted security context",
+  () => {
+    const fixture = createFixture();
 
-  assert.throws(
-    () =>
-      createDatabaseShardMigrationRecoveryRoutes({
-        recoveryManager: fixture.recoveryManager,
-        securityContext: {},
-        projectAuthorization: {},
-        readPermission: READ_PERMISSION,
-        recoveryPermission: RECOVERY_PERMISSION,
-        cookieName: COOKIE_NAME
-      }),
-    {
-      code: "SECURITY_CONTEXT_REQUIRED"
-    }
-  );
-});
+    assert.throws(
+      () =>
+        createDatabaseShardMigrationRecoveryRoutes({
+          recoveryManager: fixture.recoveryManager,
+          securityContext: {},
+          projectAuthorization:
+            fixture.projectAuthorization,
+          auditWriter: fixture.auditWriter
+        }),
+      {
+        code: "SECURITY_CONTEXT_REQUIRED"
+      }
+    );
+  }
+);
 
-test("requires project authorization", () => {
-  const fixture = createFixture();
+test(
+  "requires project authorization",
+  () => {
+    const fixture = createFixture();
 
-  assert.throws(
-    () =>
-      createDatabaseShardMigrationRecoveryRoutes({
-        recoveryManager: fixture.recoveryManager,
-        securityContext: {
-          authenticateSession() {},
-          getTrustedUserId() {}
-        },
-        projectAuthorization: {},
-        readPermission: READ_PERMISSION,
-        recoveryPermission: RECOVERY_PERMISSION,
-        cookieName: COOKIE_NAME
-      }),
-    {
-      code: "PROJECT_AUTHORIZATION_REQUIRED"
-    }
-  );
-});
+    assert.throws(
+      () =>
+        createDatabaseShardMigrationRecoveryRoutes({
+          recoveryManager: fixture.recoveryManager,
+          securityContext: fixture.securityContext,
+          projectAuthorization: {},
+          auditWriter: fixture.auditWriter
+        }),
+      {
+        code: "PROJECT_AUTHORIZATION_REQUIRED"
+      }
+    );
+  }
+);
 
-test("requires registered permissions", () => {
-  const fixture = createFixture();
+test(
+  "requires a persistent audit writer",
+  () => {
+    const fixture = createFixture();
 
-  assert.throws(
-    () =>
-      createDatabaseShardMigrationRecoveryRoutes({
-        recoveryManager: fixture.recoveryManager,
-        securityContext: {
-          authenticateSession() {},
-          getTrustedUserId() {}
-        },
-        projectAuthorization: {
-          requireAccess() {}
-        },
-        readPermission: "",
-        recoveryPermission: RECOVERY_PERMISSION,
-        cookieName: COOKIE_NAME
-      }),
-    {
-      code: "PERMISSIONS_REQUIRED"
-    }
-  );
-});
+    assert.throws(
+      () =>
+        createDatabaseShardMigrationRecoveryRoutes({
+          recoveryManager: fixture.recoveryManager,
+          securityContext: fixture.securityContext,
+          projectAuthorization:
+            fixture.projectAuthorization
+        }),
+      {
+        code: "AUDIT_WRITER_REQUIRED"
+      }
+    );
+  }
+);
 
 /* --------------------------------------------------
    AUTHENTICATION TESTS
 -------------------------------------------------- */
 
-test("rejects requests without a session cookie", async () => {
-  const { handler, calls } = createFixture();
+test(
+  "rejects requests without a session cookie",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  const result = await invoke(handler, {
-    path: basePath(),
-    token: null
-  });
+    const result = await invoke(handler, {
+      path: basePath(),
+      token: null
+    });
 
-  assert.notEqual(result.statusCode, 200);
-  assert.equal(result.body.success, false);
-  assert.equal(calls.listRecoverableMigrations.length, 0);
-});
+    assert.equal(result.statusCode, 401);
+    assert.equal(result.body.success, false);
 
-test("rejects invalid sessions", async () => {
-  const { handler, calls } = createFixture({
-    invalidSession: true
-  });
+    assert.equal(
+      calls.projectAuthorization.length,
+      0
+    );
 
-  const result = await invoke(handler, {
-    path: basePath()
-  });
+    assert.equal(
+      calls.listRecoverableMigrations.length,
+      0
+    );
+  }
+);
 
-  assert.notEqual(result.statusCode, 200);
-  assert.equal(result.body.success, false);
-  assert.equal(calls.projectAuthorization.length, 0);
-});
+test(
+  "rejects invalid sessions",
+  async () => {
+    const { handler, calls } = createFixture({
+      invalidSession: true
+    });
 
-test("uses authenticated identity instead of request identity", async () => {
-  const { handler, calls } = createFixture();
+    const result = await invoke(handler, {
+      path: basePath()
+    });
 
-  await invoke(handler, {
-    path: `${basePath()}?userId=${OTHER_USER_ID}`
-  });
+    assert.equal(result.statusCode, 401);
 
-  assert.equal(
-    calls.projectAuthorization[0].userId,
-    USER_ID
-  );
+    assert.equal(
+      calls.projectAuthorization.length,
+      0
+    );
+  }
+);
 
-  assert.notEqual(
-    calls.projectAuthorization[0].userId,
-    OTHER_USER_ID
-  );
-});
+test(
+  "uses the authenticated identity rather than request identity",
+  async () => {
+    const { handler, calls } = createFixture();
+
+    const result = await invoke(handler, {
+      path:
+        `${basePath()}?userId=${OTHER_USER_ID}`
+    });
+
+    assert.equal(result.statusCode, 200);
+
+    const authorization =
+      calls.projectAuthorization[0];
+
+    assert.equal(
+      authorization.securityContext.userId,
+      USER_ID
+    );
+
+    assert.equal(
+      authorization.securityContext.userId ===
+        OTHER_USER_ID,
+      false
+    );
+
+    assert.equal(
+      Object.hasOwn(authorization, "userId"),
+      false
+    );
+  }
+);
+
+test(
+  "rejects an invalid session cookie",
+  async () => {
+    const { handler, calls } = createFixture();
+
+    const result = await invoke(handler, {
+      path: basePath(),
+      token: "short"
+    });
+
+    assert.equal(result.statusCode, 401);
+
+    assert.equal(
+      calls.projectAuthorization.length,
+      0
+    );
+  }
+);
 
 /* --------------------------------------------------
    PROJECT AUTHORIZATION TESTS
 -------------------------------------------------- */
 
-test("requires read permission to list recoverable migrations", async () => {
-  const { handler, calls } = createFixture();
+test(
+  "requires PROJECT_READ to list recoverable migrations",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  await invoke(handler, {
-    path: basePath()
-  });
+    const result = await invoke(handler, {
+      path: basePath()
+    });
 
-  assert.equal(
-    calls.projectAuthorization[0].permission,
-    READ_PERMISSION
-  );
-});
+    assert.equal(result.statusCode, 200);
 
-test("denies listing when project access is denied", async () => {
-  const { handler, calls } = createFixture({
-    denyAccess: true
-  });
+    assert.equal(
+      calls.projectAuthorization[0].permission,
+      PERMISSIONS.PROJECT_READ
+    );
+  }
+);
 
-  const result = await invoke(handler, {
-    path: basePath()
-  });
+test(
+  "denies listing when project access is denied",
+  async () => {
+    const { handler, calls } = createFixture({
+      denyAccess: true
+    });
 
-  assert.equal(result.statusCode, 403);
-  assert.equal(result.body.success, false);
+    const result = await invoke(handler, {
+      path: basePath()
+    });
 
-  assert.equal(
-    calls.listRecoverableMigrations.length,
-    0
-  );
-});
+    assert.equal(result.statusCode, 403);
+    assert.equal(result.body.success, false);
 
-test("uses the authenticated user and requested project when listing", async () => {
-  const { handler, calls } = createFixture();
+    assert.equal(
+      calls.listRecoverableMigrations.length,
+      0
+    );
+  }
+);
 
-  const result = await invoke(handler, {
-    path: basePath()
-  });
+test(
+  "uses the authenticated user and requested project when listing",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  assert.equal(result.statusCode, 200);
+    const result = await invoke(handler, {
+      path: basePath()
+    });
 
-  assert.deepEqual(
-    calls.listRecoverableMigrations[0],
-    {
-      userId: USER_ID,
-      projectId: PROJECT_ID
-    }
-  );
-});
+    assert.equal(result.statusCode, 200);
 
-test("prevents access to a migration belonging to another project", async () => {
-  const { handler } = createFixture({
-    history: createHistory({
-      projectId: OTHER_PROJECT_ID
-    })
-  });
+    assert.deepEqual(
+      calls.listRecoverableMigrations[0],
+      {
+        userId: USER_ID,
+        projectId: PROJECT_ID
+      }
+    );
+  }
+);
 
-  const result = await invoke(handler, {
-    path: `${basePath()}/inspect/${PLAN_ID}`
-  });
+test(
+  "does not list migrations when authorization service fails",
+  async () => {
+    const error = new Error("Authorization unavailable");
+    error.code = "PERMISSION_CHECK_FAILED";
 
-  assert.equal(result.statusCode, 404);
-  assert.equal(result.body.code, "HISTORY_NOT_FOUND");
-});
+    const { handler, calls } = createFixture({
+      authorizationError: error
+    });
+
+    const result = await invoke(handler, {
+      path: basePath()
+    });
+
+    assert.equal(result.statusCode, 503);
+
+    assert.equal(
+      calls.listRecoverableMigrations.length,
+      0
+    );
+  }
+);
+
+/* --------------------------------------------------
+   PROJECT ISOLATION TESTS
+-------------------------------------------------- */
+
+test(
+  "prevents inspection of a migration belonging to another project",
+  async () => {
+    const { handler, calls } = createFixture({
+      history: createHistory({
+        projectId: OTHER_PROJECT_ID
+      })
+    });
+
+    const result = await invoke(handler, {
+      path: `${basePath()}/inspect/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 404);
+
+    assert.equal(
+      calls.inspectMigration.length,
+      0
+    );
+  }
+);
+
+test(
+  "prevents reconciliation of another project's migration",
+  async () => {
+    const { handler, calls } = createFixture({
+      history: createHistory({
+        projectId: OTHER_PROJECT_ID
+      })
+    });
+
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 404);
+
+    assert.equal(
+      calls.reconcileMigration.length,
+      0
+    );
+
+    assert.equal(
+      calls.auditWrites.length,
+      0
+    );
+  }
+);
 
 /* --------------------------------------------------
    INSPECTION TESTS
 -------------------------------------------------- */
 
-test("inspects a migration using its authenticated owner", async () => {
-  const { handler, calls } = createFixture();
+test(
+  "inspects a migration using its authenticated owner",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  const result = await invoke(handler, {
-    path: `${basePath()}/inspect/${PLAN_ID}`
-  });
+    const result = await invoke(handler, {
+      path: `${basePath()}/inspect/${PLAN_ID}`
+    });
 
-  assert.equal(result.statusCode, 200);
-  assert.equal(result.body.success, true);
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.body.success, true);
 
-  assert.deepEqual(
-    calls.inspectMigration[0],
-    {
-      planId: PLAN_ID,
-      userId: USER_ID
-    }
-  );
-});
+    assert.deepEqual(
+      calls.inspectMigration[0],
+      {
+        planId: PLAN_ID,
+        userId: USER_ID
+      }
+    );
+  }
+);
 
-test("inspection requires read permission", async () => {
-  const { handler, calls } = createFixture();
+test(
+  "inspection requires PROJECT_READ",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  await invoke(handler, {
-    path: `${basePath()}/inspect/${PLAN_ID}`
-  });
+    await invoke(handler, {
+      path: `${basePath()}/inspect/${PLAN_ID}`
+    });
 
-  assert.equal(
-    calls.projectAuthorization[0].permission,
-    READ_PERMISSION
-  );
-});
+    assert.equal(
+      calls.projectAuthorization[0].permission,
+      PERMISSIONS.PROJECT_READ
+    );
+  }
+);
 
-test("inspection does not execute reconciliation", async () => {
-  const { handler, calls } = createFixture();
+test(
+  "inspection never executes reconciliation",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  await invoke(handler, {
-    path: `${basePath()}/inspect/${PLAN_ID}`
-  });
+    await invoke(handler, {
+      path: `${basePath()}/inspect/${PLAN_ID}`
+    });
 
-  assert.equal(calls.inspectMigration.length, 1);
-  assert.equal(calls.reconcileMigration.length, 0);
-});
+    assert.equal(
+      calls.inspectMigration.length,
+      1
+    );
 
-/* --------------------------------------------------
-   RECONCILIATION TESTS
--------------------------------------------------- */
+    assert.equal(
+      calls.reconcileMigration.length,
+      0
+    );
 
-test("reconciliation requires POST", async () => {
-  const { handler, calls } = createFixture();
-
-  const result = await invoke(handler, {
-    method: "GET",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
-
-  assert.equal(result.statusCode, 404);
-  assert.equal(calls.reconcileMigration.length, 0);
-});
-
-test("reconciliation requires recovery permission", async () => {
-  const { handler, calls } = createFixture();
-
-  const result = await invoke(handler, {
-    method: "POST",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
-
-  assert.equal(result.statusCode, 200);
-  assert.equal(result.body.success, true);
-
-  assert.equal(
-    calls.projectAuthorization[0].permission,
-    RECOVERY_PERMISSION
-  );
-});
-
-test("reconciliation uses the authenticated owner", async () => {
-  const { handler, calls } = createFixture();
-
-  await invoke(handler, {
-    method: "POST",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
-
-  assert.deepEqual(
-    calls.reconcileMigration[0],
-    {
-      planId: PLAN_ID,
-      userId: USER_ID
-    }
-  );
-});
-
-test("does not reconcile when project authorization fails", async () => {
-  const { handler, calls } = createFixture({
-    denyAccess: true
-  });
-
-  const result = await invoke(handler, {
-    method: "POST",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
-
-  assert.equal(result.statusCode, 403);
-  assert.equal(calls.reconcileMigration.length, 0);
-});
-
-test("does not reconcile a migration belonging to another project", async () => {
-  const { handler, calls } = createFixture({
-    history: createHistory({
-      projectId: OTHER_PROJECT_ID
-    })
-  });
-
-  const result = await invoke(handler, {
-    method: "POST",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
-
-  assert.equal(result.statusCode, 404);
-  assert.equal(calls.reconcileMigration.length, 0);
-});
-
-test("returns the reconciliation result", async () => {
-  const expected = {
-    planId: PLAN_ID,
-    status: "COPIED_AND_VERIFIED",
-    reconciled: true
-  };
-
-  const { handler } = createFixture({
-    reconcileResult: expected
-  });
-
-  const result = await invoke(handler, {
-    method: "POST",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
-
-  assert.equal(result.statusCode, 200);
-  assert.deepEqual(result.body.result, expected);
-});
+    assert.equal(
+      calls.auditWrites.length,
+      0
+    );
+  }
+);
 
 /* --------------------------------------------------
-   VALIDATION AND ERROR TESTS
+   RECONCILIATION AUTHORIZATION TESTS
 -------------------------------------------------- */
 
-test("rejects unsupported HTTP methods", async () => {
-  const { handler } = createFixture();
+test(
+  "reconciliation requires POST",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  const result = await invoke(handler, {
-    method: "DELETE",
-    path: basePath()
-  });
+    const result = await invoke(handler, {
+      method: "GET",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
 
-  assert.equal(result.statusCode, 405);
-  assert.equal(result.body.code, "METHOD_NOT_ALLOWED");
-  assert.equal(result.headers.Allow, "GET, POST");
-});
+    assert.equal(result.statusCode, 404);
 
-test("rejects unknown recovery endpoints", async () => {
-  const { handler } = createFixture();
+    assert.equal(
+      calls.reconcileMigration.length,
+      0
+    );
+  }
+);
 
-  const result = await invoke(handler, {
-    path: "/api/database/unknown"
-  });
+test(
+  "reconciliation requires PROJECT_UPDATE",
+  async () => {
+    const { handler, calls } = createFixture();
 
-  assert.equal(result.statusCode, 404);
-  assert.equal(result.body.code, "ROUTE_NOT_FOUND");
-});
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
 
-test("rejects missing project identifiers", async () => {
-  const { handler } = createFixture();
+    assert.equal(result.statusCode, 200);
 
-  const result = await invoke(handler, {
-    path: "/api/database/projects//migration-recovery"
-  });
+    assert.equal(
+      calls.projectAuthorization[0].permission,
+      PERMISSIONS.PROJECT_UPDATE
+    );
+  }
+);
 
-  assert.equal(result.statusCode, 404);
-});
+test(
+  "reconciliation uses the authenticated owner",
+  async () => {
+    const { handler, calls } = createFixture();
 
-test("sets no-store response headers", async () => {
-  const { handler } = createFixture();
+    await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
 
-  const result = await invoke(handler, {
-    path: basePath()
-  });
+    assert.deepEqual(
+      calls.reconcileMigration[0],
+      {
+        planId: PLAN_ID,
+        userId: USER_ID
+      }
+    );
+  }
+);
 
-  assert.equal(
-    result.headers["Cache-Control"],
-    "no-store"
-  );
+test(
+  "does not reconcile when project authorization fails",
+  async () => {
+    const { handler, calls } = createFixture({
+      denyAccess: true
+    });
 
-  assert.equal(
-    result.headers["X-Content-Type-Options"],
-    "nosniff"
-  );
-});
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
 
-test("does not expose internal error messages", async () => {
-  const error = new Error("Private database details");
-  error.code = "INTERNAL_DATABASE_FAILURE";
+    assert.equal(result.statusCode, 403);
 
-  const { handler } = createFixture({
-    inspectError: error
-  });
+    assert.equal(
+      calls.reconcileMigration.length,
+      0
+    );
 
-  const result = await invoke(handler, {
-    path: `${basePath()}/inspect/${PLAN_ID}`
-  });
+    assert.equal(
+      calls.auditWrites.length,
+      0
+    );
+  }
+);
 
-  assert.equal(result.statusCode, 500);
-  assert.equal(
-    result.body.error,
-    "Migration recovery operation failed."
-  );
+/* --------------------------------------------------
+   AUDIT TESTS
+-------------------------------------------------- */
 
-  assert.notEqual(
-    result.body.error,
-    "Private database details"
-  );
-});
+test(
+  "records an authorized request before reconciliation",
+  async () => {
+    const { handler, calls, auditEvents } =
+      createFixture();
 
-test("returns a conflict for a recovery conflict", async () => {
-  const error = new Error("Conflict");
-  error.code = "NOT_RECOVERABLE";
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
 
-  const { handler } = createFixture({
-    reconcileError: error
-  });
+    assert.equal(result.statusCode, 200);
 
-  const result = await invoke(handler, {
-    method: "POST",
-    path: `${basePath()}/reconcile/${PLAN_ID}`
-  });
+    assert.equal(auditEvents.length, 1);
 
-  assert.equal(result.statusCode, 409);
-  assert.equal(result.body.code, "NOT_RECOVERABLE");
-});
+    assert.equal(
+      auditEvents[0].eventType,
+      "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
+    );
+
+    assert.equal(
+      auditEvents[0].actorUserId,
+      USER_ID
+    );
+
+    assert.equal(
+      auditEvents[0].projectId,
+      PROJECT_ID
+    );
+
+    assert.equal(
+      auditEvents[0].resourceId,
+      PLAN_ID
+    );
+
+    assert.equal(
+      auditEvents[0].permission,
+      PERMISSIONS.PROJECT_UPDATE
+    );
+
+    assert.equal(
+      auditEvents[0].decision,
+      "AUTHORIZED"
+    );
+
+    assert.equal(
+      calls.reconcileMigration.length,
+      1
+    );
+  }
+);
+
+test(
+  "writes the audit request before calling reconciliation",
+  async () => {
+    const order = [];
+
+    const fixture = createFixture();
+
+    fixture.auditWriter.write = async event => {
+      order.push("audit");
+      fixture.auditEvents.push(event);
+      return event;
+    };
+
+    fixture.recoveryManager.reconcileMigration =
+      async () => {
+        order.push("reconcile");
+
+        return {
+          planId: PLAN_ID,
+          reconciled: true
+        };
+      };
+
+    const handler =
+      createDatabaseShardMigrationRecoveryRoutes({
+        recoveryManager: fixture.recoveryManager,
+        securityContext: fixture.securityContext,
+        projectAuthorization:
+          fixture.projectAuthorization,
+        auditWriter: fixture.auditWriter,
+        cookieName: COOKIE_NAME
+      });
+
+    await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.deepEqual(order, [
+      "audit",
+      "reconcile"
+    ]);
+  }
+);
+
+test(
+  "does not reconcile when audit recording fails",
+  async () => {
+    const auditError = new Error("Audit database unavailable");
+
+    const { handler, calls } = createFixture({
+      auditError
+    });
+
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 503);
+
+    assert.equal(
+      result.body.code,
+      "AUDIT_WRITE_FAILED"
+    );
+
+    assert.equal(
+      calls.reconcileMigration.length,
+      0
+    );
+  }
+);
+
+test(
+  "does not expose internal audit failure details",
+  async () => {
+    const auditError = new Error(
+      "Private audit database connection details"
+    );
+
+    const { handler } = createFixture({
+      auditError
+    });
+
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 503);
+
+    assert.notEqual(
+      result.body.error,
+      auditError.message
+    );
+  }
+);
+
+/* --------------------------------------------------
+   RECONCILIATION RESULT AND ERROR TESTS
+-------------------------------------------------- */
+
+test(
+  "returns the reconciliation result",
+  async () => {
+    const expected = {
+      planId: PLAN_ID,
+      status: "COPIED_AND_VERIFIED",
+      reconciled: true
+    };
+
+    const { handler } = createFixture({
+      reconcileResult: expected
+    });
+
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 200);
+    assert.equal(result.body.success, true);
+
+    assert.deepEqual(
+      result.body.result,
+      expected
+    );
+  }
+);
+
+test(
+  "returns a conflict for a recovery conflict",
+  async () => {
+    const error = new Error("Conflict");
+    error.code = "NOT_RECOVERABLE";
+
+    const { handler, auditEvents } = createFixture({
+      reconcileError: error
+    });
+
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 409);
+
+    assert.equal(
+      result.body.code,
+      "NOT_RECOVERABLE"
+    );
+
+    // Current v1.1.0 records the request.
+    // Final outcome events are added in the next route update.
+    assert.equal(auditEvents.length, 1);
+  }
+);
+
+test(
+  "does not expose internal reconciliation error messages",
+  async () => {
+    const error = new Error(
+      "Private database implementation details"
+    );
+
+    error.code = "INTERNAL_DATABASE_FAILURE";
+
+    const { handler } = createFixture({
+      reconcileError: error
+    });
+
+    const result = await invoke(handler, {
+      method: "POST",
+      path: `${basePath()}/reconcile/${PLAN_ID}`
+    });
+
+    assert.equal(result.statusCode, 500);
+
+    assert.equal(
+      result.body.error,
+      "Migration recovery operation failed."
+    );
+
+    assert.notEqual(
+      result.body.error,
+      error.message
+    );
+  }
+);
+
+/* --------------------------------------------------
+   HTTP VALIDATION TESTS
+-------------------------------------------------- */
+
+test(
+  "rejects unsupported HTTP methods",
+  async () => {
+    const { handler } = createFixture();
+
+    const result = await invoke(handler, {
+      method: "DELETE",
+      path: basePath()
+    });
+
+    assert.equal(result.statusCode, 405);
+
+    assert.equal(
+      result.body.code,
+      "METHOD_NOT_ALLOWED"
+    );
+
+    assert.equal(
+      result.headers.Allow,
+      "GET, POST"
+    );
+  }
+);
+
+test(
+  "rejects unknown recovery endpoints",
+  async () => {
+    const { handler } = createFixture();
+
+    const result = await invoke(handler, {
+      path: "/api/database/unknown"
+    });
+
+    assert.equal(result.statusCode, 404);
+
+    assert.equal(
+      result.body.code,
+      "ROUTE_NOT_FOUND"
+    );
+  }
+);
+
+test(
+  "rejects missing project identifiers",
+  async () => {
+    const { handler } = createFixture();
+
+    const result = await invoke(handler, {
+      path:
+        "/api/database/projects//migration-recovery"
+    });
+
+    assert.equal(result.statusCode, 404);
+  }
+);
+
+test(
+  "rejects malformed project identifiers",
+  async () => {
+    const { handler } = createFixture();
+
+    const result = await invoke(handler, {
+      path:
+        `${basePath("%E0%A4%A")}`
+    });
+
+    assert.equal(result.statusCode, 400);
+  }
+);
+
+test(
+  "sets no-store response headers",
+  async () => {
+    const { handler } = createFixture();
+
+    const result = await invoke(handler, {
+      path: basePath()
+    });
+
+    assert.equal(
+      result.headers["Cache-Control"],
+      "no-store"
+    );
+
+    assert.equal(
+      result.headers["X-Content-Type-Options"],
+      "nosniff"
+    );
+
+    assert.equal(
+      result.headers["Content-Type"],
+      "application/json; charset=utf-8"
+    );
+  }
+);
