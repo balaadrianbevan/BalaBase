@@ -2,7 +2,7 @@
 /*
  * BALABASE AUTHENTICATION SYSTEM
  * Module: Independent Authentication and Trusted Session Integration
- * Version: 1.2.0
+ * Version: 1.3.0
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -13,9 +13,11 @@
  *
  * SECURITY:
  * - Raw session manager remains private.
- * - Protected APIs receive trusted session validation.
+ * - Protected APIs receive opaque trusted contexts.
+ * - Legacy session validation remains available.
  * - Invalid and revoked sessions are rejected.
- * - Public session interface cannot create or revoke sessions.
+ * - Public interfaces cannot create or revoke sessions.
+ * - Project authorization requires trusted contexts.
  */
 
 import { SQLiteUserStore } from "./sqlite-user-store.js";
@@ -42,11 +44,28 @@ const INVALID_SESSION_CODES = new Set([
   "INVALID_SESSION_IDENTITY"
 ]);
 
-function createTrustedSessionInterface(rawSessionManager) {
+/**
+ * Create restricted public session interfaces.
+ *
+ * The raw session manager is never returned.
+ *
+ * The security-context authenticator returns an opaque
+ * context. It does not return a caller-controlled identity.
+ *
+ * The legacy session interface remains available for
+ * existing authentication endpoints.
+ */
+function createTrustedSessionInterfaces(rawSessionManager) {
   const securityContext =
     new BalaBaseSecurityContext(rawSessionManager);
 
-  return Object.freeze({
+  const securityContextAuthenticator = Object.freeze({
+    async authenticateSession(token) {
+      return securityContext.authenticateSession(token);
+    }
+  });
+
+  const sessionManager = Object.freeze({
     async validateSession(token) {
       try {
         const context =
@@ -59,17 +78,22 @@ function createTrustedSessionInterface(rawSessionManager) {
         }
 
         return Object.freeze({ userId });
+
       } catch (error) {
         if (INVALID_SESSION_CODES.has(error.code)) {
           return null;
         }
 
-        // Verification failures must not grant access.
-        // Unexpected storage or infrastructure failures
-        // are allowed to reach the server error handler.
+        // Unexpected verification or storage failures
+        // must reach the server error handler.
         throw error;
       }
     }
+  });
+
+  return Object.freeze({
+    sessionManager,
+    securityContextAuthenticator
   });
 }
 
@@ -92,6 +116,8 @@ export class BalaBaseAuthenticationSystem {
     this.projectStore = null;
 
     this.sessionManager = null;
+    this.securityContextAuthenticator = null;
+
     this.projectAuthorization = null;
 
     this.registration = null;
@@ -120,12 +146,17 @@ export class BalaBaseAuthenticationSystem {
           this.sessionStore
         );
 
-      // Public validation interface backed by
-      // the trusted security context.
-      this.sessionManager =
-        createTrustedSessionInterface(
+      // Create restricted public interfaces.
+      const trustedInterfaces =
+        createTrustedSessionInterfaces(
           rawSessionManager
         );
+
+      this.sessionManager =
+        trustedInterfaces.sessionManager;
+
+      this.securityContextAuthenticator =
+        trustedInterfaces.securityContextAuthenticator;
 
       // Registration service.
       this.registration =
@@ -160,7 +191,25 @@ export class BalaBaseAuthenticationSystem {
     }
   }
 
+  /**
+   * Check all independent authentication databases.
+   */
   async checkConnection() {
+    if (
+      !this.userStore ||
+      !this.sessionStore ||
+      !this.projectStore
+    ) {
+      return {
+        success: false,
+        users: false,
+        sessions: false,
+        projects: {
+          success: false
+        }
+      };
+    }
+
     const usersConnected =
       this.userStore.checkConnection();
 
@@ -182,6 +231,12 @@ export class BalaBaseAuthenticationSystem {
     };
   }
 
+  /**
+   * Authorize access using a trusted security context.
+   *
+   * Plain user IDs are not accepted as proof
+   * of authentication.
+   */
   async authorizeProjectAccess(options = {}) {
     if (!this.projectAuthorization) {
       throw new Error(
@@ -194,6 +249,9 @@ export class BalaBaseAuthenticationSystem {
     );
   }
 
+  /**
+   * Close all independent storage services.
+   */
   close() {
     if (this.projectStore) {
       try {
@@ -226,7 +284,11 @@ export class BalaBaseAuthenticationSystem {
     }
 
     this.projectAuthorization = null;
+
     this.sessionManager = null;
+
+    this.securityContextAuthenticator = null;
+
     this.registration = null;
     this.login = null;
     this.logout = null;
