@@ -1,12 +1,21 @@
 
 /*
  * BALABASE PROJECT AUTHORIZATION TESTS
- * Module: Project Ownership and Access Control Tests
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Trusted Project Ownership and Access Control Tests
+ * Version: 1.1.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
+ *
+ * Tests:
+ * - Trusted security contexts
+ * - Project ownership
+ * - Project membership
+ * - Role-based permissions
+ * - Invalid and fabricated identities
+ * - Database failure handling
+ * - Deny-by-default enforcement
  */
 
 import assert from "node:assert/strict";
@@ -15,6 +24,10 @@ import {
   BalaBaseProjectAuthorization,
   ProjectAuthorizationError
 } from "./project-authorization.js";
+
+import {
+  BalaBaseSecurityContext
+} from "./security-context.js";
 
 import { PERMISSIONS } from "./permissions.js";
 
@@ -33,6 +46,40 @@ async function test(name, callback) {
   }
 }
 
+/*
+ * Generate genuine security contexts.
+ *
+ * Identity is obtained from the mock server-side
+ * session manager, never from authorization input.
+ */
+async function createSecurityContext(userId) {
+  const sessionManager = {
+    async validateSession(token) {
+      if (token !== "A".repeat(32)) {
+        return null;
+      }
+
+      return {
+        userId,
+        expiresAt: new Date(
+          Date.now() + 60 * 60 * 1000
+        ).toISOString()
+      };
+    }
+  };
+
+  const security = new BalaBaseSecurityContext(
+    sessionManager
+  );
+
+  return security.authenticateSession(
+    "A".repeat(32)
+  );
+}
+
+/*
+ * Mock project database.
+ */
 function createMockStore() {
   const projects = new Map([
     [
@@ -70,12 +117,16 @@ function createMockStore() {
     },
 
     async getMember(projectId, userId) {
-      return members.get(`${projectId}:${userId}`) || null;
+      return members.get(
+        `${projectId}:${userId}`
+      ) || null;
     }
   };
 }
 
-function createAuthorization(store = createMockStore()) {
+function createAuthorization(
+  store = createMockStore()
+) {
   return new BalaBaseProjectAuthorization(store);
 }
 
@@ -97,6 +148,9 @@ async function expectAuthorizationError(
   );
 }
 
+/*
+ * 1. Constructor validation.
+ */
 await test("Reject missing project store", async () => {
   assert.throws(
     () => new BalaBaseProjectAuthorization(),
@@ -111,36 +165,50 @@ await test("Reject invalid project store", async () => {
   );
 });
 
+/*
+ * 2. Trusted identity and ownership.
+ */
 await test("Allow project owner to read project", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("owner-1");
 
   const result = await authorization.authorize({
-    userId: "owner-1",
+    securityContext,
     projectId: "project-1",
     permission: PERMISSIONS.PROJECT_READ
+  });
+
+  assert.equal(result.authorized, true);
+  assert.equal(result.userId, "owner-1");
+  assert.equal(result.role, "owner");
+});
+
+await test("Allow project owner full permissions", async () => {
+  const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("owner-1");
+
+  const result = await authorization.authorize({
+    securityContext,
+    projectId: "project-1",
+    permission: PERMISSIONS.PROJECT_DELETE
   });
 
   assert.equal(result.authorized, true);
   assert.equal(result.role, "owner");
 });
 
-await test("Allow project owner full permissions", async () => {
-  const authorization = createAuthorization();
-
-  const result = await authorization.authorize({
-    userId: "owner-1",
-    projectId: "project-1",
-    permission: PERMISSIONS.PROJECT_DELETE
-  });
-
-  assert.equal(result.authorized, true);
-});
-
+/*
+ * 3. Editor permissions.
+ */
 await test("Allow editor to create records", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   const result = await authorization.authorize({
-    userId: "editor-1",
+    securityContext,
     projectId: "project-1",
     permission: PERMISSIONS.RECORD_CREATE
   });
@@ -151,9 +219,11 @@ await test("Allow editor to create records", async () => {
 
 await test("Allow editor to update records", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   const result = await authorization.authorize({
-    userId: "editor-1",
+    securityContext,
     projectId: "project-1",
     permission: PERMISSIONS.RECORD_UPDATE
   });
@@ -163,10 +233,12 @@ await test("Allow editor to update records", async () => {
 
 await test("Reject editor project deletion", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "editor-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.PROJECT_DELETE
     }),
@@ -174,11 +246,16 @@ await test("Reject editor project deletion", async () => {
   );
 });
 
+/*
+ * 4. Viewer permissions.
+ */
 await test("Allow viewer to read records", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("viewer-1");
 
   const result = await authorization.authorize({
-    userId: "viewer-1",
+    securityContext,
     projectId: "project-1",
     permission: PERMISSIONS.RECORD_READ
   });
@@ -189,10 +266,12 @@ await test("Allow viewer to read records", async () => {
 
 await test("Reject viewer record updates", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("viewer-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "viewer-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.RECORD_UPDATE
     }),
@@ -200,12 +279,17 @@ await test("Reject viewer record updates", async () => {
   );
 });
 
+/*
+ * 5. Membership and project isolation.
+ */
 await test("Reject user without project membership", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("unknown-user");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "unknown-user",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.PROJECT_READ
     }),
@@ -215,10 +299,12 @@ await test("Reject user without project membership", async () => {
 
 await test("Reject missing project", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("owner-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "owner-1",
+      securityContext,
       projectId: "missing-project",
       permission: PERMISSIONS.PROJECT_READ
     }),
@@ -226,24 +312,78 @@ await test("Reject missing project", async () => {
   );
 });
 
-await test("Reject missing user ID", async () => {
-  const authorization = createAuthorization();
-
-  await expectAuthorizationError(
-    () => authorization.authorize({
-      projectId: "project-1",
-      permission: PERMISSIONS.PROJECT_READ
-    }),
-    "INVALID_USER_ID"
-  );
-});
-
-await test("Reject invalid project ID", async () => {
+/*
+ * 6. Reject untrusted identity input.
+ */
+await test("Reject plain userId without security context", async () => {
   const authorization = createAuthorization();
 
   await expectAuthorizationError(
     () => authorization.authorize({
       userId: "owner-1",
+      projectId: "project-1",
+      permission: PERMISSIONS.PROJECT_READ
+    }),
+    "INVALID_SECURITY_CONTEXT"
+  );
+});
+
+await test("Reject fabricated security context", async () => {
+  const authorization = createAuthorization();
+
+  await expectAuthorizationError(
+    () => authorization.authorize({
+      securityContext: {
+        userId: "owner-1",
+        verified: true
+      },
+      projectId: "project-1",
+      permission: PERMISSIONS.PROJECT_READ
+    }),
+    "INVALID_SECURITY_CONTEXT"
+  );
+});
+
+await test("Reject null security context", async () => {
+  const authorization = createAuthorization();
+
+  await expectAuthorizationError(
+    () => authorization.authorize({
+      securityContext: null,
+      projectId: "project-1",
+      permission: PERMISSIONS.PROJECT_READ
+    }),
+    "INVALID_SECURITY_CONTEXT"
+  );
+});
+
+await test("Ignore caller-supplied identity when context belongs to another user", async () => {
+  const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("viewer-1");
+
+  await expectAuthorizationError(
+    () => authorization.authorize({
+      securityContext,
+      userId: "owner-1",
+      projectId: "project-1",
+      permission: PERMISSIONS.PROJECT_DELETE
+    }),
+    "PERMISSION_DENIED"
+  );
+});
+
+/*
+ * 7. Input validation.
+ */
+await test("Reject invalid project ID", async () => {
+  const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("owner-1");
+
+  await expectAuthorizationError(
+    () => authorization.authorize({
+      securityContext,
       projectId: "",
       permission: PERMISSIONS.PROJECT_READ
     }),
@@ -253,10 +393,12 @@ await test("Reject invalid project ID", async () => {
 
 await test("Reject unknown permission", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("owner-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "owner-1",
+      securityContext,
       projectId: "project-1",
       permission: "unknown:permission"
     }),
@@ -264,6 +406,9 @@ await test("Reject unknown permission", async () => {
   );
 });
 
+/*
+ * 8. Membership integrity.
+ */
 await test("Reject invalid membership role", async () => {
   const store = createMockStore();
 
@@ -274,10 +419,12 @@ await test("Reject invalid membership role", async () => {
   });
 
   const authorization = createAuthorization(store);
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "editor-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.PROJECT_READ
     }),
@@ -295,10 +442,12 @@ await test("Reject mismatched membership identity", async () => {
   });
 
   const authorization = createAuthorization(store);
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "editor-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.RECORD_READ
     }),
@@ -316,10 +465,12 @@ await test("Reject owner role assigned through membership", async () => {
   });
 
   const authorization = createAuthorization(store);
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "editor-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.PROJECT_DELETE
     }),
@@ -327,6 +478,9 @@ await test("Reject owner role assigned through membership", async () => {
   );
 });
 
+/*
+ * 9. Database failure handling.
+ */
 await test("Handle project database lookup failure", async () => {
   const store = createMockStore();
 
@@ -335,10 +489,12 @@ await test("Handle project database lookup failure", async () => {
   };
 
   const authorization = createAuthorization(store);
+  const securityContext =
+    await createSecurityContext("owner-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "owner-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.PROJECT_READ
     }),
@@ -354,10 +510,12 @@ await test("Handle membership database lookup failure", async () => {
   };
 
   const authorization = createAuthorization(store);
+  const securityContext =
+    await createSecurityContext("editor-1");
 
   await expectAuthorizationError(
     () => authorization.authorize({
-      userId: "editor-1",
+      securityContext,
       projectId: "project-1",
       permission: PERMISSIONS.PROJECT_READ
     }),
@@ -365,11 +523,16 @@ await test("Handle membership database lookup failure", async () => {
   );
 });
 
+/*
+ * 10. requireAccess.
+ */
 await test("Require access returns verified authorization", async () => {
   const authorization = createAuthorization();
+  const securityContext =
+    await createSecurityContext("viewer-1");
 
   const result = await authorization.requireAccess({
-    userId: "viewer-1",
+    securityContext,
     projectId: "project-1",
     permission: PERMISSIONS.PROJECT_READ
   });
@@ -380,6 +543,9 @@ await test("Require access returns verified authorization", async () => {
   assert.equal(result.role, "viewer");
 });
 
+/*
+ * Final test report.
+ */
 console.log("\nPROJECT AUTHORIZATION TEST SUMMARY");
 console.log(`Passed: ${passed}`);
 console.log(`Failed: ${failed}`);
@@ -387,5 +553,7 @@ console.log(`Failed: ${failed}`);
 if (failed > 0) {
   process.exitCode = 1;
 } else {
-  console.log("\nAll project authorization tests passed.");
+  console.log(
+    "\nAll project authorization tests passed."
+  );
 }
