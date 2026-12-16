@@ -1,19 +1,44 @@
 
 /*
  * BALABASE PROJECT MANAGEMENT API
- * Module: Project Creation, Retrieval, Updates and Deletion
- * Version: 1.0.0
+ * Module: Trusted Project Creation, Retrieval, Updates and Deletion
+ * Version: 1.1.0
+ * Updated: 16 December 2026
+ *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
+ *
+ * SECURITY:
+ * - Requires a trusted security context.
+ * - Never trusts client-supplied user IDs.
+ * - Never trusts client-supplied roles.
+ * - Project authorization is permission-first.
+ * - Denies access when identity verification fails.
  */
 
 import { PERMISSIONS } from "../security/permissions.js";
 
+import {
+  getTrustedUserId
+} from "../security/security-context.js";
+
 const MAX_BODY_SIZE = 16 * 1024;
 
+const INVALID_SESSION_CODES = new Set([
+  "INVALID_SESSION_TOKEN",
+  "INVALID_SESSION",
+  "SESSION_EXPIRED",
+  "INVALID_SESSION_IDENTITY"
+]);
+
 export class ProjectRouteError extends Error {
-  constructor(message, status = 400, code = "PROJECT_API_ERROR") {
+  constructor(
+    message,
+    status = 400,
+    code = "PROJECT_API_ERROR"
+  ) {
     super(message);
+
     this.name = "ProjectRouteError";
     this.status = status;
     this.code = code;
@@ -26,6 +51,7 @@ function sendJSON(response, status, data) {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff"
   });
+
   response.end(JSON.stringify(data));
 }
 
@@ -59,9 +85,14 @@ function validateId(value, label) {
 }
 
 async function readJSON(request) {
-  const contentType = request.headers["content-type"] || "";
+  const contentType =
+    request.headers["content-type"] || "";
 
-  if (!contentType.toLowerCase().startsWith("application/json")) {
+  if (
+    !contentType.toLowerCase().startsWith(
+      "application/json"
+    )
+  ) {
     throw new ProjectRouteError(
       "Content-Type must be application/json.",
       415,
@@ -100,6 +131,7 @@ async function readJSON(request) {
     }
 
     return body;
+
   } catch {
     throw new ProjectRouteError(
       "Invalid JSON request body.",
@@ -115,6 +147,7 @@ function decodeProjectId(value) {
       decodeURIComponent(value),
       "project ID"
     );
+
   } catch (error) {
     if (error instanceof ProjectRouteError) {
       throw error;
@@ -129,18 +162,70 @@ function decodeProjectId(value) {
 }
 
 function authorizationStatus(error) {
-  const code = String(error.code || "").toUpperCase();
+  const code = String(
+    error.code || ""
+  ).toUpperCase();
 
   if (code.includes("NOT_FOUND")) return 404;
-  if (code.includes("UNAVAILABLE")) return 503;
+
+  if (
+    code.includes("UNAVAILABLE") ||
+    code.includes("LOOKUP_FAILED") ||
+    code.includes("VERIFICATION_FAILED")
+  ) {
+    return 503;
+  }
+
+  if (
+    code.includes("INVALID_SECURITY_CONTEXT") ||
+    code.includes("IDENTITY_VERIFICATION_FAILED")
+  ) {
+    return 401;
+  }
 
   return 403;
 }
 
+function authenticationStatus(error) {
+  if (
+    INVALID_SESSION_CODES.has(error.code)
+  ) {
+    return 401;
+  }
+
+  if (
+    error.status === 503 ||
+    error.code === "SESSION_VERIFICATION_FAILED" ||
+    error.code === "SECURITY_CONTEXT_UNAVAILABLE"
+  ) {
+    return 503;
+  }
+
+  return 401;
+}
+
+function sendAuthenticationError(response, error) {
+  const status = authenticationStatus(error);
+
+  sendJSON(response, status, {
+    success: false,
+    error: status === 503
+      ? "Authentication service is temporarily unavailable."
+      : "Invalid or expired session.",
+    code: status === 503
+      ? "AUTHENTICATION_UNAVAILABLE"
+      : "UNAUTHENTICATED"
+  });
+}
+
 export function createProjectRoutes(options = {}) {
   const projectStore = options.projectStore;
-  const sessionManager = options.sessionManager;
-  const projectAuthorization = options.projectAuthorization;
+
+  const securityContextAuthenticator =
+    options.securityContextAuthenticator;
+
+  const projectAuthorization =
+    options.projectAuthorization;
 
   if (
     !projectStore ||
@@ -150,14 +235,18 @@ export function createProjectRoutes(options = {}) {
     typeof projectStore.updateProjectName !== "function" ||
     typeof projectStore.deleteProject !== "function"
   ) {
-    throw new TypeError("A valid project store is required.");
+    throw new TypeError(
+      "A valid project store is required."
+    );
   }
 
   if (
-    !sessionManager ||
-    typeof sessionManager.validateSession !== "function"
+    !securityContextAuthenticator ||
+    typeof securityContextAuthenticator.authenticateSession !== "function"
   ) {
-    throw new TypeError("A valid session manager is required.");
+    throw new TypeError(
+      "A trusted security context authenticator is required."
+    );
   }
 
   if (
@@ -171,7 +260,11 @@ export function createProjectRoutes(options = {}) {
 
   return async function projectRoutes(request, response) {
     try {
-      const url = new URL(request.url, "http://localhost");
+      const url = new URL(
+        request.url,
+        "http://localhost"
+      );
+
       const method = request.method;
 
       if (
@@ -185,6 +278,9 @@ export function createProjectRoutes(options = {}) {
         );
       }
 
+      /*
+       * Authenticate every project request.
+       */
       const cookie = getSessionCookie(request);
 
       if (!cookie) {
@@ -201,6 +297,7 @@ export function createProjectRoutes(options = {}) {
         token = decodeURIComponent(
           cookie.slice(cookie.indexOf("=") + 1)
         );
+
       } catch {
         throw new ProjectRouteError(
           "Invalid authentication cookie.",
@@ -209,34 +306,83 @@ export function createProjectRoutes(options = {}) {
         );
       }
 
-      const identity = await sessionManager.validateSession(token);
+      /*
+       * The authenticator validates the session
+       * and returns an opaque trusted context.
+       */
+      let securityContext;
 
-      if (!identity || !identity.userId) {
+      try {
+        securityContext =
+          await securityContextAuthenticator.authenticateSession(
+            token
+          );
+
+      } catch (error) {
+        sendAuthenticationError(response, error);
+        return;
+      }
+
+      /*
+       * Derive identity exclusively from the
+       * genuine server-created security context.
+       */
+      const trustedUserId =
+        getTrustedUserId(securityContext);
+
+      if (!trustedUserId) {
         throw new ProjectRouteError(
-          "Invalid or expired session.",
+          "Authentication required.",
           401,
           "UNAUTHENTICATED"
         );
       }
 
-      const userId = validateId(identity.userId, "user ID");
+      const userId = validateId(
+        trustedUserId,
+        "user ID"
+      );
 
-      // GET /api/projects
-      if (url.pathname === "/api/projects" && method === "GET") {
-        const projects = projectStore.listProjectsForMember(userId);
+      /*
+       * GET /api/projects
+       *
+       * Only the authenticated user can list
+       * projects belonging to their membership.
+       */
+      if (
+        url.pathname === "/api/projects" &&
+        method === "GET"
+      ) {
+        const projects =
+          await projectStore.listProjectsForMember(
+            userId
+          );
 
         sendJSON(response, 200, {
           success: true,
           projects
         });
+
         return;
       }
 
-      // POST /api/projects
-      if (url.pathname === "/api/projects" && method === "POST") {
+      /*
+       * POST /api/projects
+       *
+       * Ownership is assigned from the trusted
+       * identity, never from the request body.
+       */
+      if (
+        url.pathname === "/api/projects" &&
+        method === "POST"
+      ) {
         const body = await readJSON(request);
 
-        if (Object.keys(body).some(key => key !== "name")) {
+        if (
+          Object.keys(body).some(
+            key => key !== "name"
+          )
+        ) {
           throw new ProjectRouteError(
             "Only the project name may be supplied.",
             400,
@@ -244,7 +390,7 @@ export function createProjectRoutes(options = {}) {
           );
         }
 
-        const project = projectStore.createProject({
+        const project = await projectStore.createProject({
           name: body.name,
           ownerUserId: userId
         });
@@ -253,9 +399,13 @@ export function createProjectRoutes(options = {}) {
           success: true,
           project
         });
+
         return;
       }
 
+      /*
+       * Project-specific routes.
+       */
       const match = url.pathname.match(
         /^\/api\/projects\/([^/]+)$/
       );
@@ -270,15 +420,18 @@ export function createProjectRoutes(options = {}) {
 
       const projectId = decodeProjectId(match[1]);
 
-      // GET, PATCH and DELETE /api/projects/:projectId
+      /*
+       * GET /api/projects/:projectId
+       */
       if (method === "GET") {
         await projectAuthorization.requireAccess({
-          userId,
+          securityContext,
           projectId,
           permission: PERMISSIONS.PROJECT_READ
         });
 
-        const project = projectStore.getProject(projectId);
+        const project =
+          await projectStore.getProject(projectId);
 
         if (!project) {
           throw new ProjectRouteError(
@@ -292,15 +445,20 @@ export function createProjectRoutes(options = {}) {
           success: true,
           project
         });
+
         return;
       }
 
+      /*
+       * PATCH /api/projects/:projectId
+       */
       if (method === "PATCH") {
-        await projectAuthorization.requireAccess({
-          userId,
-          projectId,
-          permission: PERMISSIONS.PROJECT_UPDATE
-        });
+        const access =
+          await projectAuthorization.requireAccess({
+            securityContext,
+            projectId,
+            permission: PERMISSIONS.PROJECT_UPDATE
+          });
 
         const body = await readJSON(request);
 
@@ -315,36 +473,48 @@ export function createProjectRoutes(options = {}) {
           );
         }
 
-        const project = projectStore.updateProjectName(
-          projectId,
-          userId,
-          body.name
-        );
+        /*
+         * The identity passed to the project store
+         * comes from the authorization result.
+         */
+        const project =
+          await projectStore.updateProjectName(
+            projectId,
+            access.userId,
+            body.name
+          );
 
         sendJSON(response, 200, {
           success: true,
           project
         });
+
         return;
       }
 
+      /*
+       * DELETE /api/projects/:projectId
+       */
       if (method === "DELETE") {
-        await projectAuthorization.requireAccess({
-          userId,
-          projectId,
-          permission: PERMISSIONS.PROJECT_DELETE
-        });
+        const access =
+          await projectAuthorization.requireAccess({
+            securityContext,
+            projectId,
+            permission: PERMISSIONS.PROJECT_DELETE
+          });
 
-        const result = projectStore.deleteProject(
-          projectId,
-          userId
-        );
+        const result =
+          await projectStore.deleteProject(
+            projectId,
+            access.userId
+          );
 
         sendJSON(response, 200, {
           success: true,
           message: "Project deleted successfully.",
           result
         });
+
         return;
       }
 
@@ -361,27 +531,37 @@ export function createProjectRoutes(options = {}) {
           error: error.message,
           code: error.code
         });
+
         return;
       }
 
-      if (error.name === "ProjectAuthorizationError") {
+      if (
+        error.name === "ProjectAuthorizationError"
+      ) {
         const status = authorizationStatus(error);
 
         sendJSON(response, status, {
           success: false,
           error: status === 403
             ? "You do not have permission to access this project."
-            : "Project access could not be completed.",
+            : status === 401
+              ? "Authentication required."
+              : "Project access could not be completed.",
           code: error.code || "PROJECT_ACCESS_DENIED"
         });
+
         return;
       }
 
       if (error.name === "ProjectStoreError") {
-        const code = error.code || "PROJECT_STORE_ERROR";
-        const status = code.includes("NOT_FOUND") ? 404 :
+        const code =
+          error.code || "PROJECT_STORE_ERROR";
+
+        const status =
+          code.includes("NOT_FOUND") ? 404 :
           code.includes("ACCESS_DENIED") ? 403 :
-          code.includes("INVALID") ? 400 : 500;
+          code.includes("INVALID") ? 400 :
+          500;
 
         sendJSON(response, status, {
           success: false,
@@ -390,6 +570,7 @@ export function createProjectRoutes(options = {}) {
             : error.message,
           code
         });
+
         return;
       }
 
