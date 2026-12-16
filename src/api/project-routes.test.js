@@ -2,7 +2,7 @@
 /*
  * BALABASE PROJECT MANAGEMENT API TESTS
  * Module: Project HTTP Endpoints and Authorization
- * Version: 1.0.0
+ * Version: 1.0.1
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
@@ -118,7 +118,11 @@ function createStore() {
       }
 
       projects.delete(projectId);
-      return { success: true, projectId };
+
+      return {
+        success: true,
+        projectId
+      };
     }
   };
 }
@@ -130,7 +134,9 @@ function createSessionManager() {
         return null;
       }
 
-      return { userId: "user-1" };
+      return {
+        userId: "user-1"
+      };
     }
   };
 }
@@ -141,8 +147,16 @@ function createAuthorization(store, options = {}) {
   return {
     calls,
 
-    async requireAccess({ userId, projectId, permission }) {
-      calls.push({ userId, projectId, permission });
+    async requireAccess({
+      userId,
+      projectId,
+      permission
+    }) {
+      calls.push({
+        userId,
+        projectId,
+        permission
+      });
 
       const project = store.getProject(projectId);
 
@@ -153,7 +167,10 @@ function createAuthorization(store, options = {}) {
         throw error;
       }
 
-      if (options.deny || project.owner_user_id !== userId) {
+      if (
+        options.deny ||
+        project.owner_user_id !== userId
+      ) {
         const error = new Error("Access denied.");
         error.name = "ProjectAuthorizationError";
         error.code = "PERMISSION_DENIED";
@@ -176,6 +193,7 @@ function createRequest(path, method = "GET", body = null) {
   return {
     url: path,
     method,
+
     headers: {
       cookie: "balabase_session=valid-test-session-token",
       "content-type": "application/json"
@@ -191,7 +209,9 @@ function createRequest(path, method = "GET", body = null) {
 
 async function send(handler, request) {
   const response = createResponse();
+
   await handler(request, response);
+
   return response;
 }
 
@@ -250,7 +270,9 @@ await test("Reject requests without authentication", async () => {
 
 await test("Reject invalid sessions", async () => {
   const request = createRequest("/api/projects");
-  request.headers.cookie = "balabase_session=invalid";
+
+  request.headers.cookie =
+    "balabase_session=invalid";
 
   const response = await send(handler, request);
 
@@ -260,24 +282,40 @@ await test("Reject invalid sessions", async () => {
 await test("Create a project", async () => {
   const response = await send(
     handler,
-    createRequest("/api/projects", "POST", {
-      name: "BalaBase Test Project"
-    })
+    createRequest(
+      "/api/projects",
+      "POST",
+      {
+        name: "BalaBase Test Project"
+      }
+    )
   );
 
   assert.equal(response.statusCode, 201);
   assert.equal(response.body.success, true);
-  assert.equal(response.body.project.name, "BalaBase Test Project");
-  assert.equal(response.body.project.owner_user_id, "user-1");
+
+  assert.equal(
+    response.body.project.name,
+    "BalaBase Test Project"
+  );
+
+  assert.equal(
+    response.body.project.owner_user_id,
+    "user-1"
+  );
 });
 
 await test("Reject extra project creation fields", async () => {
   const response = await send(
     handler,
-    createRequest("/api/projects", "POST", {
-      name: "Invalid Project",
-      ownerUserId: "another-user"
-    })
+    createRequest(
+      "/api/projects",
+      "POST",
+      {
+        name: "Invalid Project",
+        ownerUserId: "another-user"
+      }
+    )
   );
 
   assert.equal(response.statusCode, 400);
@@ -301,7 +339,11 @@ await test("Retrieve a project", async () => {
   );
 
   assert.equal(response.statusCode, 200);
-  assert.equal(response.body.project.id, "project-1");
+
+  assert.equal(
+    response.body.project.id,
+    "project-1"
+  );
 });
 
 await test("Authorize project retrieval", async () => {
@@ -312,7 +354,10 @@ await test("Authorize project retrieval", async () => {
     createRequest("/api/projects/project-1")
   );
 
-  assert.equal(authorization.calls.length, previousCalls + 1);
+  assert.equal(
+    authorization.calls.length,
+    previousCalls + 1
+  );
 });
 
 await test("Rename a project", async () => {
@@ -321,11 +366,14 @@ await test("Rename a project", async () => {
     createRequest(
       "/api/projects/project-1",
       "PATCH",
-      { name: "BalaBase Updated Project" }
+      {
+        name: "BalaBase Updated Project"
+      }
     )
   );
 
   assert.equal(response.statusCode, 200);
+
   assert.equal(
     response.body.project.name,
     "BalaBase Updated Project"
@@ -352,9 +400,10 @@ await test("Reject unauthorized project access", async () => {
   const deniedHandler = createProjectRoutes({
     projectStore: store,
     sessionManager,
-    projectAuthorization: createAuthorization(store, {
-      deny: true
-    })
+    projectAuthorization: createAuthorization(
+      store,
+      { deny: true }
+    )
   });
 
   const response = await send(
@@ -368,16 +417,25 @@ await test("Reject unauthorized project access", async () => {
 await test("Reject unsupported HTTP methods", async () => {
   const response = await send(
     handler,
-    createRequest("/api/projects", "PUT")
+    createRequest(
+      "/api/projects/project-1",
+      "PUT"
+    )
   );
 
   assert.equal(response.statusCode, 405);
+  assert.equal(
+    response.body.code,
+    "METHOD_NOT_ALLOWED"
+  );
 });
 
 await test("Reject unknown project endpoints", async () => {
   const response = await send(
     handler,
-    createRequest("/api/projects/one/unknown")
+    createRequest(
+      "/api/projects/project-1/unknown"
+    )
   );
 
   assert.equal(response.statusCode, 404);
@@ -386,12 +444,19 @@ await test("Reject unknown project endpoints", async () => {
 await test("Delete a project", async () => {
   const response = await send(
     handler,
-    createRequest("/api/projects/project-1", "DELETE")
+    createRequest(
+      "/api/projects/project-1",
+      "DELETE"
+    )
   );
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.success, true);
-  assert.equal(store.getProject("project-1"), null);
+
+  assert.equal(
+    store.getProject("project-1"),
+    null
+  );
 });
 
 console.log("\nBALABASE PROJECT API TEST RESULTS");
