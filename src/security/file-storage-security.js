@@ -1,9 +1,9 @@
 
 /*
  * BALABASE FILE STORAGE SECURITY
- * Module: Project-Based File Storage Authorization
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Trusted Project-Based File Storage Authorization
+ * Version: 1.1.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -15,7 +15,11 @@ import { PERMISSIONS } from "./permissions.js";
  * File storage security errors.
  */
 export class FileStorageSecurityError extends Error {
-  constructor(message, code = "FILE_STORAGE_ACCESS_DENIED", status = 403) {
+  constructor(
+    message,
+    code = "FILE_STORAGE_ACCESS_DENIED",
+    status = 403
+  ) {
     super(message);
 
     this.name = "FileStorageSecurityError";
@@ -25,10 +29,13 @@ export class FileStorageSecurityError extends Error {
 }
 
 /**
- * BalaBase File Storage Security
+ * BalaBase File Storage Security.
  *
- * Uses the existing project authorization system
- * to control file uploads, downloads and deletion.
+ * All file operations require a trusted security context.
+ * The project authorization service verifies that context
+ * and determines the actual project owner and permissions.
+ *
+ * Caller-supplied user IDs are never used as proof of identity.
  */
 export class BalaBaseFileStorageSecurity {
   constructor({
@@ -79,57 +86,65 @@ export class BalaBaseFileStorageSecurity {
   /**
    * Obtain trusted project authorization.
    *
-   * ownerId is always taken from the authorization result.
+   * The project authorization service must verify
+   * the supplied security context.
+   *
+   * ownerId is taken only from its authorization result.
    */
   async requirePermission({
-    userId,
+    securityContext,
     projectId,
     permission
-  }) {
-    userId = this.validateIdentifier(userId, "user ID");
-    projectId = this.validateIdentifier(projectId, "project ID");
-
-    try {
-      const authorization =
-        await this.projectAuthorization.requireAccess({
-          userId,
-          projectId,
-          permission
-        });
-
-      if (
-        !authorization ||
-        authorization.authorized !== true ||
-        typeof authorization.ownerId !== "string" ||
-        !authorization.ownerId.trim()
-      ) {
-        throw new FileStorageSecurityError(
-          "Project authorization was not granted.",
-          "FILE_STORAGE_ACCESS_DENIED",
-          403
-        );
-      }
-
-      return authorization;
-
-    } catch (error) {
-      if (error instanceof FileStorageSecurityError) {
-        throw error;
-      }
-
-      throw error;
+  } = {}) {
+    if (
+      !securityContext ||
+      typeof securityContext !== "object" ||
+      Array.isArray(securityContext)
+    ) {
+      throw new FileStorageSecurityError(
+        "A trusted security context is required.",
+        "INVALID_SECURITY_CONTEXT",
+        401
+      );
     }
+
+    projectId = this.validateIdentifier(
+      projectId,
+      "project ID"
+    );
+
+    const authorization =
+      await this.projectAuthorization.requireAccess({
+        securityContext,
+        projectId,
+        permission
+      });
+
+    if (
+      !authorization ||
+      authorization.authorized !== true ||
+      typeof authorization.ownerId !== "string" ||
+      !authorization.ownerId.trim()
+    ) {
+      throw new FileStorageSecurityError(
+        "Project authorization was not granted.",
+        "FILE_STORAGE_ACCESS_DENIED",
+        403
+      );
+    }
+
+    return authorization;
   }
 
   /**
    * Authorize file uploads.
    */
   async authorizeUpload({
-    userId,
+    securityContext,
     projectId
-  }) {
+  } = {}) {
     const authorization = await this.requirePermission({
-      userId,
+      securityContext,
       projectId,
       permission: PERMISSIONS.RECORD_CREATE
     });
@@ -149,14 +164,17 @@ export class BalaBaseFileStorageSecurity {
    * Authorize file downloads.
    */
   async authorizeDownload({
-    userId,
+    securityContext,
     projectId,
     fileId
-  }) {
-    fileId = this.validateIdentifier(fileId, "file ID");
+  } = {}) {
+    fileId = this.validateIdentifier(
+      fileId,
+      "file ID"
+    );
 
     const authorization = await this.requirePermission({
-      userId,
+      securityContext,
       projectId,
       permission: PERMISSIONS.RECORD_READ
     });
@@ -191,14 +209,17 @@ export class BalaBaseFileStorageSecurity {
    * Authorize file deletion.
    */
   async authorizeDelete({
-    userId,
+    securityContext,
     projectId,
     fileId
-  }) {
-    fileId = this.validateIdentifier(fileId, "file ID");
+  } = {}) {
+    fileId = this.validateIdentifier(
+      fileId,
+      "file ID"
+    );
 
     const authorization = await this.requirePermission({
-      userId,
+      securityContext,
       projectId,
       permission: PERMISSIONS.RECORD_DELETE
     });
@@ -230,16 +251,16 @@ export class BalaBaseFileStorageSecurity {
   }
 
   /**
-   * Check whether a user can access a file.
+   * Check whether a file can be accessed.
    */
   async checkFileAccess({
-    userId,
+    securityContext,
     projectId,
     fileId
-  }) {
+  } = {}) {
     try {
       const result = await this.authorizeDownload({
-        userId,
+        securityContext,
         projectId,
         fileId
       });
