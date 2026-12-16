@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "node src/api/server.js",
-    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api && npm run test:server && npm run test:rate-limiter && npm run test:auth-rate-limit && npm run test:rate-limit-integration && npm run test:database-routes && npm run test:project-store && npm run test:project-authorization && npm run test:security-context && npm run test:sqlite-adapter && npm run test:file-storage && npm run test:file-storage-routes && npm run test:file-storage-reliability && npm run test:file-storage-security && npm run test:file-storage-rate-limit && npm run test:file-storage-quota && npm run test:file-storage-integrity",
+    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api && npm run test:server && npm run test:rate-limiter && npm run test:auth-rate-limit && npm run test:rate-limit-integration && npm run test:database-routes && npm run test:project-store && npm run test:project-authorization && npm run test:security-context && npm run test:trusted-session-integration && npm run test:sqlite-adapter && npm run test:file-storage && npm run test:file-storage-routes && npm run test:file-storage-reliability && npm run test:file-storage-security && npm run test:file-storage-rate-limit && npm run test:file-storage-quota && npm run test:file-storage-quota-integration && npm run test:file-storage-integrity && npm run test:file-storage-reconciliation",
     "test:database": "node src/core/database.test.js",
     "test:security": "node src/security/security.test.js",
     "test:user-store": "node src/security/user-store.test.js",
@@ -26,6 +26,7 @@
     "test:project-store": "node src/security/project-store.test.js",
     "test:project-authorization": "node src/security/project-authorization.test.js",
     "test:security-context": "node src/security/security-context.test.js",
+    "test:trusted-session-integration": "node src/security/trusted-session-integration.test.js",
     "test:sqlite-adapter": "node src/storage/sqlite-adapter.test.js",
     "test:file-storage": "node src/storage/file-storage.test.js",
     "test:file-storage-routes": "node src/api/file-storage-routes.test.js",
@@ -33,7 +34,9 @@
     "test:file-storage-security": "node src/security/file-storage-security.test.js",
     "test:file-storage-rate-limit": "node src/security/file-storage-rate-limit.test.js",
     "test:file-storage-quota": "node src/storage/file-storage-quota.test.js",
-    "test:file-storage-integrity": "node src/storage/file-storage-integrity.test.js"
+    "test:file-storage-quota-integration": "node src/storage/file-storage-quota-integration.test.js",
+    "test:file-storage-integrity": "node src/storage/file-storage-integrity.test.js",
+    "test:file-storage-reconciliation": "node src/storage/file-storage-reconciliation.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE"
 }
