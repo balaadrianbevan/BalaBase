@@ -1,21 +1,26 @@
 
 /*
  * BALABASE AUTHENTICATION SYSTEM
- * Module: Independent Authentication and Project Integration
- * Version: 1.1.0
- * Created: 16 December 2026
+ * Module: Independent Authentication and Trusted Session Integration
+ * Version: 1.2.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Runtime: Node.js 22.13+
  * Storage: Independent SQLite databases
+ *
+ * SECURITY:
+ * - Raw session manager remains private.
+ * - Protected APIs receive trusted session validation.
+ * - Invalid and revoked sessions are rejected.
+ * - Public session interface cannot create or revoke sessions.
  */
 
 import { SQLiteUserStore } from "./sqlite-user-store.js";
 import { SQLiteSessionStore } from "./sqlite-session-store.js";
 import { SQLiteProjectStore } from "./sqlite-project-store.js";
-
 import { BalaBaseSessionManager } from "./session-manager.js";
 import { BalaBaseRegistrationService } from "./registration-service.js";
 import { BalaBaseLoginService } from "./login-service.js";
@@ -25,16 +30,62 @@ import {
   BalaBaseProjectAuthorization
 } from "./project-authorization.js";
 
+import {
+  BalaBaseSecurityContext,
+  getTrustedUserId
+} from "./security-context.js";
+
+const INVALID_SESSION_CODES = new Set([
+  "INVALID_SESSION_TOKEN",
+  "INVALID_SESSION",
+  "SESSION_EXPIRED",
+  "INVALID_SESSION_IDENTITY"
+]);
+
+function createTrustedSessionInterface(rawSessionManager) {
+  const securityContext =
+    new BalaBaseSecurityContext(rawSessionManager);
+
+  return Object.freeze({
+    async validateSession(token) {
+      try {
+        const context =
+          await securityContext.authenticateSession(token);
+
+        const userId = getTrustedUserId(context);
+
+        if (!userId) {
+          return null;
+        }
+
+        return Object.freeze({ userId });
+      } catch (error) {
+        if (INVALID_SESSION_CODES.has(error.code)) {
+          return null;
+        }
+
+        // Verification failures must not grant access.
+        // Unexpected storage or infrastructure failures
+        // are allowed to reach the server error handler.
+        throw error;
+      }
+    }
+  });
+}
+
 export class BalaBaseAuthenticationSystem {
   constructor(options = {}) {
     const userDatabase =
-      options.userDatabase || "./data/balabase-users.sqlite";
+      options.userDatabase ||
+      "./data/balabase-users.sqlite";
 
     const sessionDatabase =
-      options.sessionDatabase || "./data/balabase-sessions.sqlite";
+      options.sessionDatabase ||
+      "./data/balabase-sessions.sqlite";
 
     const projectDatabase =
-      options.projectDatabase || "./data/balabase-projects.sqlite";
+      options.projectDatabase ||
+      "./data/balabase-projects.sqlite";
 
     this.userStore = null;
     this.sessionStore = null;
@@ -58,15 +109,22 @@ export class BalaBaseAuthenticationSystem {
         sessionDatabase
       );
 
-      // Independent project ownership and membership storage.
+      // Independent project ownership and membership.
       this.projectStore = new SQLiteProjectStore(
         projectDatabase
       );
 
-      // Session management.
-      this.sessionManager =
+      // Private raw session manager.
+      const rawSessionManager =
         new BalaBaseSessionManager(
           this.sessionStore
+        );
+
+      // Public validation interface backed by
+      // the trusted security context.
+      this.sessionManager =
+        createTrustedSessionInterface(
+          rawSessionManager
         );
 
       // Registration service.
@@ -75,20 +133,22 @@ export class BalaBaseAuthenticationSystem {
           this.userStore
         );
 
-      // Login service.
+      // Login service uses the private manager
+      // to create sessions after successful login.
       this.login =
         new BalaBaseLoginService(
           this.userStore,
-          this.sessionManager
+          rawSessionManager
         );
 
-      // Logout service.
+      // Logout service uses the private manager
+      // to revoke sessions.
       this.logout =
         new BalaBaseLogoutService(
-          this.sessionManager
+          rawSessionManager
         );
 
-      // Trusted project authorization service.
+      // Project authorization service.
       this.projectAuthorization =
         new BalaBaseProjectAuthorization(
           this.projectStore
