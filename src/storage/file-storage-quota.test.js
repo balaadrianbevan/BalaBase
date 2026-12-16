@@ -1,8 +1,8 @@
 
 /*
  * BALABASE FILE STORAGE QUOTA TESTS
- * Module: Project Storage Limits and Usage Tracking
- * Version: 1.0.2
+ * Module: Project and Owner Storage Limits
+ * Version: 1.1.0
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -17,6 +17,7 @@ import { join } from "node:path";
 import {
   BalaBaseFileStorageQuota,
   DEFAULT_FILE_STORAGE_QUOTA,
+  DEFAULT_OWNER_FILE_STORAGE_QUOTA,
   FileStorageQuotaError
 } from "./file-storage-quota.js";
 
@@ -37,18 +38,20 @@ async function test(name, callback) {
   try {
     await callback();
     passed++;
-    console.log(`✓ ${name}`);
+    console.log(`PASS: ${name}`);
   } catch (error) {
     failed++;
-    console.error(`✗ ${name}`);
+    console.error(`FAIL: ${name}`);
     console.error(error);
   }
 }
 
-function expectQuotaError(callback) {
+function expectQuotaError(callback, expectedCode) {
   assert.throws(
     callback,
-    error => error instanceof FileStorageQuotaError
+    error =>
+      error instanceof FileStorageQuotaError &&
+      (!expectedCode || error.code === expectedCode)
   );
 }
 
@@ -59,7 +62,7 @@ async function runTests() {
     assert.equal(quota.checkConnection(), true);
   });
 
-  await test("provides default quota configuration", () => {
+  await test("provides default project quota configuration", () => {
     assert.equal(
       DEFAULT_FILE_STORAGE_QUOTA.maxBytes,
       100 * 1024 * 1024
@@ -68,6 +71,18 @@ async function runTests() {
     assert.equal(
       DEFAULT_FILE_STORAGE_QUOTA.maxFiles,
       1000
+    );
+  });
+
+  await test("provides default owner quota configuration", () => {
+    assert.equal(
+      DEFAULT_OWNER_FILE_STORAGE_QUOTA.maxBytes,
+      1024 * 1024 * 1024
+    );
+
+    assert.equal(
+      DEFAULT_OWNER_FILE_STORAGE_QUOTA.maxFiles,
+      10000
     );
   });
 
@@ -114,6 +129,7 @@ async function runTests() {
     });
 
     assert.ok(reservation.reservationId);
+    assert.ok(reservation.expiresAt);
 
     const usage = quota.getUsage("owner-1", "project-1");
 
@@ -154,7 +170,7 @@ async function runTests() {
         projectId: "project-3",
         size: 2000
       });
-    });
+    }, "STORAGE_QUOTA_EXCEEDED");
   });
 
   await test("rejects an upload exceeding the file count quota", () => {
@@ -179,7 +195,7 @@ async function runTests() {
         projectId: "project-4",
         size: 100
       });
-    });
+    }, "FILE_COUNT_QUOTA_EXCEEDED");
   });
 
   await test("cancels an upload reservation", () => {
@@ -201,7 +217,7 @@ async function runTests() {
   await test("rejects cancellation of a missing reservation", () => {
     expectQuotaError(() => {
       quota.cancelUpload("missing-reservation");
-    });
+    }, "RESERVATION_NOT_FOUND");
   });
 
   await test("releases storage after file deletion", () => {
@@ -220,9 +236,12 @@ async function runTests() {
     });
 
     const usage = quota.getUsage("owner-6", "project-6");
+    const ownerUsage = quota.getOwnerUsage("owner-6");
 
     assert.equal(usage.usedBytes, 0);
     assert.equal(usage.usedFiles, 0);
+    assert.equal(ownerUsage.usedBytes, 0);
+    assert.equal(ownerUsage.usedFiles, 0);
   });
 
   await test("rejects releasing more storage than is used", () => {
@@ -232,7 +251,7 @@ async function runTests() {
         projectId: "project-7",
         size: 100
       });
-    });
+    }, "INVALID_USAGE_RELEASE");
   });
 
   await test("does not allow a quota below current usage", () => {
@@ -251,7 +270,7 @@ async function runTests() {
         maxBytes: 500,
         maxFiles: 10
       });
-    });
+    }, "QUOTA_BELOW_USAGE");
   });
 
   await test("keeps usage separate between projects", () => {
@@ -273,13 +292,13 @@ async function runTests() {
   await test("rejects an empty owner ID", () => {
     expectQuotaError(() => {
       quota.getQuota("", "project-1");
-    });
+    }, "INVALID_ID");
   });
 
   await test("rejects an empty project ID", () => {
     expectQuotaError(() => {
       quota.getQuota("owner-1", "");
-    });
+    }, "INVALID_ID");
   });
 
   await test("rejects a negative maximum byte quota", () => {
@@ -290,7 +309,7 @@ async function runTests() {
         maxBytes: -1,
         maxFiles: 10
       });
-    });
+    }, "INVALID_QUOTA_LIMIT");
   });
 
   await test("rejects a negative maximum file quota", () => {
@@ -301,7 +320,7 @@ async function runTests() {
         maxBytes: 1000,
         maxFiles: -1
       });
-    });
+    }, "INVALID_QUOTA_LIMIT");
   });
 
   await test("rejects an upload with a negative size", () => {
@@ -311,7 +330,7 @@ async function runTests() {
         projectId: "project-12",
         size: -1
       });
-    });
+    }, "INVALID_FILE_SIZE");
   });
 
   await test("rejects an upload with an invalid size", () => {
@@ -321,7 +340,7 @@ async function runTests() {
         projectId: "project-12",
         size: NaN
       });
-    });
+    }, "INVALID_FILE_SIZE");
   });
 
   await test("tracks multiple independent reservations", () => {
@@ -371,7 +390,7 @@ async function runTests() {
 
     expectQuotaError(() => {
       quota.commitUpload(reservation.reservationId);
-    });
+    }, "RESERVATION_NOT_FOUND");
   });
 
   await test("does not allow a reservation to be cancelled twice", () => {
@@ -385,7 +404,220 @@ async function runTests() {
 
     expectQuotaError(() => {
       quota.cancelUpload(reservation.reservationId);
+    }, "RESERVATION_NOT_FOUND");
+  });
+
+  await test("sets a custom owner-wide quota", () => {
+    const result = quota.setOwnerQuota({
+      ownerId: "owner-16",
+      maxBytes: 2000,
+      maxFiles: 4
     });
+
+    assert.equal(result.maxBytes, 2000);
+    assert.equal(result.maxFiles, 4);
+  });
+
+  await test("enforces owner-wide byte quota across projects", () => {
+    quota.setOwnerQuota({
+      ownerId: "owner-17",
+      maxBytes: 1000,
+      maxFiles: 10
+    });
+
+    const first = quota.reserveUpload({
+      ownerId: "owner-17",
+      projectId: "project-A",
+      size: 700
+    });
+
+    quota.commitUpload(first.reservationId);
+
+    expectQuotaError(() => {
+      quota.reserveUpload({
+        ownerId: "owner-17",
+        projectId: "project-B",
+        size: 400
+      });
+    }, "OWNER_STORAGE_QUOTA_EXCEEDED");
+  });
+
+  await test("enforces owner-wide file count across projects", () => {
+    quota.setOwnerQuota({
+      ownerId: "owner-18",
+      maxBytes: 10000,
+      maxFiles: 1
+    });
+
+    const first = quota.reserveUpload({
+      ownerId: "owner-18",
+      projectId: "project-A",
+      size: 100
+    });
+
+    quota.commitUpload(first.reservationId);
+
+    expectQuotaError(() => {
+      quota.reserveUpload({
+        ownerId: "owner-18",
+        projectId: "project-B",
+        size: 100
+      });
+    }, "OWNER_FILE_COUNT_QUOTA_EXCEEDED");
+  });
+
+  await test("reports owner-wide storage usage", () => {
+    const first = quota.reserveUpload({
+      ownerId: "owner-19",
+      projectId: "project-A",
+      size: 300
+    });
+
+    quota.commitUpload(first.reservationId);
+
+    const second = quota.reserveUpload({
+      ownerId: "owner-19",
+      projectId: "project-B",
+      size: 200
+    });
+
+    quota.commitUpload(second.reservationId);
+
+    const usage = quota.getOwnerUsage("owner-19");
+
+    assert.equal(usage.usedBytes, 500);
+    assert.equal(usage.usedFiles, 2);
+  });
+
+  await test("does not allow owner quota below current usage", () => {
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-20",
+      projectId: "project-20",
+      size: 800
+    });
+
+    quota.commitUpload(reservation.reservationId);
+
+    expectQuotaError(() => {
+      quota.setOwnerQuota({
+        ownerId: "owner-20",
+        maxBytes: 500,
+        maxFiles: 10
+      });
+    }, "QUOTA_BELOW_USAGE");
+  });
+
+  await test("releases owner-wide usage when storage is deleted", () => {
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-21",
+      projectId: "project-21",
+      size: 400
+    });
+
+    quota.commitUpload(reservation.reservationId);
+
+    quota.releaseStorage({
+      ownerId: "owner-21",
+      projectId: "project-21",
+      size: 400
+    });
+
+    const usage = quota.getOwnerUsage("owner-21");
+
+    assert.equal(usage.usedBytes, 0);
+    assert.equal(usage.usedFiles, 0);
+  });
+
+  await test("reconciles project usage and owner totals", () => {
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-22",
+      projectId: "project-22",
+      size: 100
+    });
+
+    quota.commitUpload(reservation.reservationId);
+
+    const result = quota.reconcileProjectUsage({
+      ownerId: "owner-22",
+      projectId: "project-22",
+      usedBytes: 350,
+      usedFiles: 2
+    });
+
+    assert.equal(result.usedBytes, 350);
+    assert.equal(result.usedFiles, 2);
+
+    const ownerUsage = quota.getOwnerUsage("owner-22");
+
+    assert.equal(ownerUsage.usedBytes, 350);
+    assert.equal(ownerUsage.usedFiles, 2);
+  });
+
+  await test("rejects invalid reconciliation totals", () => {
+    expectQuotaError(() => {
+      quota.reconcileProjectUsage({
+        ownerId: "owner-23",
+        projectId: "project-23",
+        usedBytes: -1,
+        usedFiles: 0
+      });
+    }, "INVALID_RECONCILIATION");
+  });
+
+  await test("cleans up expired reservations and releases capacity", () => {
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-24",
+      projectId: "project-24",
+      size: 600
+    });
+
+    quota.database.prepare(`
+      UPDATE file_upload_reservations
+      SET expires_at = ?
+      WHERE id = ?
+    `).run(
+      new Date(Date.now() - 1000).toISOString(),
+      reservation.reservationId
+    );
+
+    const result = quota.cleanupExpiredReservations();
+
+    assert.equal(result.success, true);
+    assert.equal(result.expiredReservations, 1);
+
+    const usage = quota.getUsage("owner-24", "project-24");
+    const ownerUsage = quota.getOwnerUsage("owner-24");
+
+    assert.equal(usage.reservedBytes, 0);
+    assert.equal(usage.reservedFiles, 0);
+    assert.equal(ownerUsage.reservedBytes, 0);
+    assert.equal(ownerUsage.reservedFiles, 0);
+  });
+
+  await test("rejects committing an expired reservation", () => {
+    const reservation = quota.reserveUpload({
+      ownerId: "owner-25",
+      projectId: "project-25",
+      size: 100
+    });
+
+    quota.database.prepare(`
+      UPDATE file_upload_reservations
+      SET expires_at = ?
+      WHERE id = ?
+    `).run(
+      new Date(Date.now() - 1000).toISOString(),
+      reservation.reservationId
+    );
+
+    expectQuotaError(() => {
+      quota.commitUpload(reservation.reservationId);
+    }, "RESERVATION_NOT_FOUND");
+
+    const usage = quota.getUsage("owner-25", "project-25");
+
+    assert.equal(usage.reservedBytes, 0);
+    assert.equal(usage.reservedFiles, 0);
   });
 
   console.log("\n--------------------------------");
