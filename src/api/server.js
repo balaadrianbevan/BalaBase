@@ -175,15 +175,9 @@ const projectStore =
 const projectAuthorization =
   authenticationSystem.projectAuthorization;
 
-// Legacy session interface remains available
-// for the database and file-storage routes until
-// those routes are migrated to trusted contexts.
 const sessionManager =
   authenticationSystem.sessionManager;
 
-// Restricted trusted-context interface for
-// project routes. The raw session manager is
-// not passed to the project route handler.
 const securityContextAuthenticator =
   authenticationSystem.securityContextAuthenticator;
 
@@ -201,7 +195,7 @@ const projectHandler =
 const databaseHandler =
   createDatabaseRoutes({
     database,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization
   });
 
