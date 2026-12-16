@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE API ROUTE TESTS
  * Module: Database HTTP Endpoints and Project Authorization
- * Version: 1.2.1
+ * Version: 1.3.0
  * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -11,6 +11,7 @@
 
 import assert from "node:assert/strict";
 import { createDatabaseRoutes } from "./database-routes.js";
+import { BalaBaseSecurityContext } from "../security/security-context.js";
 
 let passed = 0;
 let failed = 0;
@@ -106,16 +107,28 @@ function createMockDatabase(overrides = {}) {
   };
 }
 
-function createMockSessionManager() {
-  return {
+function createMockSecurityContextAuthenticator() {
+  const sessionManager = {
     async validateSession(token) {
-      if (token !== "valid-test-session-token") {
+      if (token !== "valid-test-session-token-1234567") {
         return null;
       }
 
-      return { userId: "user-1" };
+      return {
+        userId: "user-1",
+        expiresAt: Date.now() + 60 * 60 * 1000
+      };
     }
   };
+
+  const securityContext =
+    new BalaBaseSecurityContext(sessionManager);
+
+  return Object.freeze({
+    async authenticateSession(token) {
+      return securityContext.authenticateSession(token);
+    }
+  });
 }
 
 function createMockAuthorization(options = {}) {
@@ -136,7 +149,6 @@ function createMockAuthorization(options = {}) {
 
       return {
         authorized: true,
-        userId: request.userId,
         projectId: request.projectId,
         ownerId: "user-1",
         permission: request.permission,
@@ -148,14 +160,17 @@ function createMockAuthorization(options = {}) {
 
 function createHandler(options = {}) {
   const database = options.database || createMockDatabase();
-  const sessionManager =
-    options.sessionManager || createMockSessionManager();
+
+  const securityContextAuthenticator =
+    options.securityContextAuthenticator ||
+    createMockSecurityContextAuthenticator();
+
   const projectAuthorization =
     options.projectAuthorization || createMockAuthorization();
 
   return createDatabaseRoutes({
     database,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization
   });
 }
@@ -166,7 +181,7 @@ function createRequest(path, method = "GET", body = null) {
     method,
 
     headers: {
-      cookie: "balabase_session=valid-test-session-token",
+      cookie: "balabase_session=valid-test-session-token-1234567",
       "content-type": "application/json"
     },
 
@@ -194,14 +209,14 @@ async function runTests() {
   await test("Reject missing database", async () => {
     assert.throws(
       () => createDatabaseRoutes({
-        sessionManager: createMockSessionManager(),
+        securityContextAuthenticator: createMockSecurityContextAuthenticator(),
         projectAuthorization: createMockAuthorization()
       }),
       TypeError
     );
   });
 
-  await test("Reject missing session manager", async () => {
+  await test("Reject missing trusted security-context authenticator", async () => {
     assert.throws(
       () => createDatabaseRoutes({
         database: createMockDatabase(),
@@ -215,7 +230,7 @@ async function runTests() {
     assert.throws(
       () => createDatabaseRoutes({
         database: createMockDatabase(),
-        sessionManager: createMockSessionManager()
+        securityContextAuthenticator: createMockSecurityContextAuthenticator()
       }),
       TypeError
     );
@@ -225,7 +240,7 @@ async function runTests() {
     assert.throws(
       () => createDatabaseRoutes({
         database: createMockDatabase(),
-        sessionManager: createMockSessionManager(),
+        securityContextAuthenticator: createMockSecurityContextAuthenticator(),
         projectAuthorization: {}
       }),
       TypeError
@@ -236,6 +251,7 @@ async function runTests() {
     const request = createRequest(
       "/api/database/projects/project-1/collections"
     );
+
     request.headers.cookie = "";
 
     const response = await send(handler, request);
@@ -247,8 +263,9 @@ async function runTests() {
     const request = createRequest(
       "/api/database/projects/project-1/collections"
     );
+
     request.headers.cookie =
-      "balabase_session=invalid-test-session-token";
+      "balabase_session=invalid-test-session-token-1234567";
 
     const response = await send(handler, request);
 
@@ -392,6 +409,7 @@ async function runTests() {
       "POST",
       { name: "test" }
     );
+
     request.headers["content-type"] = "text/plain";
 
     const response = await send(handler, request);
@@ -445,8 +463,9 @@ async function runTests() {
     assert.equal(response.statusCode, 403);
   });
 
-  await test("Pass authenticated identity to authorization service", async () => {
+  await test("Pass opaque trusted security context to authorization service", async () => {
     const authorization = createMockAuthorization();
+
     const trackingHandler = createHandler({
       projectAuthorization: authorization
     });
@@ -460,12 +479,14 @@ async function runTests() {
 
     assert.equal(response.statusCode, 200);
     assert.equal(authorization.calls.length, 1);
-    assert.equal(authorization.calls[0].userId, "user-1");
+    assert.equal(typeof authorization.calls[0].securityContext, "object");
+    assert.equal("userId" in authorization.calls[0], false);
     assert.equal(authorization.calls[0].projectId, "project-1");
   });
 
   await test("Check collection creation permission", async () => {
     const authorization = createMockAuthorization();
+
     const trackingHandler = createHandler({
       projectAuthorization: authorization
     });
@@ -488,6 +509,7 @@ async function runTests() {
 
   await test("Check record update permission", async () => {
     const authorization = createMockAuthorization();
+
     const trackingHandler = createHandler({
       projectAuthorization: authorization
     });
