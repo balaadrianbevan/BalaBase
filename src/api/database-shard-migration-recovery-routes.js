@@ -1,48 +1,73 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION RECOVERY API
- * Module: Authenticated Migration Recovery Routes
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Secure Authenticated Recovery Routes
+ * Version: 1.1.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
- * Security:
- * - Trusted session authentication.
- * - Project-scoped authorization.
- * - Deny-by-default permissions.
- * - User identity derived from trusted context.
- * - No client-supplied user identity.
+ * SECURITY:
+ * - Genuine trusted session contexts.
+ * - Existing registered project permissions.
+ * - Deny-by-default authorization.
+ * - Tenant and project isolation.
+ * - HTTP 401, 403, 404 and 503 handling.
+ * - Mandatory recovery audit recording.
  * - No automatic migration retries.
+ * - No source deletion or shard rerouting.
  */
 
-import {
-  DatabaseShardMigrationRecoveryError
-} from "../storage/database-shard-migration-recovery-manager.js";
+import { PERMISSIONS } from "../security/permissions.js";
 
 export class DatabaseShardMigrationRecoveryRoutesError
   extends Error {
-  constructor(message, code = "RECOVERY_API_ERROR") {
+  constructor(
+    message,
+    code = "RECOVERY_API_ERROR",
+    status = 500
+  ) {
     super(message);
     this.name = "DatabaseShardMigrationRecoveryRoutesError";
     this.code = code;
+    this.status = status;
   }
 }
 
-function sendJSON(response, statusCode, data) {
-  response.writeHead(statusCode, {
+function sendJSON(response, status, body) {
+  response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Pragma": "no-cache"
+    "Pragma": "no-cache",
+    "X-Content-Type-Options": "nosniff"
   });
 
-  response.end(JSON.stringify(data));
+  response.end(JSON.stringify(body));
 }
 
-function parseCookies(header = "") {
-  const cookies = {};
+function validateId(value, label) {
+  if (
+    typeof value !== "string" ||
+    value.trim() === "" ||
+    value.trim().length > 128
+  ) {
+    throw new DatabaseShardMigrationRecoveryRoutesError(
+      `Invalid ${label}.`,
+      "INVALID_INPUT",
+      400
+    );
+  }
+
+  return value.trim();
+}
+
+function readCookie(header, cookieName) {
+  if (typeof header !== "string") {
+    return null;
+  }
+
+  let found = null;
 
   for (const part of header.split(";")) {
     const separator = part.indexOf("=");
@@ -52,57 +77,66 @@ function parseCookies(header = "") {
     }
 
     const name = part.slice(0, separator).trim();
-    const value = part.slice(separator + 1).trim();
 
-    if (!name || Object.hasOwn(cookies, name)) {
+    if (name !== cookieName) {
       continue;
     }
 
+    if (found !== null) {
+      throw new DatabaseShardMigrationRecoveryRoutesError(
+        "Ambiguous session cookie.",
+        "INVALID_SESSION",
+        401
+      );
+    }
+
     try {
-      cookies[name] = decodeURIComponent(value);
+      found = decodeURIComponent(
+        part.slice(separator + 1).trim()
+      );
     } catch {
-      cookies[name] = "";
+      throw new DatabaseShardMigrationRecoveryRoutesError(
+        "Invalid session cookie.",
+        "INVALID_SESSION",
+        401
+      );
     }
   }
 
-  return cookies;
-}
-
-function validateIdentifier(value, label) {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    value.trim().length > 128
-  ) {
-    throw new DatabaseShardMigrationRecoveryRoutesError(
-      `Invalid ${label}.`,
-      "INVALID_INPUT"
-    );
-  }
-
-  return value.trim();
+  return found;
 }
 
 function mapError(error) {
   const code = error?.code || "RECOVERY_API_ERROR";
 
-  const forbidden = new Set([
-    "PROJECT_ACCESS_DENIED",
-    "PERMISSION_DENIED",
-    "RECOVERY_NOT_AUTHORIZED"
-  ]);
+  if (
+    error?.status === 401 ||
+    [
+      "INVALID_SESSION",
+      "INVALID_SESSION_TOKEN",
+      "SESSION_EXPIRED",
+      "INVALID_SESSION_IDENTITY",
+      "INVALID_SECURITY_CONTEXT",
+      "IDENTITY_VERIFICATION_FAILED"
+    ].includes(code)
+  ) {
+    return {
+      status: 401,
+      body: {
+        success: false,
+        error: "Authentication required.",
+        code
+      }
+    };
+  }
 
-  const notFound = new Set([
-    "HISTORY_NOT_FOUND"
-  ]);
-
-  const conflict = new Set([
-    "NOT_RECOVERABLE",
-    "HISTORY_CHANGED",
-    "RECOVERY_ALREADY_RUNNING"
-  ]);
-
-  if (forbidden.has(code)) {
+  if (
+    [
+      "PROJECT_ACCESS_DENIED",
+      "PERMISSION_DENIED",
+      "RECOVERY_NOT_AUTHORIZED"
+    ].includes(code)
+  ) {
     return {
       status: 403,
       body: {
@@ -113,34 +147,72 @@ function mapError(error) {
     };
   }
 
-  if (notFound.has(code)) {
+  if (
+    [
+      "PROJECT_NOT_FOUND",
+      "HISTORY_NOT_FOUND"
+    ].includes(code)
+  ) {
     return {
       status: 404,
       body: {
         success: false,
-        error: "Migration recovery record not found.",
+        error: "Requested resource not found.",
         code
       }
     };
   }
 
-  if (conflict.has(code)) {
+  if (
+    [
+      "NOT_RECOVERABLE",
+      "HISTORY_CHANGED",
+      "RECOVERY_ALREADY_RUNNING"
+    ].includes(code)
+  ) {
     return {
       status: 409,
       body: {
         success: false,
-        error: "Migration recovery conflict.",
+        error: "Recovery conflict.",
         code
       }
     };
   }
 
-  if (code === "INVALID_INPUT") {
+  if (
+    [
+      "INVALID_INPUT",
+      "INVALID_PROJECT_ID",
+      "INVALID_PERMISSION"
+    ].includes(code)
+  ) {
     return {
       status: 400,
       body: {
         success: false,
         error: "Invalid request.",
+        code
+      }
+    };
+  }
+
+  if (
+    [
+      "SESSION_VERIFICATION_FAILED",
+      "SECURITY_CONTEXT_UNAVAILABLE",
+      "PROJECT_LOOKUP_FAILED",
+      "MEMBERSHIP_LOOKUP_FAILED",
+      "PERMISSION_CHECK_FAILED",
+      "AUTHORIZATION_FAILED",
+      "AUDIT_WRITE_FAILED"
+    ].includes(code)
+  ) {
+    return {
+      status: 503,
+      body: {
+        success: false,
+        error: "A required security service is unavailable.",
         code
       }
     };
@@ -163,16 +235,17 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     recoveryManager,
     securityContext,
     projectAuthorization,
-    readPermission,
-    recoveryPermission,
-    cookieName
+    auditWriter,
+    cookieName = "balabase_session"
   } = options;
 
   if (
     !recoveryManager ||
     typeof recoveryManager.inspectMigration !== "function" ||
     typeof recoveryManager.reconcileMigration !== "function" ||
-    typeof recoveryManager.listRecoverableMigrations !== "function"
+    typeof recoveryManager.listRecoverableMigrations !== "function" ||
+    !recoveryManager.historyStore ||
+    typeof recoveryManager.historyStore.getByPlanId !== "function"
   ) {
     throw new DatabaseShardMigrationRecoveryRoutesError(
       "A valid recovery manager is required.",
@@ -182,11 +255,10 @@ export function createDatabaseShardMigrationRecoveryRoutes(
 
   if (
     !securityContext ||
-    typeof securityContext.authenticateSession !== "function" ||
-    typeof securityContext.getTrustedUserId !== "function"
+    typeof securityContext.authenticateSession !== "function"
   ) {
     throw new DatabaseShardMigrationRecoveryRoutesError(
-      "A trusted security context is required.",
+      "A trusted BalaBase security context is required.",
       "SECURITY_CONTEXT_REQUIRED"
     );
   }
@@ -202,33 +274,30 @@ export function createDatabaseShardMigrationRecoveryRoutes(
   }
 
   if (
-    typeof readPermission !== "string" ||
-    !readPermission.trim() ||
-    typeof recoveryPermission !== "string" ||
-    !recoveryPermission.trim()
+    !auditWriter ||
+    typeof auditWriter.write !== "function"
   ) {
     throw new DatabaseShardMigrationRecoveryRoutesError(
-      "Registered read and recovery permissions are required.",
-      "PERMISSIONS_REQUIRED"
+      "A persistent recovery audit writer is required.",
+      "AUDIT_WRITER_REQUIRED"
     );
   }
 
   if (
     typeof cookieName !== "string" ||
-    !cookieName.trim()
+    cookieName.trim() === ""
   ) {
     throw new DatabaseShardMigrationRecoveryRoutesError(
-      "A session cookie name is required.",
+      "A valid session cookie name is required.",
       "COOKIE_NAME_REQUIRED"
     );
   }
 
   async function authenticate(request) {
-    const cookies = parseCookies(
-      request.headers?.cookie || ""
+    const token = readCookie(
+      request.headers?.cookie,
+      cookieName
     );
-
-    const token = cookies[cookieName];
 
     if (
       typeof token !== "string" ||
@@ -237,73 +306,78 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     ) {
       throw new DatabaseShardMigrationRecoveryRoutesError(
         "Authentication required.",
-        "INVALID_SESSION"
+        "INVALID_SESSION",
+        401
       );
     }
 
-    let context;
-
     try {
-      context =
+      const context =
         await securityContext.authenticateSession(token);
-    } catch {
+
+      if (!context || typeof context !== "object") {
+        throw new Error("Invalid context.");
+      }
+
+      return context;
+    } catch (error) {
+      if (error instanceof DatabaseShardMigrationRecoveryRoutesError) {
+        throw error;
+      }
+
+      if (error?.status === 401) {
+        throw new DatabaseShardMigrationRecoveryRoutesError(
+          "Authentication required.",
+          error.code || "INVALID_SESSION",
+          401
+        );
+      }
+
       throw new DatabaseShardMigrationRecoveryRoutesError(
-        "Authentication required.",
-        "INVALID_SESSION"
+        "Session verification is unavailable.",
+        "SESSION_VERIFICATION_FAILED",
+        503
       );
     }
-
-    let userId;
-
-    try {
-      userId =
-        securityContext.getTrustedUserId(context);
-    } catch {
-      throw new DatabaseShardMigrationRecoveryRoutesError(
-        "Trusted identity verification failed.",
-        "INVALID_SESSION"
-      );
-    }
-
-    return {
-      context,
-      userId: validateIdentifier(userId, "authenticated user ID")
-    };
   }
 
-  async function authorizeProject(
-    userId,
+  async function authorize(
+    context,
     projectId,
     permission
   ) {
-    const access =
-      await projectAuthorization.requireAccess({
-        userId,
+    let result;
+
+    try {
+      result = await projectAuthorization.requireAccess({
+        securityContext: context,
         projectId,
         permission
       });
+    } catch (error) {
+      throw error;
+    }
 
     if (
-      !access ||
-      access.authorized !== true ||
-      access.userId !== userId ||
-      access.projectId !== projectId
+      !result ||
+      result.authorized !== true ||
+      typeof result.userId !== "string" ||
+      result.projectId !== projectId
     ) {
       throw new DatabaseShardMigrationRecoveryRoutesError(
         "Project access denied.",
-        "PROJECT_ACCESS_DENIED"
+        "PROJECT_ACCESS_DENIED",
+        403
       );
     }
 
-    return access;
+    return result;
   }
 
   async function handle(request, response) {
     try {
-      const method = request.method;
-
       if (
-        !["GET", "POST"].includes(method)
+        !["GET", "POST"].includes(request.method)
       ) {
         response.setHeader("Allow", "GET, POST");
 
@@ -314,15 +388,23 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         });
       }
 
-      const url = new URL(
-        request.url,
-        "http://balabase.local"
-      );
+      let url;
 
-      const pathname = url.pathname.replace(/\/+$/, "");
+      try {
+        url = new URL(
+          request.url,
+          "http://balabase.local"
+        );
+      } catch {
+        throw new DatabaseShardMigrationRecoveryRoutesError(
+          "Invalid request URL.",
+          "INVALID_INPUT",
+          400
+        );
+      }
 
-      const match = pathname.match(
-        /^\/api\/database\/projects\/([^/]+)\/migration-recovery(?:\/([^/]+))?(?:\/([^/]+))?$/
+      const match = url.pathname.match(
+        /^\/api\/database\/projects\/([^/]+)\/migration-recovery(?:\/([^/]+))?(?:\/([^/]+))?\/?$/
       );
 
       if (!match) {
@@ -333,43 +415,58 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         });
       }
 
-      const projectId = validateIdentifier(
-        decodeURIComponent(match[1]),
-        "project ID"
-      );
+      let projectId;
+      let action;
+      let planId;
 
-      const action = match[2] || null;
-      const planId = match[3]
-        ? validateIdentifier(
-            decodeURIComponent(match[3]),
-            "plan ID"
-          )
-        : null;
+      try {
+        projectId = validateId(
+          decodeURIComponent(match[1]),
+          "project ID"
+        );
 
-      const identity = await authenticate(request);
+        action = match[2] || null;
 
-      const userId = identity.userId;
+        planId = match[3]
+          ? validateId(
+              decodeURIComponent(match[3]),
+              "plan ID"
+            )
+          : null;
+      } catch (error) {
+        if (error instanceof URIError) {
+          throw new DatabaseShardMigrationRecoveryRoutesError(
+            "Malformed URL identifier.",
+            "INVALID_INPUT",
+            400
+          );
+        }
+
+        throw error;
+      }
+
+      const context = await authenticate(request);
 
       /*
-       * GET /api/database/projects/:projectId/migration-recovery
+       * LIST RECOVERABLE MIGRATIONS
        *
-       * Lists recoverable migrations.
+       * GET /api/database/projects/:projectId/migration-recovery
        */
 
       if (
-        method === "GET" &&
+        request.method === "GET" &&
         action === null &&
         planId === null
       ) {
-        await authorizeProject(
-          userId,
+        const access = await authorize(
+          context,
           projectId,
-          readPermission
+          PERMISSIONS.PROJECT_READ
         );
 
         const records =
-          recoveryManager.listRecoverableMigrations(
-            userId,
+          await recoveryManager.listRecoverableMigrations(
+            access.userId,
             projectId
           );
 
@@ -382,43 +479,44 @@ export function createDatabaseShardMigrationRecoveryRoutes(
       }
 
       /*
-       * GET /api/database/projects/:projectId/migration-recovery/inspect/:planId
+       * INSPECT MIGRATION
        *
-       * Read-only storage inspection.
+       * GET /api/database/projects/:projectId/
+       * migration-recovery/inspect/:planId
        */
 
       if (
-        method === "GET" &&
+        request.method === "GET" &&
         action === "inspect" &&
         planId
       ) {
-        await authorizeProject(
-          userId,
+        const access = await authorize(
+          context,
           projectId,
-          readPermission
+          PERMISSIONS.PROJECT_READ
         );
 
         const history =
           recoveryManager.historyStore.getByPlanId(
             planId,
-            userId
+            access.userId
           );
 
         if (
           !history ||
           history.projectId !== projectId
         ) {
-          return sendJSON(response, 404, {
-            success: false,
-            error: "Migration not found.",
-            code: "HISTORY_NOT_FOUND"
-          });
+          throw new DatabaseShardMigrationRecoveryRoutesError(
+            "Migration not found.",
+            "HISTORY_NOT_FOUND",
+            404
+          );
         }
 
         const result =
           await recoveryManager.inspectMigration(
             planId,
-            userId
+            access.userId
           );
 
         return sendJSON(response, 200, {
@@ -428,43 +526,72 @@ export function createDatabaseShardMigrationRecoveryRoutes(
       }
 
       /*
-       * POST /api/database/projects/:projectId/migration-recovery/reconcile/:planId
+       * RECONCILE MIGRATION
        *
-       * Explicitly authorized reconciliation.
+       * POST /api/database/projects/:projectId/
+       * migration-recovery/reconcile/:planId
+       *
+       * PROJECT_UPDATE is intentionally required.
+       * Existing BalaBase permissions grant this
+       * permission to project owners only.
        */
 
       if (
-        method === "POST" &&
+        request.method === "POST" &&
         action === "reconcile" &&
         planId
       ) {
-        await authorizeProject(
-          userId,
+        const access = await authorize(
+          context,
           projectId,
-          recoveryPermission
+          PERMISSIONS.PROJECT_UPDATE
         );
 
         const history =
           recoveryManager.historyStore.getByPlanId(
             planId,
-            userId
+            access.userId
           );
 
         if (
           !history ||
           history.projectId !== projectId
         ) {
-          return sendJSON(response, 404, {
-            success: false,
-            error: "Migration not found.",
-            code: "HISTORY_NOT_FOUND"
+          throw new DatabaseShardMigrationRecoveryRoutesError(
+            "Migration not found.",
+            "HISTORY_NOT_FOUND",
+            404
+          );
+        }
+
+        /*
+         * Record the authorized recovery decision
+         * before allowing the recovery manager to act.
+         * Audit failure prevents reconciliation.
+         */
+
+        try {
+          await auditWriter.write({
+            eventType: "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+            actorUserId: access.userId,
+            projectId,
+            resourceId: planId,
+            permission: PERMISSIONS.PROJECT_UPDATE,
+            decision: "AUTHORIZED",
+            timestamp: new Date().toISOString()
           });
+        } catch {
+          throw new DatabaseShardMigrationRecoveryRoutesError(
+            "Recovery audit recording failed.",
+            "AUDIT_WRITE_FAILED",
+            503
+          );
         }
 
         const result =
           await recoveryManager.reconcileMigration(
             planId,
-            userId
+            access.userId
           );
 
         return sendJSON(response, 200, {
