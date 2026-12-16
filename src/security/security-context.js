@@ -1,53 +1,88 @@
 
 /*
  * BALABASE TRUSTED SECURITY CONTEXT
- * Module: Verified Identity and Request-Level Trust
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Verified Session Identity and Opaque Security Contexts
+ * Version: 1.1.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
- * PURPOSE:
- * Create trusted identities only from validated
- * BalaBase server-side sessions.
+ * Runtime: Node.js 22.13+
  *
  * SECURITY:
- * - No client-supplied user IDs are trusted.
- * - No client-supplied roles are trusted.
- * - Context objects cannot be forged by copying properties.
- * - Context objects are valid only while their session
- *   remains within its validated expiry period.
+ * - Session validation is required before identity is trusted.
+ * - Session manager references are never publicly exposed.
+ * - Trusted contexts are opaque objects tracked using WeakMaps.
+ * - Fabricated and copied contexts are rejected.
+ * - Expired sessions and contexts are rejected.
+ * - No client-supplied roles or permissions are trusted.
  */
 
 const trustedContexts = new WeakMap();
+const privateSessionManagers = new WeakMap();
 
+const INVALID_SESSION_CODES = new Set([
+  "INVALID_SESSION_TOKEN",
+  "INVALID_SESSION",
+  "SESSION_EXPIRED",
+  "INVALID_SESSION_IDENTITY"
+]);
+
+/**
+ * Security context errors.
+ */
 export class SecurityContextError extends Error {
   constructor(
-    message = "Authentication is required.",
-    code = "UNAUTHENTICATED"
+    message,
+    code = "SECURITY_CONTEXT_ERROR",
+    status = 401
   ) {
     super(message);
+
     this.name = "SecurityContextError";
     this.code = code;
+    this.status = status;
   }
 }
 
-function validateUserId(userId) {
-  if (
-    typeof userId !== "string" ||
-    userId.trim() === "" ||
-    userId.length > 128
-  ) {
-    throw new SecurityContextError(
-      "The validated session contains an invalid identity.",
-      "INVALID_SESSION_IDENTITY"
-    );
+/**
+ * Parse a session expiry value.
+ *
+ * Supports ISO date strings and numeric timestamps.
+ */
+function parseExpiry(value) {
+  let expiry;
+
+  if (typeof value === "number") {
+    expiry = value;
+  } else if (typeof value === "string" && value.trim()) {
+    expiry = Date.parse(value);
+  } else {
+    return null;
   }
 
-  return userId.trim();
+  if (!Number.isFinite(expiry)) {
+    return null;
+  }
+
+  // Numeric timestamps are expected in milliseconds.
+  // Reject implausibly small timestamps rather than
+  // accidentally treating an expired session as valid.
+  if (expiry < 100000000000) {
+    return null;
+  }
+
+  return expiry;
 }
 
+/**
+ * BalaBase Trusted Security Context.
+ *
+ * The supplied session manager must be a trusted
+ * server-side service. Never construct this class
+ * using client-provided data.
+ */
 export class BalaBaseSecurityContext {
   constructor(sessionManager) {
     if (
@@ -55,19 +90,23 @@ export class BalaBaseSecurityContext {
       typeof sessionManager.validateSession !== "function"
     ) {
       throw new TypeError(
-        "A valid BalaBase session manager is required."
+        "A trusted session validation service is required."
       );
     }
 
-    this.sessionManager = sessionManager;
+    // Keep the session manager in private module state.
+    // It is not exposed as a public instance property.
+    privateSessionManagers.set(
+      this,
+      sessionManager
+    );
+
     Object.freeze(this);
   }
 
   /**
-   * Authenticate a raw session token.
-   *
-   * The user identity is obtained exclusively from
-   * the session manager's validated session record.
+   * Authenticate a session token and create an opaque
+   * trusted security context.
    */
   async authenticateSession(token) {
     if (
@@ -76,8 +115,20 @@ export class BalaBaseSecurityContext {
       token.length > 256
     ) {
       throw new SecurityContextError(
-        "A valid session token is required.",
-        "INVALID_SESSION_TOKEN"
+        "Invalid session token.",
+        "INVALID_SESSION_TOKEN",
+        401
+      );
+    }
+
+    const sessionManager =
+      privateSessionManagers.get(this);
+
+    if (!sessionManager) {
+      throw new SecurityContextError(
+        "Security context is unavailable.",
+        "SECURITY_CONTEXT_UNAVAILABLE",
+        503
       );
     }
 
@@ -85,39 +136,77 @@ export class BalaBaseSecurityContext {
 
     try {
       session =
-        await this.sessionManager.validateSession(token);
-    } catch {
+        await sessionManager.validateSession(token);
+
+    } catch (error) {
+      if (
+        error &&
+        INVALID_SESSION_CODES.has(error.code)
+      ) {
+        throw new SecurityContextError(
+          "Invalid or expired session.",
+          error.code,
+          401
+        );
+      }
+
+      // Infrastructure and unexpected verification
+      // failures must never grant access.
       throw new SecurityContextError(
-        "Session verification is unavailable.",
-        "SESSION_VERIFICATION_FAILED"
+        "Session verification failed.",
+        "SESSION_VERIFICATION_FAILED",
+        503
       );
     }
-
-    if (!session || typeof session !== "object") {
-      throw new SecurityContextError(
-        "The session is invalid or expired.",
-        "INVALID_SESSION"
-      );
-    }
-
-    const userId = validateUserId(session.userId);
-
-    const expiresAt = Date.parse(session.expiresAt);
 
     if (
-      !Number.isFinite(expiresAt) ||
-      expiresAt <= Date.now()
+      !session ||
+      typeof session !== "object" ||
+      Array.isArray(session)
     ) {
       throw new SecurityContextError(
-        "The session has expired.",
-        "SESSION_EXPIRED"
+        "Invalid or expired session.",
+        "INVALID_SESSION",
+        401
       );
     }
 
-    /*
-     * Create an object with no public identity fields.
-     * Its authenticity is recorded privately in WeakMap.
-     */
+    if (
+      typeof session.userId !== "string" ||
+      !session.userId.trim() ||
+      session.userId.length > 128
+    ) {
+      throw new SecurityContextError(
+        "Session identity is invalid.",
+        "INVALID_SESSION_IDENTITY",
+        401
+      );
+    }
+
+    const userId = session.userId.trim();
+
+    const expiresAt = parseExpiry(
+      session.expiresAt
+    );
+
+    if (expiresAt === null) {
+      throw new SecurityContextError(
+        "Session expiry is invalid.",
+        "INVALID_SESSION_IDENTITY",
+        401
+      );
+    }
+
+    if (expiresAt <= Date.now()) {
+      throw new SecurityContextError(
+        "Session has expired.",
+        "SESSION_EXPIRED",
+        401
+      );
+    }
+
+    // The context has no user-controlled properties.
+    // Its identity exists only in the private WeakMap.
     const context = Object.freeze(
       Object.create(null)
     );
@@ -125,8 +214,7 @@ export class BalaBaseSecurityContext {
     trustedContexts.set(context, {
       userId,
       expiresAt,
-      issuedAt: Date.now(),
-      sessionManager: this.sessionManager
+      issuedAt: Date.now()
     });
 
     return context;
@@ -134,38 +222,76 @@ export class BalaBaseSecurityContext {
 }
 
 /**
- * Retrieve the user ID only from a genuine,
- * unexpired security context.
+ * Retrieve the identity from a genuine trusted context.
  *
- * A plain object containing { userId: "..." }
- * will never pass this verification.
+ * Plain user IDs, copied objects and fabricated contexts
+ * cannot pass this check.
  */
 export function getTrustedUserId(context) {
   if (
-    context === null ||
-    typeof context !== "object"
+    !context ||
+    typeof context !== "object" ||
+    Array.isArray(context)
   ) {
-    return null;
+    throw new SecurityContextError(
+      "A trusted security context is required.",
+      "INVALID_SECURITY_CONTEXT",
+      401
+    );
   }
 
   const record = trustedContexts.get(context);
 
   if (!record) {
-    return null;
+    throw new SecurityContextError(
+      "Security context is not trusted.",
+      "INVALID_SECURITY_CONTEXT",
+      401
+    );
   }
 
-  if (record.expiresAt <= Date.now()) {
+  if (
+    !Number.isFinite(record.expiresAt) ||
+    record.expiresAt <= Date.now()
+  ) {
     trustedContexts.delete(context);
-    return null;
+
+    throw new SecurityContextError(
+      "Security context has expired.",
+      "SECURITY_CONTEXT_EXPIRED",
+      401
+    );
   }
 
   return record.userId;
 }
 
 /**
- * Check whether an identity is a genuine,
- * unexpired BalaBase security context.
+ * Check whether an object is a genuine, unexpired
+ * trusted security context.
  */
 export function isTrustedSecurityContext(context) {
-  return getTrustedUserId(context) !== null;
+  if (
+    !context ||
+    typeof context !== "object" ||
+    Array.isArray(context)
+  ) {
+    return false;
+  }
+
+  const record = trustedContexts.get(context);
+
+  if (!record) {
+    return false;
+  }
+
+  if (
+    !Number.isFinite(record.expiresAt) ||
+    record.expiresAt <= Date.now()
+  ) {
+    trustedContexts.delete(context);
+    return false;
+  }
+
+  return true;
 }
