@@ -2,8 +2,8 @@
 /*
  * BALABASE HTTP SERVER
  * Module: Independent Backend, Project and File Storage APIs
- * Version: 1.8.0
- * Updated: 16 December 2026
+ * Version: 1.9.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -41,6 +41,10 @@ import {
 import {
   createQuotaEnforcedFileStorage
 } from "../storage/file-storage-quota-integration.js";
+
+import {
+  DatabaseShardMigrationRecoveryAuditStore
+} from "../storage/database-shard-migration-recovery-audit-store.js";
 
 import {
   BalaBaseDatabase
@@ -90,6 +94,10 @@ const FILES_STORAGE_PATH =
 const FILE_QUOTAS_DATABASE_PATH =
   process.env.BALABASE_FILE_QUOTAS_DATABASE_PATH ||
   "./data/balabase-file-quotas.sqlite";
+
+const MIGRATION_RECOVERY_AUDIT_PATH =
+  process.env.BALABASE_MIGRATION_RECOVERY_AUDIT_PATH ||
+  "./data/balabase-migration-recovery-audit.sqlite";
 
 if (
   !Number.isInteger(PORT) ||
@@ -149,6 +157,13 @@ const fileStorage =
   createQuotaEnforcedFileStorage({
     fileStorage: rawFileStorage,
     quota: fileStorageQuota
+  });
+
+// MIGRATION RECOVERY AUDIT STORE
+
+const migrationRecoveryAuditStore =
+  new DatabaseShardMigrationRecoveryAuditStore({
+    databasePath: MIGRATION_RECOVERY_AUDIT_PATH
   });
 
 // RATE LIMITING
@@ -226,6 +241,16 @@ function sendJSON(response, status, data, headers = {}) {
   response.end(JSON.stringify(data));
 }
 
+// NORMALIZE AUDIT STORE HEALTH RESULT
+
+function isAuditStoreHealthy(result) {
+  return (
+    result === true ||
+    result?.connected === true ||
+    result?.success === true
+  );
+}
+
 // HTTP SERVER
 
 const server = createServer(
@@ -293,10 +318,12 @@ const server = createServer(
         try {
           const [
             authenticationStatus,
-            databaseStatus
+            databaseStatus,
+            auditStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
-            database.checkConnection()
+            database.checkConnection(),
+            migrationRecoveryAuditStore.checkConnection()
           ]);
 
           const fileStatus =
@@ -305,11 +332,15 @@ const server = createServer(
           const quotaStatus =
             fileStorageQuota.checkConnection();
 
+          const auditConnected =
+            isAuditStoreHealthy(auditStatus);
+
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
             fileStatus.connected === true &&
-            quotaStatus === true;
+            quotaStatus === true &&
+            auditConnected;
 
           sendJSON(
             response,
@@ -333,6 +364,12 @@ const server = createServer(
                 fileQuotas: {
                   connected: quotaStatus,
                   provider: "BalaBase File Storage Quotas"
+                },
+
+                migrationRecoveryAudit: {
+                  connected: auditConnected,
+                  provider:
+                    "BalaBase Migration Recovery Audit Store"
                 }
               }
             }
@@ -484,7 +521,7 @@ async function shutdown(signal) {
     `Received ${signal}. Shutting down BalaBase...`
   );
 
-  server.close(() => {
+  server.close(async () => {
     let failed = false;
 
     const services = [
@@ -503,12 +540,18 @@ async function shutdown(signal) {
       [
         "File storage quotas",
         () => fileStorageQuota.close()
+      ],
+      [
+        "Migration recovery audit",
+        () => migrationRecoveryAuditStore.close()
       ]
     ];
 
     for (const [name, close] of services) {
       try {
-        close();
+        await close();
+
+        console.log(`${name}: closed`);
 
       } catch (error) {
         failed = true;
@@ -525,6 +568,8 @@ async function shutdown(signal) {
 
   server.closeIdleConnections();
 }
+
+// PROCESS SIGNAL HANDLING
 
 process.on(
   "SIGTERM",
@@ -560,6 +605,10 @@ server.listen(PORT, HOST, () => {
     "File storage quotas: Independent SQLite"
   );
 
+  console.log(
+    "Migration recovery audit: Independent SQLite"
+  );
+
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
@@ -576,6 +625,10 @@ server.listen(PORT, HOST, () => {
 
   console.log(
     "File storage quota enforcement: Active"
+  );
+
+  console.log(
+    "Migration recovery audit monitoring: Active"
   );
 
   console.log("------------------------------------");
