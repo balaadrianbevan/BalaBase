@@ -1,7 +1,7 @@
 
 /*
  * BALABASE FILE STORAGE API SECURITY TESTS
- * Version: 1.1.0
+ * Version: 1.2.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
@@ -37,8 +37,12 @@ let sessionValid = true;
 let deniedPermission = null;
 let projectExists = true;
 
-const sessionManager = {
-  async validateSession(token) {
+const trustedSecurityContext = Object.freeze(
+  Object.create(null)
+);
+
+const securityContextAuthenticator = {
+  async authenticateSession(token) {
     if (
       token !== "valid-test-session" ||
       !sessionValid
@@ -46,15 +50,19 @@ const sessionManager = {
       return null;
     }
 
-    return { userId: "user-1" };
+    return trustedSecurityContext;
   }
 };
 
 const projectAuthorization = {
-  async requireAccess({ userId, projectId, permission }) {
+  async requireAccess({
+    securityContext,
+    projectId,
+    permission
+  }) {
     if (
       !projectExists ||
-      userId !== "user-1" ||
+      securityContext !== trustedSecurityContext ||
       projectId !== "project-1"
     ) {
       const error = new Error("Project not found.");
@@ -88,7 +96,7 @@ const projectAuthorization = {
 
 const handler = createFileStorageRoutes({
   fileStorage,
-  sessionManager,
+  securityContextAuthenticator,
   projectAuthorization
 });
 
@@ -383,7 +391,7 @@ async function run() {
       { headers }
     );
 
-    test("Reject access to another project", () => {
+    test("Reject access to another project without revealing its contents", () => {
       assert.equal(wrongProjectResponse.status, 404);
     });
 
