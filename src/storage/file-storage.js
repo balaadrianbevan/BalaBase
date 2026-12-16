@@ -1,8 +1,7 @@
-
 /*
  * BALABASE FILE STORAGE ENGINE
  * Module: Independent Project File Storage
- * Version: 1.1.0
+ * Version: 1.2.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  * Runtime: Node.js 22.13+
@@ -28,6 +27,9 @@ import {
 } from "node:path";
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+const STORED_FILENAME_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i;
 
 export class BalaBaseFileStorage {
   constructor(options = {}) {
@@ -64,12 +66,15 @@ export class BalaBaseFileStorage {
         original_name TEXT NOT NULL,
         stored_name TEXT NOT NULL UNIQUE,
         content_type TEXT NOT NULL,
-        size INTEGER NOT NULL,
+        size INTEGER NOT NULL CHECK(size > 0),
         created_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_stored_files_project
       ON stored_files(owner_id, project_id);
+
+      CREATE INDEX IF NOT EXISTS idx_stored_files_owner
+      ON stored_files(owner_id);
     `);
   }
 
@@ -105,7 +110,8 @@ export class BalaBaseFileStorage {
     if (
       !cleaned ||
       cleaned === "." ||
-      cleaned === ".."
+      cleaned === ".." ||
+      cleaned.length > 255
     ) {
       throw new Error("Invalid file name.");
     }
@@ -125,9 +131,30 @@ export class BalaBaseFileStorage {
     return value.toLowerCase();
   }
 
+  validateStoredName(value) {
+    if (
+      typeof value !== "string" ||
+      !STORED_FILENAME_PATTERN.test(value)
+    ) {
+      throw new Error("Invalid internal storage filename.");
+    }
+
+    return value;
+  }
+
+  getStoredPath(storedName) {
+    const safeName = this.validateStoredName(storedName);
+
+    return join(this.storagePath, safeName);
+  }
+
   mapFile(row) {
     if (!row) return null;
 
+    /*
+     * Internal storage filenames are deliberately excluded.
+     * Only public file metadata is returned.
+     */
     return {
       id: row.id,
       ownerId: row.owner_id,
@@ -166,10 +193,7 @@ export class BalaBaseFileStorage {
     const id = randomUUID();
     const storedName = `${randomUUID()}.bin`;
 
-    const finalPath = join(
-      this.storagePath,
-      storedName
-    );
+    const finalPath = this.getStoredPath(storedName);
 
     const temporaryPath = join(
       this.storagePath,
@@ -179,7 +203,8 @@ export class BalaBaseFileStorage {
     const now = new Date().toISOString();
 
     await mkdir(this.storagePath, {
-      recursive: true
+      recursive: true,
+      mode: 0o700
     });
 
     let fileWritten = false;
@@ -239,7 +264,14 @@ export class BalaBaseFileStorage {
     fileId = this.validateId(fileId, "file ID");
 
     const row = this.database.prepare(`
-      SELECT *
+      SELECT
+        id,
+        owner_id,
+        project_id,
+        original_name,
+        content_type,
+        size,
+        created_at
       FROM stored_files
       WHERE id = ?
         AND owner_id = ?
@@ -258,11 +290,18 @@ export class BalaBaseFileStorage {
     projectId = this.validateId(projectId, "project ID");
 
     const rows = this.database.prepare(`
-      SELECT *
+      SELECT
+        id,
+        owner_id,
+        project_id,
+        original_name,
+        content_type,
+        size,
+        created_at
       FROM stored_files
       WHERE owner_id = ?
         AND project_id = ?
-      ORDER BY created_at DESC
+      ORDER BY created_at DESC, id DESC
     `).all(
       ownerId,
       projectId
@@ -272,18 +311,20 @@ export class BalaBaseFileStorage {
   }
 
   async download(ownerId, projectId, fileId) {
-    const file = this.getFile(
-      ownerId,
-      projectId,
-      fileId
-    );
-
-    if (!file) {
-      return null;
-    }
+    ownerId = this.validateId(ownerId, "owner ID");
+    projectId = this.validateId(projectId, "project ID");
+    fileId = this.validateId(fileId, "file ID");
 
     const row = this.database.prepare(`
-      SELECT stored_name
+      SELECT
+        id,
+        owner_id,
+        project_id,
+        original_name,
+        content_type,
+        size,
+        created_at,
+        stored_name
       FROM stored_files
       WHERE id = ?
         AND owner_id = ?
@@ -294,15 +335,15 @@ export class BalaBaseFileStorage {
       projectId
     );
 
-    const path = join(
-      this.storagePath,
-      row.stored_name
-    );
+    if (!row) {
+      return null;
+    }
 
+    const path = this.getStoredPath(row.stored_name);
     const data = await readFile(path);
 
     return {
-      file,
+      file: this.mapFile(row),
       data
     };
   }
@@ -330,10 +371,7 @@ export class BalaBaseFileStorage {
       };
     }
 
-    const path = join(
-      this.storagePath,
-      row.stored_name
-    );
+    const path = this.getStoredPath(row.stored_name);
 
     await unlink(path).catch(error => {
       if (error.code !== "ENOENT") {
@@ -364,7 +402,7 @@ export class BalaBaseFileStorage {
       return {
         connected: true,
         provider: "BalaBase File Storage",
-        version: "1.1.0"
+        version: "1.2.0"
       };
 
     } catch {
