@@ -1,17 +1,29 @@
+
 /*
  * BALABASE FILE STORAGE API
- * Module: Authenticated Project File Endpoints
- * Version: 1.0.0
+ * Module: Secure Project File Endpoints
+ * Version: 1.1.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
-import { PERMISSIONS } from "../security/permissions.js";
-import { MAX_FILE_SIZE } from "../storage/file-storage.js";
+import {
+  MAX_FILE_SIZE
+} from "../storage/file-storage.js";
+
+import {
+  BalaBaseFileStorageSecurity,
+  FileStorageSecurityError
+} from "../security/file-storage-security.js";
+
+import {
+  PERMISSIONS
+} from "../security/permissions.js";
 
 class FileRouteError extends Error {
   constructor(message, status = 400, code = "FILE_API_ERROR") {
     super(message);
+    this.name = "FileRouteError";
     this.status = status;
     this.code = code;
   }
@@ -56,7 +68,10 @@ function validateId(value, label) {
 
 function decodePathValue(value, label) {
   try {
-    return validateId(decodeURIComponent(value), label);
+    return validateId(
+      decodeURIComponent(value),
+      label
+    );
   } catch {
     throw new FileRouteError(
       `Invalid ${label}.`,
@@ -104,6 +119,28 @@ function getAuthorizationStatus(error) {
   return 403;
 }
 
+async function secureOperation(callback) {
+  try {
+    return await callback();
+  } catch (error) {
+    if (
+      error instanceof FileStorageSecurityError
+    ) {
+      throw new FileRouteError(
+        error.message,
+        error.status,
+        error.code
+      );
+    }
+
+    throw new FileRouteError(
+      error.message || "Project access denied.",
+      getAuthorizationStatus(error),
+      error.code || "PROJECT_ACCESS_DENIED"
+    );
+  }
+}
+
 export function createFileStorageRoutes(options = {}) {
   const fileStorage = options.fileStorage;
   const sessionManager = options.sessionManager;
@@ -121,9 +158,19 @@ export function createFileStorageRoutes(options = {}) {
     );
   }
 
+  const fileSecurity =
+    options.fileSecurity ||
+    new BalaBaseFileStorageSecurity({
+      projectAuthorization,
+      fileStorage
+    });
+
   return async function fileStorageRoutes(request, response) {
     try {
-      const url = new URL(request.url, "http://localhost");
+      const url = new URL(
+        request.url,
+        "http://localhost"
+      );
 
       const match = url.pathname.match(
         /^\/api\/storage\/projects\/([^/]+)\/files(?:\/([^/]+))?$/
@@ -149,15 +196,13 @@ export function createFileStorageRoutes(options = {}) {
 
       const method = request.method;
 
-      let permission;
-
-      if (method === "GET") {
-        permission = PERMISSIONS.RECORD_READ;
-      } else if (method === "POST" && !fileId) {
-        permission = PERMISSIONS.RECORD_CREATE;
-      } else if (method === "DELETE" && fileId) {
-        permission = PERMISSIONS.RECORD_DELETE;
-      } else {
+      if (
+        !(
+          method === "GET" ||
+          (method === "POST" && !fileId) ||
+          (method === "DELETE" && fileId)
+        )
+      ) {
         sendJSON(response, 405, {
           success: false,
           error: "Method not allowed.",
@@ -165,6 +210,8 @@ export function createFileStorageRoutes(options = {}) {
         });
         return;
       }
+
+      // AUTHENTICATION
 
       const cookie = getSessionCookie(request);
 
@@ -201,44 +248,21 @@ export function createFileStorageRoutes(options = {}) {
         );
       }
 
-      const userId = validateId(identity.userId, "user ID");
-
-      let access;
-
-      try {
-        access = await projectAuthorization.requireAccess({
-          userId,
-          projectId,
-          permission
-        });
-      } catch (error) {
-        throw new FileRouteError(
-          error.message || "Project access denied.",
-          getAuthorizationStatus(error),
-          error.code || "PROJECT_ACCESS_DENIED"
-        );
-      }
-
-      if (
-        !access ||
-        access.authorized !== true ||
-        typeof access.ownerId !== "string"
-      ) {
-        throw new FileRouteError(
-          "Project access could not be verified.",
-          403,
-          "PROJECT_ACCESS_DENIED"
-        );
-      }
-
-      // The project owner ID comes only from trusted authorization.
-      const ownerId = validateId(
-        access.ownerId,
-        "project owner ID"
+      const userId = validateId(
+        identity.userId,
+        "user ID"
       );
 
-      // UPLOAD
+      // FILE UPLOAD
+
       if (method === "POST") {
+        const access = await secureOperation(() =>
+          fileSecurity.authorizeUpload({
+            userId,
+            projectId
+          })
+        );
+
         const filename = request.headers["x-file-name"];
 
         if (typeof filename !== "string") {
@@ -252,7 +276,10 @@ export function createFileStorageRoutes(options = {}) {
         const data = await readFileBody(request);
 
         const file = await fileStorage.upload({
-          ownerId,
+          ownerId: validateId(
+            access.ownerId,
+            "project owner ID"
+          ),
           projectId,
           filename,
           contentType: request.headers["content-type"],
@@ -267,10 +294,19 @@ export function createFileStorageRoutes(options = {}) {
         return;
       }
 
-      // LIST FILES
+      // FILE LISTING
+
       if (method === "GET" && !fileId) {
+        const access = await secureOperation(() =>
+          fileSecurity.requirePermission({
+            userId,
+            projectId,
+            permission: PERMISSIONS.RECORD_READ
+          })
+        );
+
         const files = fileStorage.listFiles(
-          ownerId,
+          validateId(access.ownerId, "project owner ID"),
           projectId
         );
 
@@ -282,13 +318,22 @@ export function createFileStorageRoutes(options = {}) {
         return;
       }
 
-      // DOWNLOAD FILE
+      // FILE DOWNLOAD
+
       if (method === "GET" && fileId) {
+        const access = await secureOperation(() =>
+          fileSecurity.authorizeDownload({
+            userId,
+            projectId,
+            fileId
+          })
+        );
+
         let result;
 
         try {
           result = await fileStorage.download(
-            ownerId,
+            access.ownerId,
             projectId,
             fileId
           );
@@ -328,10 +373,19 @@ export function createFileStorageRoutes(options = {}) {
         return;
       }
 
-      // DELETE FILE
+      // FILE DELETION
+
       if (method === "DELETE" && fileId) {
+        const access = await secureOperation(() =>
+          fileSecurity.authorizeDelete({
+            userId,
+            projectId,
+            fileId
+          })
+        );
+
         const result = await fileStorage.deleteFile(
-          ownerId,
+          access.ownerId,
           projectId,
           fileId
         );
@@ -351,6 +405,7 @@ export function createFileStorageRoutes(options = {}) {
 
         return;
       }
+
     } catch (error) {
       if (response.headersSent) {
         response.destroy();
@@ -363,10 +418,14 @@ export function createFileStorageRoutes(options = {}) {
           error: error.message,
           code: error.code
         });
+
         return;
       }
 
-      console.error("BALABASE FILE STORAGE ERROR:", error.message);
+      console.error(
+        "BALABASE FILE STORAGE ERROR:",
+        error.message
+      );
 
       sendJSON(response, 500, {
         success: false,
@@ -375,4 +434,4 @@ export function createFileStorageRoutes(options = {}) {
       });
     }
   };
-    }
+}
