@@ -1,6 +1,8 @@
+
 /*
- * BALABASE FILE STORAGE API TESTS
- * Version: 1.0.0
+ * BALABASE FILE STORAGE API SECURITY TESTS
+ * Version: 1.1.0
+ * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -23,7 +25,7 @@ import {
 } from "../security/permissions.js";
 
 const directory = await mkdtemp(
-  join(tmpdir(), "balabase-file-api-test-")
+  join(tmpdir(), "balabase-file-api-security-")
 );
 
 const fileStorage = new BalaBaseFileStorage({
@@ -31,9 +33,18 @@ const fileStorage = new BalaBaseFileStorage({
   storagePath: join(directory, "uploads")
 });
 
+let sessionValid = true;
+let deniedPermission = null;
+let projectExists = true;
+
 const sessionManager = {
   async validateSession(token) {
-    if (token !== "valid-test-session") return null;
+    if (
+      token !== "valid-test-session" ||
+      !sessionValid
+    ) {
+      return null;
+    }
 
     return { userId: "user-1" };
   }
@@ -41,9 +52,19 @@ const sessionManager = {
 
 const projectAuthorization = {
   async requireAccess({ userId, projectId, permission }) {
-    if (userId !== "user-1" || projectId !== "project-1") {
+    if (
+      !projectExists ||
+      userId !== "user-1" ||
+      projectId !== "project-1"
+    ) {
       const error = new Error("Project not found.");
       error.code = "PROJECT_NOT_FOUND";
+      throw error;
+    }
+
+    if (permission === deniedPermission) {
+      const error = new Error("Permission denied.");
+      error.code = "PERMISSION_DENIED";
       throw error;
     }
 
@@ -102,7 +123,11 @@ async function run() {
     Cookie: "balabase_session=valid-test-session"
   };
 
+  let fileId;
+
   try {
+    // AUTHENTICATION TESTS
+
     const unauthenticated = await fetch(
       `${baseURL}/api/storage/projects/project-1/files`
     );
@@ -111,6 +136,116 @@ async function run() {
       assert.equal(unauthenticated.status, 401);
     });
 
+    const invalidSession = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        headers: {
+          Cookie: "balabase_session=invalid-test-session"
+        }
+      }
+    );
+
+    test("Reject invalid session tokens", () => {
+      assert.equal(invalidSession.status, 401);
+    });
+
+    const malformedCookie = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        headers: {
+          Cookie: "balabase_session=%E0%A4%A"
+        }
+      }
+    );
+
+    test("Reject malformed authentication cookies", () => {
+      assert.equal(malformedCookie.status, 401);
+    });
+
+    const unknownEndpoint = await fetch(
+      `${baseURL}/api/storage/unknown`
+    );
+
+    test("Reject unknown storage endpoints", () => {
+      assert.equal(unknownEndpoint.status, 404);
+    });
+
+    const unsupportedMethod = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        method: "PUT",
+        headers
+      }
+    );
+
+    test("Reject unsupported HTTP methods", () => {
+      assert.equal(unsupportedMethod.status, 405);
+    });
+
+    // PROJECT AUTHORIZATION TESTS
+
+    deniedPermission = PERMISSIONS.RECORD_READ;
+
+    const deniedRead = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      { headers }
+    );
+
+    test("Reject users without file read permission", () => {
+      assert.equal(deniedRead.status, 403);
+    });
+
+    deniedPermission = null;
+    projectExists = false;
+
+    const missingProject = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      { headers }
+    );
+
+    test("Reject access to nonexistent projects", () => {
+      assert.equal(missingProject.status, 404);
+    });
+
+    projectExists = true;
+
+    // UPLOAD VALIDATION TESTS
+
+    const missingFilename = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "text/plain"
+        },
+        body: "test"
+      }
+    );
+
+    test("Reject uploads without a filename", () => {
+      assert.equal(missingFilename.status, 400);
+    });
+
+    const emptyUpload = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "text/plain",
+          "X-File-Name": "empty.txt"
+        },
+        body: ""
+      }
+    );
+
+    test("Reject empty file uploads", () => {
+      assert.equal(emptyUpload.status, 400);
+    });
+
+    // SUCCESSFUL UPLOAD
+
     const uploadResponse = await fetch(
       `${baseURL}/api/storage/projects/project-1/files`,
       {
@@ -118,20 +253,38 @@ async function run() {
         headers: {
           ...headers,
           "Content-Type": "text/plain",
-          "X-File-Name": "test.txt"
+          "X-File-Name": "test.txt",
+          "X-Owner-ID": "untrusted-owner"
         },
-        body: "BalaBase API file test"
+        body: "BalaBase API security test"
       }
     );
 
     const uploadBody = await uploadResponse.json();
-    const fileId = uploadBody.file?.id;
+    fileId = uploadBody.file?.id;
 
     test("Upload an authenticated project file", () => {
       assert.equal(uploadResponse.status, 201);
       assert.equal(uploadBody.success, true);
       assert.ok(fileId);
     });
+
+    // HOST COOKIE TEST
+
+    const hostCookieList = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        headers: {
+          Cookie: "__Host-balabase_session=valid-test-session"
+        }
+      }
+    );
+
+    test("Accept the secure host session cookie", () => {
+      assert.equal(hostCookieList.status, 200);
+    });
+
+    // FILE LISTING
 
     const listResponse = await fetch(
       `${baseURL}/api/storage/projects/project-1/files`,
@@ -146,6 +299,8 @@ async function run() {
       assert.equal(listBody.files[0].id, fileId);
     });
 
+    // DOWNLOAD
+
     const downloadResponse = await fetch(
       `${baseURL}/api/storage/projects/project-1/files/${fileId}`,
       { headers }
@@ -155,12 +310,45 @@ async function run() {
 
     test("Download project file", () => {
       assert.equal(downloadResponse.status, 200);
-      assert.equal(downloaded, "BalaBase API file test");
+      assert.equal(
+        downloaded,
+        "BalaBase API security test"
+      );
+    });
+
+    test("Protect downloaded content against MIME sniffing", () => {
       assert.equal(
         downloadResponse.headers.get("x-content-type-options"),
         "nosniff"
       );
     });
+
+    test("Send downloads as attachments", () => {
+      assert.match(
+        downloadResponse.headers.get("content-disposition") || "",
+        /^attachment;/
+      );
+    });
+
+    // DELETE PERMISSION
+
+    deniedPermission = PERMISSIONS.RECORD_DELETE;
+
+    const deniedDelete = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files/${fileId}`,
+      {
+        method: "DELETE",
+        headers
+      }
+    );
+
+    test("Reject deletion without delete permission", () => {
+      assert.equal(deniedDelete.status, 403);
+    });
+
+    deniedPermission = null;
+
+    // DELETE FILE
 
     const deleteResponse = await fetch(
       `${baseURL}/api/storage/projects/project-1/files/${fileId}`,
@@ -177,6 +365,8 @@ async function run() {
       assert.equal(deleteBody.success, true);
     });
 
+    // VERIFY DELETION
+
     const missingResponse = await fetch(
       `${baseURL}/api/storage/projects/project-1/files/${fileId}`,
       { headers }
@@ -185,6 +375,8 @@ async function run() {
     test("Reject downloading a deleted file", () => {
       assert.equal(missingResponse.status, 404);
     });
+
+    // PROJECT ISOLATION
 
     const wrongProjectResponse = await fetch(
       `${baseURL}/api/storage/projects/project-2/files`,
@@ -196,10 +388,11 @@ async function run() {
     });
 
   } catch (error) {
-    console.error("FILE API TEST ERROR:", error);
+    console.error("FILE API SECURITY TEST ERROR:", error);
     failed++;
   } finally {
     await new Promise(resolve => server.close(resolve));
+
     fileStorage.close();
 
     await rm(directory, {
@@ -208,14 +401,14 @@ async function run() {
     });
   }
 
-  console.log("\nBALABASE FILE STORAGE API TEST RESULTS");
+  console.log("\nBALABASE FILE STORAGE API SECURITY RESULTS");
   console.log(`Passed: ${passed}`);
   console.log(`Failed: ${failed}`);
 
   if (failed > 0) {
     process.exitCode = 1;
   } else {
-    console.log("ALL FILE STORAGE API TESTS PASSED");
+    console.log("ALL FILE STORAGE API SECURITY TESTS PASSED");
   }
 }
 
