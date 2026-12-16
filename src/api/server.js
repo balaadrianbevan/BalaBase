@@ -1,8 +1,7 @@
-
 /*
  * BALABASE HTTP SERVER
- * Module: Independent Backend and Project API
- * Version: 1.3.0
+ * Module: Independent Backend, Project and File Storage APIs
+ * Version: 1.4.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  * Runtime: Node.js 22.13+
@@ -24,6 +23,10 @@ import {
 } from "../storage/sqlite-adapter.js";
 
 import {
+  BalaBaseFileStorage
+} from "../storage/file-storage.js";
+
+import {
   BalaBaseDatabase
 } from "../core/database.js";
 
@@ -38,6 +41,10 @@ import {
 import {
   createProjectRoutes
 } from "./project-routes.js";
+
+import {
+  createFileStorageRoutes
+} from "./file-storage-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -56,6 +63,14 @@ const PROJECTS_PATH =
   process.env.BALABASE_PROJECTS_PATH ||
   "./data/balabase-projects.sqlite";
 
+const FILES_DATABASE_PATH =
+  process.env.BALABASE_FILES_DATABASE_PATH ||
+  "./data/balabase-files.sqlite";
+
+const FILES_STORAGE_PATH =
+  process.env.BALABASE_FILES_STORAGE_PATH ||
+  "./data/balabase-files";
+
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
   throw new Error("Invalid server port.");
 }
@@ -67,18 +82,14 @@ if (secureCookies && !ALLOWED_ORIGIN) {
 }
 
 if (!secureCookies && !ALLOWED_ORIGIN) {
-  console.warn(
-    "WARNING: Configure BALABASE_ALLOWED_ORIGIN."
-  );
+  console.warn("WARNING: Configure BALABASE_ALLOWED_ORIGIN.");
 }
 
-// Independent authentication, sessions and project storage.
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
     projectDatabase: PROJECTS_PATH
   });
 
-// Independent database storage.
 const storageAdapter =
   new SQLiteStorageAdapter({
     databasePath: DATABASE_PATH
@@ -86,6 +97,12 @@ const storageAdapter =
 
 const database =
   new BalaBaseDatabase(storageAdapter);
+
+const fileStorage =
+  new BalaBaseFileStorage({
+    databasePath: FILES_DATABASE_PATH,
+    storagePath: FILES_STORAGE_PATH
+  });
 
 const authenticationRateLimit =
   new BalaBaseAuthRateLimit();
@@ -96,20 +113,29 @@ const authenticationHandler =
     allowedOrigin: ALLOWED_ORIGIN
   });
 
-// Reuse trusted project components from authentication system.
 const projectStore = authenticationSystem.projectStore;
+
 const projectAuthorization =
   authenticationSystem.projectAuthorization;
 
+const sessionManager =
+  authenticationSystem.sessionManager;
+
 const projectHandler = createProjectRoutes({
   projectStore,
-  sessionManager: authenticationSystem.sessionManager,
+  sessionManager,
   projectAuthorization
 });
 
 const databaseHandler = createDatabaseRoutes({
   database,
-  sessionManager: authenticationSystem.sessionManager,
+  sessionManager,
+  projectAuthorization
+});
+
+const fileStorageHandler = createFileStorageRoutes({
+  fileStorage,
+  sessionManager,
   projectAuthorization
 });
 
@@ -129,7 +155,7 @@ function sendJSON(response, status, data, headers = {}) {
 const server = createServer(
   {
     headersTimeout: 10000,
-    requestTimeout: 20000,
+    requestTimeout: 30000,
     keepAliveTimeout: 5000,
     maxHeaderSize: 16 * 1024
   },
@@ -183,9 +209,12 @@ const server = createServer(
             database.checkConnection()
           ]);
 
+          const fileStatus = fileStorage.checkConnection();
+
           const healthy =
             authenticationStatus.success === true &&
-            databaseStatus.connected === true;
+            databaseStatus.connected === true &&
+            fileStatus.connected === true;
 
           sendJSON(response, healthy ? 200 : 503, {
             success: healthy,
@@ -195,10 +224,10 @@ const server = createServer(
               users: authenticationStatus.users,
               sessions: authenticationStatus.sessions,
               projects: authenticationStatus.projects.success,
-              database: databaseStatus
+              database: databaseStatus,
+              files: fileStatus
             }
           });
-
         } catch {
           sendJSON(response, 503, {
             success: false,
@@ -236,9 +265,7 @@ const server = createServer(
             headers["Retry-After"] = String(
               Math.max(
                 1,
-                Math.ceil(
-                  rateLimitResult.retryAfterMs / 1000
-                )
+                Math.ceil(rateLimitResult.retryAfterMs / 1000)
               )
             );
           }
@@ -277,11 +304,16 @@ const server = createServer(
         return;
       }
 
+      // FILE STORAGE API
+      if (pathname.startsWith("/api/storage/")) {
+        await fileStorageHandler(request, response);
+        return;
+      }
+
       sendJSON(response, 404, {
         success: false,
         error: "Endpoint not found."
       });
-
     } catch (error) {
       console.error(
         "BALABASE REQUEST ERROR:",
@@ -316,18 +348,17 @@ async function shutdown(signal) {
   server.close(() => {
     let failed = false;
 
-    try {
-      authenticationSystem.close();
-    } catch (error) {
-      failed = true;
-      console.error("Authentication shutdown error:", error.message);
-    }
-
-    try {
-      storageAdapter.close();
-    } catch (error) {
-      failed = true;
-      console.error("Database shutdown error:", error.message);
+    for (const [name, close] of [
+      ["Authentication", () => authenticationSystem.close()],
+      ["Database", () => storageAdapter.close()],
+      ["File storage", () => fileStorage.close()]
+    ]) {
+      try {
+        close();
+      } catch (error) {
+        failed = true;
+        console.error(`${name} shutdown error:`, error.message);
+      }
     }
 
     process.exit(failed ? 1 : 0);
@@ -349,8 +380,10 @@ server.listen(PORT, HOST, () => {
   console.log("Sessions: Independent SQLite");
   console.log("Projects: Independent SQLite");
   console.log("Database: BalaBase Core + SQLite");
+  console.log("File storage: Independent filesystem + SQLite");
   console.log("Project API: Active");
   console.log("Database API: Active");
+  console.log("File storage API: Active");
   console.log("Project authorization: Active");
   console.log("------------------------------------");
 });
