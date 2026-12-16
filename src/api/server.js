@@ -1,7 +1,8 @@
+
 /*
  * BALABASE HTTP SERVER
  * Module: Independent Backend, Project and File Storage APIs
- * Version: 1.4.0
+ * Version: 1.5.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  * Runtime: Node.js 22.13+
@@ -17,6 +18,10 @@ import {
 import {
   BalaBaseAuthRateLimit
 } from "../security/auth-rate-limit.js";
+
+import {
+  BalaBaseFileStorageRateLimit
+} from "../security/file-storage-rate-limit.js";
 
 import {
   SQLiteStorageAdapter
@@ -107,6 +112,9 @@ const fileStorage =
 const authenticationRateLimit =
   new BalaBaseAuthRateLimit();
 
+const fileStorageRateLimit =
+  new BalaBaseFileStorageRateLimit();
+
 const authenticationHandler =
   createAuthenticationRoutes(authenticationSystem, {
     secureCookies,
@@ -139,6 +147,10 @@ const fileStorageHandler = createFileStorageRoutes({
   projectAuthorization
 });
 
+// Apply file-storage rate limiting before the storage API handler.
+const protectedFileStorageHandler =
+  fileStorageRateLimit.middleware(fileStorageHandler);
+
 let shuttingDown = false;
 
 function sendJSON(response, status, data, headers = {}) {
@@ -168,6 +180,7 @@ const server = createServer(
         }, {
           Connection: "close"
         });
+
         return;
       }
 
@@ -183,6 +196,7 @@ const server = createServer(
           success: false,
           error: "Invalid request URL."
         });
+
         return;
       }
 
@@ -197,6 +211,7 @@ const server = createServer(
           }, {
             Allow: "GET"
           });
+
           return;
         }
 
@@ -255,6 +270,7 @@ const server = createServer(
             error: "Request protection is unavailable.",
             code: "RATE_LIMIT_UNAVAILABLE"
           });
+
           return;
         }
 
@@ -282,6 +298,7 @@ const server = createServer(
             },
             headers
           );
+
           return;
         }
 
@@ -304,9 +321,9 @@ const server = createServer(
         return;
       }
 
-      // FILE STORAGE API
+      // FILE STORAGE API WITH RATE LIMITING
       if (pathname.startsWith("/api/storage/")) {
-        await fileStorageHandler(request, response);
+        await protectedFileStorageHandler(request, response);
         return;
       }
 
@@ -385,5 +402,7 @@ server.listen(PORT, HOST, () => {
   console.log("Database API: Active");
   console.log("File storage API: Active");
   console.log("Project authorization: Active");
+  console.log("Authentication rate limiting: Active");
+  console.log("File storage rate limiting: Active");
   console.log("------------------------------------");
 });
