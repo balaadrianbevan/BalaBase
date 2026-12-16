@@ -2,18 +2,22 @@
 /*
  * BALABASE FILE STORAGE API
  * Module: Secure Authenticated Project File Endpoints
- * Version: 1.2.0
- * Created: 16 December 2026
+ * Version: 1.3.0
+ * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import { PERMISSIONS } from "../security/permissions.js";
+
 import {
   BalaBaseFileStorageSecurity
 } from "../security/file-storage-security.js";
-import { MAX_FILE_SIZE } from "../storage/file-storage.js";
+
+import {
+  MAX_FILE_SIZE
+} from "../storage/file-storage.js";
 
 class FileRouteError extends Error {
   constructor(message, status = 400, code = "FILE_API_ERROR") {
@@ -184,6 +188,7 @@ export function createFileStorageRoutes(options = {}) {
           error: "File storage endpoint not found.",
           code: "ENDPOINT_NOT_FOUND"
         });
+
         return;
       }
 
@@ -210,6 +215,7 @@ export function createFileStorageRoutes(options = {}) {
           error: "Method not allowed.",
           code: "METHOD_NOT_ALLOWED"
         });
+
         return;
       }
 
@@ -281,6 +287,9 @@ export function createFileStorageRoutes(options = {}) {
         }
 
         const data = await readFileBody(request);
+
+        // The server supplies the quota-protected storage engine.
+        // Quota reservation happens before the actual file is saved.
 
         const file = await fileStorage.upload({
           ownerId,
@@ -384,6 +393,7 @@ export function createFileStorageRoutes(options = {}) {
         });
 
         response.end(result.data);
+
         return;
       }
 
@@ -402,6 +412,9 @@ export function createFileStorageRoutes(options = {}) {
           authorization.ownerId,
           "project owner ID"
         );
+
+        // The quota-protected storage engine releases usage
+        // only after a successful file deletion.
 
         const result = await fileStorage.deleteFile(
           ownerId,
@@ -437,6 +450,24 @@ export function createFileStorageRoutes(options = {}) {
           error: error.message,
           code: error.code
         });
+
+        return;
+      }
+
+      // Preserve HTTP status and error code from the quota
+      // integration layer instead of incorrectly returning 500.
+
+      if (
+        Number.isInteger(error.status) &&
+        error.status >= 400 &&
+        error.status <= 599
+      ) {
+        sendJSON(response, error.status, {
+          success: false,
+          error: error.message || "File storage request failed.",
+          code: error.code || "FILE_STORAGE_REQUEST_FAILED"
+        });
+
         return;
       }
 
