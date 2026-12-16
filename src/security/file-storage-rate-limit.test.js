@@ -2,7 +2,7 @@
 /*
  * BALABASE FILE STORAGE RATE LIMIT TESTS
  * Module: File Storage Request Protection Tests
- * Version: 1.0.0
+ * Version: 1.0.1
  * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -409,18 +409,27 @@ await asyncTest(
       "/api/storage/projects/project-1/files"
     );
 
+    // First request should be allowed.
     await middleware(request, createResponse());
 
+    assert.equal(called, true);
+
+    // Reset the flag before testing the second request.
+    called = false;
+
+    // Second request should be blocked.
     const response = createResponse();
 
     await middleware(request, response);
 
     assert.equal(called, false);
     assert.equal(response.statusCode, 429);
+
     assert.equal(
       JSON.parse(response.body).code,
       "RATE_LIMIT_EXCEEDED"
     );
+
     assert.ok(response.headers["Retry-After"]);
   }
 );
