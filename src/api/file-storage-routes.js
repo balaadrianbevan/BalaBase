@@ -2,7 +2,7 @@
 /*
  * BALABASE FILE STORAGE API
  * Module: Secure Authenticated Project File Endpoints
- * Version: 1.3.0
+ * Version: 1.4.0
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -141,18 +141,19 @@ async function runSecurity(callback) {
 
 export function createFileStorageRoutes(options = {}) {
   const fileStorage = options.fileStorage;
-  const sessionManager = options.sessionManager;
+  const securityContextAuthenticator =
+    options.securityContextAuthenticator;
   const projectAuthorization = options.projectAuthorization;
 
   if (
     !fileStorage ||
-    !sessionManager ||
+    !securityContextAuthenticator ||
+    typeof securityContextAuthenticator.authenticateSession !== "function" ||
     !projectAuthorization ||
-    typeof sessionManager.validateSession !== "function" ||
     typeof projectAuthorization.requireAccess !== "function"
   ) {
     throw new TypeError(
-      "File storage, session manager and project authorization are required."
+      "File storage, security context authenticator and project authorization are required."
     );
   }
 
@@ -245,10 +246,20 @@ export function createFileStorageRoutes(options = {}) {
         );
       }
 
-      const identity =
-        await sessionManager.validateSession(token);
+      let securityContext;
 
-      if (!identity || !identity.userId) {
+      try {
+        securityContext =
+          await securityContextAuthenticator.authenticateSession(token);
+      } catch {
+        securityContext = null;
+      }
+
+      if (
+        !securityContext ||
+        typeof securityContext !== "object" ||
+        Array.isArray(securityContext)
+      ) {
         throw new FileRouteError(
           "Invalid or expired session.",
           401,
@@ -256,17 +267,12 @@ export function createFileStorageRoutes(options = {}) {
         );
       }
 
-      const userId = validateId(
-        identity.userId,
-        "user ID"
-      );
-
       // UPLOAD
 
       if (method === "POST") {
         const authorization = await runSecurity(() =>
           fileSecurity.authorizeUpload({
-            userId,
+            securityContext,
             projectId
           })
         );
@@ -288,8 +294,8 @@ export function createFileStorageRoutes(options = {}) {
 
         const data = await readFileBody(request);
 
-        // The server supplies the quota-protected storage engine.
-        // Quota reservation happens before the actual file is saved.
+        // Quota reservation happens inside the
+        // quota-protected storage engine.
 
         const file = await fileStorage.upload({
           ownerId,
@@ -312,7 +318,7 @@ export function createFileStorageRoutes(options = {}) {
       if (method === "GET" && !fileId) {
         const authorization = await runSecurity(() =>
           fileSecurity.requirePermission({
-            userId,
+            securityContext,
             projectId,
             permission: PERMISSIONS.RECORD_READ
           })
@@ -341,7 +347,7 @@ export function createFileStorageRoutes(options = {}) {
       if (method === "GET" && fileId) {
         const authorization = await runSecurity(() =>
           fileSecurity.authorizeDownload({
-            userId,
+            securityContext,
             projectId,
             fileId
           })
@@ -402,7 +408,7 @@ export function createFileStorageRoutes(options = {}) {
       if (method === "DELETE" && fileId) {
         const authorization = await runSecurity(() =>
           fileSecurity.authorizeDelete({
-            userId,
+            securityContext,
             projectId,
             fileId
           })
@@ -413,8 +419,8 @@ export function createFileStorageRoutes(options = {}) {
           "project owner ID"
         );
 
-        // The quota-protected storage engine releases usage
-        // only after a successful file deletion.
+        // Quota usage is released only after
+        // successful deletion by the storage wrapper.
 
         const result = await fileStorage.deleteFile(
           ownerId,
@@ -454,8 +460,7 @@ export function createFileStorageRoutes(options = {}) {
         return;
       }
 
-      // Preserve HTTP status and error code from the quota
-      // integration layer instead of incorrectly returning 500.
+      // Preserve quota integration HTTP errors.
 
       if (
         Number.isInteger(error.status) &&
