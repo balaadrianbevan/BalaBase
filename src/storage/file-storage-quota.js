@@ -1,8 +1,7 @@
-
 /*
  * BALABASE FILE STORAGE QUOTA ENGINE
- * Module: Persistent Project Storage Limits
- * Version: 1.0.1
+ * Module: Persistent Project and Owner Storage Limits
+ * Version: 1.1.0
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -19,6 +18,13 @@ export const DEFAULT_FILE_STORAGE_QUOTA = Object.freeze({
   maxBytes: 100 * 1024 * 1024,
   maxFiles: 1000
 });
+
+export const DEFAULT_OWNER_FILE_STORAGE_QUOTA = Object.freeze({
+  maxBytes: 1024 * 1024 * 1024,
+  maxFiles: 10000
+});
+
+export const DEFAULT_RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export class FileStorageQuotaError extends Error {
   constructor(message, code = "QUOTA_ERROR") {
@@ -42,15 +48,22 @@ export class BalaBaseFileStorageQuota {
       options.defaultMaxFiles ??
       DEFAULT_FILE_STORAGE_QUOTA.maxFiles;
 
-    this.validateLimit(
-      this.defaultMaxBytes,
-      "default maximum bytes"
-    );
+    this.defaultOwnerMaxBytes =
+      options.defaultOwnerMaxBytes ??
+      DEFAULT_OWNER_FILE_STORAGE_QUOTA.maxBytes;
 
-    this.validateLimit(
-      this.defaultMaxFiles,
-      "default maximum files"
-    );
+    this.defaultOwnerMaxFiles =
+      options.defaultOwnerMaxFiles ??
+      DEFAULT_OWNER_FILE_STORAGE_QUOTA.maxFiles;
+
+    this.reservationTtlMs =
+      options.reservationTtlMs ??
+      DEFAULT_RESERVATION_TTL_MS;
+
+    this.validateLimit(this.defaultMaxBytes, "default maximum bytes");
+    this.validateLimit(this.defaultMaxFiles, "default maximum files");
+    this.validateLimit(this.defaultOwnerMaxBytes, "default owner maximum bytes");
+    this.validateLimit(this.defaultOwnerMaxFiles, "default owner maximum files");
 
     if (
       typeof this.databasePath !== "string" ||
@@ -59,6 +72,16 @@ export class BalaBaseFileStorageQuota {
       throw new FileStorageQuotaError(
         "A valid quota database path is required.",
         "INVALID_DATABASE_PATH"
+      );
+    }
+
+    if (
+      !Number.isSafeInteger(this.reservationTtlMs) ||
+      this.reservationTtlMs < 1000
+    ) {
+      throw new FileStorageQuotaError(
+        "Reservation expiry must be at least 1000 milliseconds.",
+        "INVALID_RESERVATION_TTL"
       );
     }
 
@@ -92,17 +115,64 @@ export class BalaBaseFileStorageQuota {
         PRIMARY KEY (owner_id, project_id)
       );
 
+      CREATE TABLE IF NOT EXISTS owner_file_quotas (
+        owner_id TEXT PRIMARY KEY,
+        max_bytes INTEGER NOT NULL,
+        max_files INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS owner_file_usage (
+        owner_id TEXT PRIMARY KEY,
+        used_bytes INTEGER NOT NULL DEFAULT 0,
+        used_files INTEGER NOT NULL DEFAULT 0,
+        reserved_bytes INTEGER NOT NULL DEFAULT 0,
+        reserved_files INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS file_upload_reservations (
         id TEXT PRIMARY KEY,
         owner_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
         size INTEGER NOT NULL,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        expires_at TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_file_quota_reservations_project
       ON file_upload_reservations(owner_id, project_id);
+
+      CREATE INDEX IF NOT EXISTS idx_file_quota_reservations_expiry
+      ON file_upload_reservations(expires_at);
     `);
+
+    this.migrateReservationSchema();
+  }
+
+  migrateReservationSchema() {
+    const columns = this.database.prepare(
+      "PRAGMA table_info(file_upload_reservations)"
+    ).all();
+
+    if (!columns.some(column => column.name === "expires_at")) {
+      this.database.exec(`
+        ALTER TABLE file_upload_reservations
+        ADD COLUMN expires_at TEXT
+      `);
+    }
+
+    /*
+     * Existing reservations receive a fresh expiry window
+     * during migration instead of being discarded.
+     */
+    this.database.prepare(`
+      UPDATE file_upload_reservations
+      SET expires_at = ?
+      WHERE expires_at IS NULL
+    `).run(
+      new Date(Date.now() + this.reservationTtlMs).toISOString()
+    );
   }
 
   validateId(value, label) {
@@ -149,6 +219,8 @@ export class BalaBaseFileStorageQuota {
   }
 
   ensureUsage(ownerId, projectId) {
+    const now = new Date().toISOString();
+
     this.database.prepare(`
       INSERT OR IGNORE INTO project_file_usage (
         owner_id,
@@ -156,28 +228,57 @@ export class BalaBaseFileStorageQuota {
         updated_at
       )
       VALUES (?, ?, ?)
-    `).run(
-      ownerId,
-      projectId,
-      new Date().toISOString()
-    );
+    `).run(ownerId, projectId, now);
+
+    this.database.prepare(`
+      INSERT OR IGNORE INTO owner_file_usage (
+        owner_id,
+        updated_at
+      )
+      VALUES (?, ?)
+    `).run(ownerId, now);
+  }
+
+  getProjectQuotaRow(ownerId, projectId) {
+    return this.database.prepare(`
+      SELECT max_bytes, max_files, updated_at
+      FROM project_file_quotas
+      WHERE owner_id = ? AND project_id = ?
+    `).get(ownerId, projectId);
+  }
+
+  getOwnerQuotaRow(ownerId) {
+    return this.database.prepare(`
+      SELECT max_bytes, max_files, updated_at
+      FROM owner_file_quotas
+      WHERE owner_id = ?
+    `).get(ownerId);
   }
 
   getQuota(ownerId, projectId) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
 
-    const row = this.database.prepare(`
-      SELECT max_bytes, max_files, updated_at
-      FROM project_file_quotas
-      WHERE owner_id = ? AND project_id = ?
-    `).get(ownerId, projectId);
+    const row = this.getProjectQuotaRow(ownerId, projectId);
 
     return {
       ownerId,
       projectId,
       maxBytes: row?.max_bytes ?? this.defaultMaxBytes,
       maxFiles: row?.max_files ?? this.defaultMaxFiles,
+      updatedAt: row?.updated_at ?? null
+    };
+  }
+
+  getOwnerQuota(ownerId) {
+    ownerId = this.validateId(ownerId, "owner ID");
+
+    const row = this.getOwnerQuotaRow(ownerId);
+
+    return {
+      ownerId,
+      maxBytes: row?.max_bytes ?? this.defaultOwnerMaxBytes,
+      maxFiles: row?.max_files ?? this.defaultOwnerMaxFiles,
       updatedAt: row?.updated_at ?? null
     };
   }
@@ -224,11 +325,7 @@ export class BalaBaseFileStorageQuota {
       this.ensureUsage(ownerId, projectId);
 
       const usage = this.database.prepare(`
-        SELECT
-          used_bytes,
-          used_files,
-          reserved_bytes,
-          reserved_files
+        SELECT used_bytes, used_files, reserved_bytes, reserved_files
         FROM project_file_usage
         WHERE owner_id = ? AND project_id = ?
       `).get(ownerId, projectId);
@@ -247,11 +344,7 @@ export class BalaBaseFileStorageQuota {
 
       this.database.prepare(`
         INSERT INTO project_file_quotas (
-          owner_id,
-          project_id,
-          max_bytes,
-          max_files,
-          updated_at
+          owner_id, project_id, max_bytes, max_files, updated_at
         )
         VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(owner_id, project_id)
@@ -259,13 +352,7 @@ export class BalaBaseFileStorageQuota {
           max_bytes = excluded.max_bytes,
           max_files = excluded.max_files,
           updated_at = excluded.updated_at
-      `).run(
-        ownerId,
-        projectId,
-        maxBytes,
-        maxFiles,
-        now
-      );
+      `).run(ownerId, projectId, maxBytes, maxFiles, now);
 
       this.database.exec("COMMIT");
 
@@ -276,18 +363,160 @@ export class BalaBaseFileStorageQuota {
     }
   }
 
+  setOwnerQuota(options) {
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
+      throw new FileStorageQuotaError(
+        "Owner quota options are required.",
+        "INVALID_QUOTA"
+      );
+    }
+
+    const ownerId = this.validateId(options.ownerId, "owner ID");
+    const maxBytes = this.validateLimit(
+      options.maxBytes,
+      "owner maximum bytes"
+    );
+    const maxFiles = this.validateLimit(
+      options.maxFiles,
+      "owner maximum files"
+    );
+
+    this.database.exec("BEGIN IMMEDIATE");
+
+    try {
+      const now = new Date().toISOString();
+
+      this.database.prepare(`
+        INSERT OR IGNORE INTO owner_file_usage (
+          owner_id, updated_at
+        )
+        VALUES (?, ?)
+      `).run(ownerId, now);
+
+      const usage = this.database.prepare(`
+        SELECT used_bytes, used_files, reserved_bytes, reserved_files
+        FROM owner_file_usage
+        WHERE owner_id = ?
+      `).get(ownerId);
+
+      if (
+        usage.used_bytes + usage.reserved_bytes > maxBytes ||
+        usage.used_files + usage.reserved_files > maxFiles
+      ) {
+        throw new FileStorageQuotaError(
+          "New owner quota is below current storage usage.",
+          "QUOTA_BELOW_USAGE"
+        );
+      }
+
+      this.database.prepare(`
+        INSERT INTO owner_file_quotas (
+          owner_id, max_bytes, max_files, updated_at
+        )
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(owner_id)
+        DO UPDATE SET
+          max_bytes = excluded.max_bytes,
+          max_files = excluded.max_files,
+          updated_at = excluded.updated_at
+      `).run(ownerId, maxBytes, maxFiles, now);
+
+      this.database.exec("COMMIT");
+
+      return this.getOwnerQuota(ownerId);
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  cleanupExpiredReservations() {
+    const now = new Date().toISOString();
+
+    this.database.exec("BEGIN IMMEDIATE");
+
+    try {
+      const expired = this.database.prepare(`
+        SELECT id, owner_id, project_id, size
+        FROM file_upload_reservations
+        WHERE expires_at IS NOT NULL
+          AND expires_at <= ?
+      `).all(now);
+
+      for (const reservation of expired) {
+        const projectResult = this.database.prepare(`
+          UPDATE project_file_usage
+          SET
+            reserved_bytes = reserved_bytes - ?,
+            reserved_files = reserved_files - 1,
+            updated_at = ?
+          WHERE owner_id = ?
+            AND project_id = ?
+            AND reserved_bytes >= ?
+            AND reserved_files >= 1
+        `).run(
+          reservation.size,
+          now,
+          reservation.owner_id,
+          reservation.project_id,
+          reservation.size
+        );
+
+        const ownerResult = this.database.prepare(`
+          UPDATE owner_file_usage
+          SET
+            reserved_bytes = reserved_bytes - ?,
+            reserved_files = reserved_files - 1,
+            updated_at = ?
+          WHERE owner_id = ?
+            AND reserved_bytes >= ?
+            AND reserved_files >= 1
+        `).run(
+          reservation.size,
+          now,
+          reservation.owner_id,
+          reservation.size
+        );
+
+        if (
+          projectResult.changes !== 1 ||
+          ownerResult.changes !== 1
+        ) {
+          throw new FileStorageQuotaError(
+            "Expired reservation accounting is inconsistent.",
+            "INVALID_RESERVATION_USAGE"
+          );
+        }
+
+        this.database.prepare(`
+          DELETE FROM file_upload_reservations
+          WHERE id = ?
+        `).run(reservation.id);
+      }
+
+      this.database.exec("COMMIT");
+
+      return {
+        success: true,
+        expiredReservations: expired.length
+      };
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   getUsage(ownerId, projectId) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
 
+    this.cleanupExpiredReservations();
     this.ensureUsage(ownerId, projectId);
 
     const row = this.database.prepare(`
       SELECT
-        used_bytes,
-        used_files,
-        reserved_bytes,
-        reserved_files,
+        used_bytes, used_files,
+        reserved_bytes, reserved_files,
         updated_at
       FROM project_file_usage
       WHERE owner_id = ? AND project_id = ?
@@ -298,34 +527,69 @@ export class BalaBaseFileStorageQuota {
     return {
       ownerId,
       projectId,
-
       usedBytes: row.used_bytes,
       usedFiles: row.used_files,
       reservedBytes: row.reserved_bytes,
       reservedFiles: row.reserved_files,
-
       used_bytes: row.used_bytes,
       used_files: row.used_files,
       reserved_bytes: row.reserved_bytes,
       reserved_files: row.reserved_files,
-
       maxBytes: quota.maxBytes,
       maxFiles: quota.maxFiles,
-
       availableBytes: Math.max(
         0,
-        quota.maxBytes -
-          row.used_bytes -
-          row.reserved_bytes
+        quota.maxBytes - row.used_bytes - row.reserved_bytes
       ),
-
       availableFiles: Math.max(
         0,
-        quota.maxFiles -
-          row.used_files -
-          row.reserved_files
+        quota.maxFiles - row.used_files - row.reserved_files
       ),
+      updatedAt: row.updated_at
+    };
+  }
 
+  getOwnerUsage(ownerId) {
+    ownerId = this.validateId(ownerId, "owner ID");
+
+    this.cleanupExpiredReservations();
+
+    const now = new Date().toISOString();
+
+    this.database.prepare(`
+      INSERT OR IGNORE INTO owner_file_usage (
+        owner_id, updated_at
+      )
+      VALUES (?, ?)
+    `).run(ownerId, now);
+
+    const row = this.database.prepare(`
+      SELECT
+        used_bytes, used_files,
+        reserved_bytes, reserved_files,
+        updated_at
+      FROM owner_file_usage
+      WHERE owner_id = ?
+    `).get(ownerId);
+
+    const quota = this.getOwnerQuota(ownerId);
+
+    return {
+      ownerId,
+      usedBytes: row.used_bytes,
+      usedFiles: row.used_files,
+      reservedBytes: row.reserved_bytes,
+      reservedFiles: row.reserved_files,
+      maxBytes: quota.maxBytes,
+      maxFiles: quota.maxFiles,
+      availableBytes: Math.max(
+        0,
+        quota.maxBytes - row.used_bytes - row.reserved_bytes
+      ),
+      availableFiles: Math.max(
+        0,
+        quota.maxFiles - row.used_files - row.reserved_files
+      ),
       updatedAt: row.updated_at
     };
   }
@@ -347,30 +611,39 @@ export class BalaBaseFileStorageQuota {
     projectId = this.validateId(projectId, "project ID");
     size = this.validateSize(size);
 
+    this.cleanupExpiredReservations();
+
     const reservationId = randomUUID();
-    const now = new Date().toISOString();
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+    const expiresAt = new Date(
+      nowDate.getTime() + this.reservationTtlMs
+    ).toISOString();
 
     this.database.exec("BEGIN IMMEDIATE");
 
     try {
       this.ensureUsage(ownerId, projectId);
 
-      const usage = this.database.prepare(`
-        SELECT
-          used_bytes,
-          used_files,
-          reserved_bytes,
-          reserved_files
+      const projectUsage = this.database.prepare(`
+        SELECT used_bytes, used_files, reserved_bytes, reserved_files
         FROM project_file_usage
         WHERE owner_id = ? AND project_id = ?
       `).get(ownerId, projectId);
 
-      const quota = this.getQuota(ownerId, projectId);
+      const ownerUsage = this.database.prepare(`
+        SELECT used_bytes, used_files, reserved_bytes, reserved_files
+        FROM owner_file_usage
+        WHERE owner_id = ?
+      `).get(ownerId);
+
+      const projectQuota = this.getQuota(ownerId, projectId);
+      const ownerQuota = this.getOwnerQuota(ownerId);
 
       if (
-        usage.used_bytes +
-        usage.reserved_bytes +
-        size > quota.maxBytes
+        projectUsage.used_bytes +
+        projectUsage.reserved_bytes +
+        size > projectQuota.maxBytes
       ) {
         throw new FileStorageQuotaError(
           "Project storage byte quota exceeded.",
@@ -379,9 +652,9 @@ export class BalaBaseFileStorageQuota {
       }
 
       if (
-        usage.used_files +
-        usage.reserved_files +
-        1 > quota.maxFiles
+        projectUsage.used_files +
+        projectUsage.reserved_files +
+        1 > projectQuota.maxFiles
       ) {
         throw new FileStorageQuotaError(
           "Project file count quota exceeded.",
@@ -389,21 +662,40 @@ export class BalaBaseFileStorageQuota {
         );
       }
 
+      if (
+        ownerUsage.used_bytes +
+        ownerUsage.reserved_bytes +
+        size > ownerQuota.maxBytes
+      ) {
+        throw new FileStorageQuotaError(
+          "Owner storage byte quota exceeded.",
+          "OWNER_STORAGE_QUOTA_EXCEEDED"
+        );
+      }
+
+      if (
+        ownerUsage.used_files +
+        ownerUsage.reserved_files +
+        1 > ownerQuota.maxFiles
+      ) {
+        throw new FileStorageQuotaError(
+          "Owner file count quota exceeded.",
+          "OWNER_FILE_COUNT_QUOTA_EXCEEDED"
+        );
+      }
+
       this.database.prepare(`
         INSERT INTO file_upload_reservations (
-          id,
-          owner_id,
-          project_id,
-          size,
-          created_at
+          id, owner_id, project_id, size, created_at, expires_at
         )
-        VALUES (?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?)
       `).run(
         reservationId,
         ownerId,
         projectId,
         size,
-        now
+        now,
+        expiresAt
       );
 
       this.database.prepare(`
@@ -413,12 +705,16 @@ export class BalaBaseFileStorageQuota {
           reserved_files = reserved_files + 1,
           updated_at = ?
         WHERE owner_id = ? AND project_id = ?
-      `).run(
-        size,
-        now,
-        ownerId,
-        projectId
-      );
+      `).run(size, now, ownerId, projectId);
+
+      this.database.prepare(`
+        UPDATE owner_file_usage
+        SET
+          reserved_bytes = reserved_bytes + ?,
+          reserved_files = reserved_files + 1,
+          updated_at = ?
+        WHERE owner_id = ?
+      `).run(size, now, ownerId);
 
       this.database.exec("COMMIT");
 
@@ -428,6 +724,7 @@ export class BalaBaseFileStorageQuota {
         ownerId,
         projectId,
         size,
+        expiresAt,
         success: true
       };
     } catch (error) {
@@ -442,6 +739,8 @@ export class BalaBaseFileStorageQuota {
       "reservation ID"
     );
 
+    this.cleanupExpiredReservations();
+
     this.database.exec("BEGIN IMMEDIATE");
 
     try {
@@ -453,14 +752,14 @@ export class BalaBaseFileStorageQuota {
 
       if (!reservation) {
         throw new FileStorageQuotaError(
-          "Upload reservation does not exist.",
+          "Upload reservation does not exist or has expired.",
           "RESERVATION_NOT_FOUND"
         );
       }
 
       const now = new Date().toISOString();
 
-      const result = this.database.prepare(`
+      const projectResult = this.database.prepare(`
         UPDATE project_file_usage
         SET
           reserved_bytes = reserved_bytes - ?,
@@ -468,8 +767,7 @@ export class BalaBaseFileStorageQuota {
           used_bytes = used_bytes + ?,
           used_files = used_files + 1,
           updated_at = ?
-        WHERE
-          owner_id = ?
+        WHERE owner_id = ?
           AND project_id = ?
           AND reserved_bytes >= ?
           AND reserved_files >= 1
@@ -482,7 +780,29 @@ export class BalaBaseFileStorageQuota {
         reservation.size
       );
 
-      if (result.changes !== 1) {
+      const ownerResult = this.database.prepare(`
+        UPDATE owner_file_usage
+        SET
+          reserved_bytes = reserved_bytes - ?,
+          reserved_files = reserved_files - 1,
+          used_bytes = used_bytes + ?,
+          used_files = used_files + 1,
+          updated_at = ?
+        WHERE owner_id = ?
+          AND reserved_bytes >= ?
+          AND reserved_files >= 1
+      `).run(
+        reservation.size,
+        reservation.size,
+        now,
+        reservation.owner_id,
+        reservation.size
+      );
+
+      if (
+        projectResult.changes !== 1 ||
+        ownerResult.changes !== 1
+      ) {
         throw new FileStorageQuotaError(
           "Reservation usage could not be committed.",
           "INVALID_RESERVATION_USAGE"
@@ -530,26 +850,46 @@ export class BalaBaseFileStorageQuota {
         );
       }
 
-      const result = this.database.prepare(`
+      const now = new Date().toISOString();
+
+      const projectResult = this.database.prepare(`
         UPDATE project_file_usage
         SET
           reserved_bytes = reserved_bytes - ?,
           reserved_files = reserved_files - 1,
           updated_at = ?
-        WHERE
-          owner_id = ?
+        WHERE owner_id = ?
           AND project_id = ?
           AND reserved_bytes >= ?
           AND reserved_files >= 1
       `).run(
         reservation.size,
-        new Date().toISOString(),
+        now,
         reservation.owner_id,
         reservation.project_id,
         reservation.size
       );
 
-      if (result.changes !== 1) {
+      const ownerResult = this.database.prepare(`
+        UPDATE owner_file_usage
+        SET
+          reserved_bytes = reserved_bytes - ?,
+          reserved_files = reserved_files - 1,
+          updated_at = ?
+        WHERE owner_id = ?
+          AND reserved_bytes >= ?
+          AND reserved_files >= 1
+      `).run(
+        reservation.size,
+        now,
+        reservation.owner_id,
+        reservation.size
+      );
+
+      if (
+        projectResult.changes !== 1 ||
+        ownerResult.changes !== 1
+      ) {
         throw new FileStorageQuotaError(
           "Reservation usage could not be cancelled.",
           "INVALID_RESERVATION_USAGE"
@@ -592,15 +932,43 @@ export class BalaBaseFileStorageQuota {
     try {
       this.ensureUsage(ownerId, projectId);
 
-      const usage = this.database.prepare(`
-        SELECT used_bytes, used_files
-        FROM project_file_usage
-        WHERE owner_id = ? AND project_id = ?
-      `).get(ownerId, projectId);
+      const projectResult = this.database.prepare(`
+        UPDATE project_file_usage
+        SET
+          used_bytes = used_bytes - ?,
+          used_files = used_files - 1,
+          updated_at = ?
+        WHERE owner_id = ?
+          AND project_id = ?
+          AND used_bytes >= ?
+          AND used_files >= 1
+      `).run(
+        size,
+        new Date().toISOString(),
+        ownerId,
+        projectId,
+        size
+      );
+
+      const ownerResult = this.database.prepare(`
+        UPDATE owner_file_usage
+        SET
+          used_bytes = used_bytes - ?,
+          used_files = used_files - 1,
+          updated_at = ?
+        WHERE owner_id = ?
+          AND used_bytes >= ?
+          AND used_files >= 1
+      `).run(
+        size,
+        new Date().toISOString(),
+        ownerId,
+        size
+      );
 
       if (
-        usage.used_bytes < size ||
-        usage.used_files < 1
+        projectResult.changes !== 1 ||
+        ownerResult.changes !== 1
       ) {
         throw new FileStorageQuotaError(
           "Storage usage cannot be reduced below zero.",
@@ -608,15 +976,94 @@ export class BalaBaseFileStorageQuota {
         );
       }
 
+      this.database.exec("COMMIT");
+
+      return {
+        success: true,
+        releasedBytes: size
+      };
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  reconcileProjectUsage(options) {
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
+      throw new FileStorageQuotaError(
+        "Reconciliation options are required.",
+        "INVALID_RECONCILIATION"
+      );
+    }
+
+    const ownerId = this.validateId(options.ownerId, "owner ID");
+    const projectId = this.validateId(options.projectId, "project ID");
+    const usedBytes = options.usedBytes;
+    const usedFiles = options.usedFiles;
+
+    if (!Number.isSafeInteger(usedBytes) || usedBytes < 0) {
+      throw new FileStorageQuotaError(
+        "Reconciled bytes must be a non-negative safe integer.",
+        "INVALID_RECONCILIATION"
+      );
+    }
+
+    if (!Number.isSafeInteger(usedFiles) || usedFiles < 0) {
+      throw new FileStorageQuotaError(
+        "Reconciled file count must be a non-negative safe integer.",
+        "INVALID_RECONCILIATION"
+      );
+    }
+
+    this.database.exec("BEGIN IMMEDIATE");
+
+    try {
+      this.ensureUsage(ownerId, projectId);
+
+      const current = this.database.prepare(`
+        SELECT used_bytes, used_files, reserved_bytes, reserved_files
+        FROM project_file_usage
+        WHERE owner_id = ? AND project_id = ?
+      `).get(ownerId, projectId);
+
+      const byteDifference = usedBytes - current.used_bytes;
+      const fileDifference = usedFiles - current.used_files;
+
+      const ownerUpdate = this.database.prepare(`
+        UPDATE owner_file_usage
+        SET
+          used_bytes = used_bytes + ?,
+          used_files = used_files + ?,
+          updated_at = ?
+        WHERE owner_id = ?
+          AND used_bytes + ? >= 0
+          AND used_files + ? >= 0
+      `).run(
+        byteDifference,
+        fileDifference,
+        new Date().toISOString(),
+        ownerId,
+        byteDifference,
+        fileDifference
+      );
+
+      if (ownerUpdate.changes !== 1) {
+        throw new FileStorageQuotaError(
+          "Owner usage reconciliation would produce invalid totals.",
+          "INVALID_RECONCILIATION"
+        );
+      }
+
       this.database.prepare(`
         UPDATE project_file_usage
         SET
-          used_bytes = used_bytes - ?,
-          used_files = used_files - 1,
+          used_bytes = ?,
+          used_files = ?,
           updated_at = ?
         WHERE owner_id = ? AND project_id = ?
       `).run(
-        size,
+        usedBytes,
+        usedFiles,
         new Date().toISOString(),
         ownerId,
         projectId
@@ -624,10 +1071,7 @@ export class BalaBaseFileStorageQuota {
 
       this.database.exec("COMMIT");
 
-      return {
-        success: true,
-        releasedBytes: size
-      };
+      return this.getUsage(ownerId, projectId);
     } catch (error) {
       this.database.exec("ROLLBACK");
       throw error;
@@ -649,4 +1093,4 @@ export class BalaBaseFileStorageQuota {
       this.database = null;
     }
   }
-}
+  }
