@@ -2,19 +2,11 @@
 /*
  * BALABASE FILE STORAGE QUOTA INTEGRATION
  * Module: Enforce Storage Quotas on Upload and Deletion
- * Version: 1.1.0
+ * Version: 1.1.1
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
- *
- * Responsibilities:
- * - Reserve quota before file uploads.
- * - Commit quota after successful uploads.
- * - Roll back uploaded files if quota commitment fails.
- * - Cancel reservations after failed uploads.
- * - Release quota only after successful deletion.
- * - Fail closed when quota protection is unavailable.
  */
 
 export class FileStorageQuotaIntegrationError extends Error {
@@ -85,8 +77,7 @@ function mapQuotaError(error) {
     code.includes("FILE_COUNT")
   ) {
     return new FileStorageQuotaIntegrationError(
-      error.message ||
-        "Storage quota exceeded.",
+      error.message || "Storage quota exceeded.",
       507,
       error.code || "STORAGE_QUOTA_EXCEEDED"
     );
@@ -173,12 +164,24 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             throw mapQuotaError(error);
           }
 
+          // A quota engine may report a rejected
+          // reservation as a result instead of throwing.
+          // Preserve its original quota error code.
+
+          if (reservation?.success === false) {
+            throw mapQuotaError(reservation);
+          }
+
           const reservationId =
             reservation?.reservationId ||
             reservation?.id;
 
+          // Some compatible implementations return
+          // the reservation ID without a success field.
+          // A valid ID is sufficient unless explicitly
+          // marked as a failed reservation.
+
           if (
-            reservation?.success !== true ||
             typeof reservationId !== "string" ||
             !reservationId.trim()
           ) {
@@ -192,7 +195,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           let uploadedFile;
 
           try {
-            // Store the actual file.
             uploadedFile = await target.upload(input);
 
             if (
@@ -218,7 +220,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               );
             }
 
-            // Commit quota only after successful storage.
             const committed = await quota.commitUpload(
               reservationId
             );
@@ -232,9 +233,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             return uploadedFile;
 
           } catch (error) {
-
-            // If the file exists, remove it before
-            // releasing its reservation.
             if (uploadedFile?.id) {
               await rollbackUploadedFile(
                 target,
@@ -298,7 +296,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             return result;
           }
 
-          // Release usage only after actual deletion.
           if (existingFile) {
             if (
               !Number.isSafeInteger(existingFile.size) ||
