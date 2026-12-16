@@ -2,7 +2,7 @@
 /*
  * BALABASE HTTP SERVER
  * Module: Independent Backend, Project and File Storage APIs
- * Version: 1.7.0
+ * Version: 1.8.0
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -204,7 +204,7 @@ const databaseHandler =
 const fileStorageHandler =
   createFileStorageRoutes({
     fileStorage,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization
   });
 
