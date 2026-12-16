@@ -2,9 +2,12 @@
 /*
  * BALABASE HTTP SERVER
  * Module: Independent Backend, Project and File Storage APIs
- * Version: 1.5.0
+ * Version: 1.6.0
+ * Updated: 16 December 2026
+ *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
+ *
  * Runtime: Node.js 22.13+
  */
 
@@ -30,6 +33,14 @@ import {
 import {
   BalaBaseFileStorage
 } from "../storage/file-storage.js";
+
+import {
+  BalaBaseFileStorageQuota
+} from "../storage/file-storage-quota.js";
+
+import {
+  createQuotaEnforcedFileStorage
+} from "../storage/file-storage-quota-integration.js";
 
 import {
   BalaBaseDatabase
@@ -76,7 +87,15 @@ const FILES_STORAGE_PATH =
   process.env.BALABASE_FILES_STORAGE_PATH ||
   "./data/balabase-files";
 
-if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+const FILE_QUOTAS_DATABASE_PATH =
+  process.env.BALABASE_FILE_QUOTAS_DATABASE_PATH ||
+  "./data/balabase-file-quotas.sqlite";
+
+if (
+  !Number.isInteger(PORT) ||
+  PORT < 1 ||
+  PORT > 65535
+) {
   throw new Error("Invalid server port.");
 }
 
@@ -87,13 +106,19 @@ if (secureCookies && !ALLOWED_ORIGIN) {
 }
 
 if (!secureCookies && !ALLOWED_ORIGIN) {
-  console.warn("WARNING: Configure BALABASE_ALLOWED_ORIGIN.");
+  console.warn(
+    "WARNING: Configure BALABASE_ALLOWED_ORIGIN."
+  );
 }
+
+// AUTHENTICATION SYSTEM
 
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
     projectDatabase: PROJECTS_PATH
   });
+
+// DATABASE ENGINE
 
 const storageAdapter =
   new SQLiteStorageAdapter({
@@ -103,11 +128,30 @@ const storageAdapter =
 const database =
   new BalaBaseDatabase(storageAdapter);
 
-const fileStorage =
+// ORIGINAL FILE STORAGE ENGINE
+
+const rawFileStorage =
   new BalaBaseFileStorage({
     databasePath: FILES_DATABASE_PATH,
     storagePath: FILES_STORAGE_PATH
   });
+
+// INDEPENDENT FILE STORAGE QUOTA ENGINE
+
+const fileStorageQuota =
+  new BalaBaseFileStorageQuota({
+    databasePath: FILE_QUOTAS_DATABASE_PATH
+  });
+
+// CONNECT QUOTAS TO FILE STORAGE
+
+const fileStorage =
+  createQuotaEnforcedFileStorage({
+    fileStorage: rawFileStorage,
+    quota: fileStorageQuota
+  });
+
+// RATE LIMITING
 
 const authenticationRateLimit =
   new BalaBaseAuthRateLimit();
@@ -115,13 +159,18 @@ const authenticationRateLimit =
 const fileStorageRateLimit =
   new BalaBaseFileStorageRateLimit();
 
+// AUTHENTICATION ROUTES
+
 const authenticationHandler =
   createAuthenticationRoutes(authenticationSystem, {
     secureCookies,
     allowedOrigin: ALLOWED_ORIGIN
   });
 
-const projectStore = authenticationSystem.projectStore;
+// PROJECT SERVICES
+
+const projectStore =
+  authenticationSystem.projectStore;
 
 const projectAuthorization =
   authenticationSystem.projectAuthorization;
@@ -129,25 +178,35 @@ const projectAuthorization =
 const sessionManager =
   authenticationSystem.sessionManager;
 
-const projectHandler = createProjectRoutes({
-  projectStore,
-  sessionManager,
-  projectAuthorization
-});
+// PROJECT API
 
-const databaseHandler = createDatabaseRoutes({
-  database,
-  sessionManager,
-  projectAuthorization
-});
+const projectHandler =
+  createProjectRoutes({
+    projectStore,
+    sessionManager,
+    projectAuthorization
+  });
 
-const fileStorageHandler = createFileStorageRoutes({
-  fileStorage,
-  sessionManager,
-  projectAuthorization
-});
+// DATABASE API
 
-// Apply file-storage rate limiting before the storage API handler.
+const databaseHandler =
+  createDatabaseRoutes({
+    database,
+    sessionManager,
+    projectAuthorization
+  });
+
+// FILE STORAGE API
+
+const fileStorageHandler =
+  createFileStorageRoutes({
+    fileStorage,
+    sessionManager,
+    projectAuthorization
+  });
+
+// APPLY FILE STORAGE RATE LIMITING
+
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
 
@@ -164,6 +223,8 @@ function sendJSON(response, status, data, headers = {}) {
   response.end(JSON.stringify(data));
 }
 
+// HTTP SERVER
+
 const server = createServer(
   {
     headersTimeout: 10000,
@@ -174,12 +235,17 @@ const server = createServer(
   async (request, response) => {
     try {
       if (shuttingDown) {
-        sendJSON(response, 503, {
-          success: false,
-          error: "Server is shutting down."
-        }, {
-          Connection: "close"
-        });
+        sendJSON(
+          response,
+          503,
+          {
+            success: false,
+            error: "Server is shutting down."
+          },
+          {
+            Connection: "close"
+          }
+        );
 
         return;
       }
@@ -203,14 +269,20 @@ const server = createServer(
       const pathname = requestURL.pathname;
 
       // HEALTH CHECK
+
       if (pathname === "/health") {
         if (request.method !== "GET") {
-          sendJSON(response, 405, {
-            success: false,
-            error: "Method not allowed."
-          }, {
-            Allow: "GET"
-          });
+          sendJSON(
+            response,
+            405,
+            {
+              success: false,
+              error: "Method not allowed."
+            },
+            {
+              Allow: "GET"
+            }
+          );
 
           return;
         }
@@ -224,25 +296,45 @@ const server = createServer(
             database.checkConnection()
           ]);
 
-          const fileStatus = fileStorage.checkConnection();
+          const fileStatus =
+            fileStorage.checkConnection();
+
+          const quotaStatus =
+            fileStorageQuota.checkConnection();
 
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
-            fileStatus.connected === true;
+            fileStatus.connected === true &&
+            quotaStatus === true;
 
-          sendJSON(response, healthy ? 200 : 503, {
-            success: healthy,
-            service: "BalaBase",
-            status: healthy ? "operational" : "degraded",
-            databases: {
-              users: authenticationStatus.users,
-              sessions: authenticationStatus.sessions,
-              projects: authenticationStatus.projects.success,
-              database: databaseStatus,
-              files: fileStatus
+          sendJSON(
+            response,
+            healthy ? 200 : 503,
+            {
+              success: healthy,
+              service: "BalaBase",
+              status: healthy
+                ? "operational"
+                : "degraded",
+
+              databases: {
+                users: authenticationStatus.users,
+                sessions: authenticationStatus.sessions,
+                projects:
+                  authenticationStatus.projects.success,
+
+                database: databaseStatus,
+                files: fileStatus,
+
+                fileQuotas: {
+                  connected: quotaStatus,
+                  provider: "BalaBase File Storage Quotas"
+                }
+              }
             }
-          });
+          );
+
         } catch {
           sendJSON(response, 503, {
             success: false,
@@ -255,15 +347,18 @@ const server = createServer(
       }
 
       // AUTHENTICATION API
+
       if (pathname.startsWith("/api/auth/")) {
         let rateLimitResult;
 
         try {
-          rateLimitResult = authenticationRateLimit.check({
-            url: pathname,
-            method: request.method,
-            socket: request.socket
-          });
+          rateLimitResult =
+            authenticationRateLimit.check({
+              url: pathname,
+              method: request.method,
+              socket: request.socket
+            });
+
         } catch {
           sendJSON(response, 503, {
             success: false,
@@ -281,7 +376,9 @@ const server = createServer(
             headers["Retry-After"] = String(
               Math.max(
                 1,
-                Math.ceil(rateLimitResult.retryAfterMs / 1000)
+                Math.ceil(
+                  rateLimitResult.retryAfterMs / 1000
+                )
               )
             );
           }
@@ -292,9 +389,10 @@ const server = createServer(
             {
               success: false,
               error: rateLimitResult.message,
-              code: rateLimitResult.status === 429
-                ? "RATE_LIMIT_EXCEEDED"
-                : "RATE_LIMIT_UNAVAILABLE"
+              code:
+                rateLimitResult.status === 429
+                  ? "RATE_LIMIT_EXCEEDED"
+                  : "RATE_LIMIT_UNAVAILABLE"
             },
             headers
           );
@@ -303,34 +401,47 @@ const server = createServer(
         }
 
         await authenticationHandler(request, response);
+
         return;
       }
 
       // PROJECT MANAGEMENT API
+
       if (
         pathname === "/api/projects" ||
         pathname.startsWith("/api/projects/")
       ) {
         await projectHandler(request, response);
+
         return;
       }
 
       // DATABASE API
+
       if (pathname.startsWith("/api/database/")) {
         await databaseHandler(request, response);
+
         return;
       }
 
-      // FILE STORAGE API WITH RATE LIMITING
+      // FILE STORAGE API WITH QUOTA AND RATE LIMITING
+
       if (pathname.startsWith("/api/storage/")) {
-        await protectedFileStorageHandler(request, response);
+        await protectedFileStorageHandler(
+          request,
+          response
+        );
+
         return;
       }
+
+      // UNKNOWN ENDPOINT
 
       sendJSON(response, 404, {
         success: false,
         error: "Endpoint not found."
       });
+
     } catch (error) {
       console.error(
         "BALABASE REQUEST ERROR:",
@@ -342,6 +453,7 @@ const server = createServer(
           success: false,
           error: "An internal server error occurred."
         });
+
       } else {
         response.destroy();
       }
@@ -349,9 +461,16 @@ const server = createServer(
   }
 );
 
+// SERVER ERROR HANDLING
+
 server.on("error", error => {
-  console.error("BALABASE SERVER ERROR:", error.message);
+  console.error(
+    "BALABASE SERVER ERROR:",
+    error.message
+  );
 });
+
+// GRACEFUL SHUTDOWN
 
 async function shutdown(signal) {
   if (shuttingDown) return;
@@ -365,16 +484,36 @@ async function shutdown(signal) {
   server.close(() => {
     let failed = false;
 
-    for (const [name, close] of [
-      ["Authentication", () => authenticationSystem.close()],
-      ["Database", () => storageAdapter.close()],
-      ["File storage", () => fileStorage.close()]
-    ]) {
+    const services = [
+      [
+        "Authentication",
+        () => authenticationSystem.close()
+      ],
+      [
+        "Database",
+        () => storageAdapter.close()
+      ],
+      [
+        "File storage",
+        () => rawFileStorage.close()
+      ],
+      [
+        "File storage quotas",
+        () => fileStorageQuota.close()
+      ]
+    ];
+
+    for (const [name, close] of services) {
       try {
         close();
+
       } catch (error) {
         failed = true;
-        console.error(`${name} shutdown error:`, error.message);
+
+        console.error(
+          `${name} shutdown error:`,
+          error.message
+        );
       }
     }
 
@@ -384,25 +523,57 @@ async function shutdown(signal) {
   server.closeIdleConnections();
 }
 
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+process.on(
+  "SIGTERM",
+  () => shutdown("SIGTERM")
+);
+
+process.on(
+  "SIGINT",
+  () => shutdown("SIGINT")
+);
+
+// START SERVER
 
 server.listen(PORT, HOST, () => {
   console.log("------------------------------------");
   console.log("          BALABASE BACKEND");
   console.log("------------------------------------");
+
   console.log(`Host: ${HOST}`);
   console.log(`Port: ${PORT}`);
+
   console.log("Authentication: Independent SQLite");
   console.log("Sessions: Independent SQLite");
   console.log("Projects: Independent SQLite");
+
   console.log("Database: BalaBase Core + SQLite");
-  console.log("File storage: Independent filesystem + SQLite");
+
+  console.log(
+    "File storage: Independent filesystem + SQLite"
+  );
+
+  console.log(
+    "File storage quotas: Independent SQLite"
+  );
+
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
+
   console.log("Project authorization: Active");
-  console.log("Authentication rate limiting: Active");
-  console.log("File storage rate limiting: Active");
+
+  console.log(
+    "Authentication rate limiting: Active"
+  );
+
+  console.log(
+    "File storage rate limiting: Active"
+  );
+
+  console.log(
+    "File storage quota enforcement: Active"
+  );
+
   console.log("------------------------------------");
 });
