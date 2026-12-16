@@ -1,0 +1,339 @@
+/*
+ * BALABASE FILE STORAGE ENGINE
+ * Module: Independent Project File Storage
+ * Version: 1.0.0
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ * Runtime: Node.js 22.13+
+ */
+
+import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import {
+  mkdir,
+  writeFile,
+  readFile,
+  rename,
+  unlink
+} from "node:fs/promises";
+import {
+  dirname,
+  resolve,
+  join
+} from "node:path";
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+
+export class BalaBaseFileStorage {
+  constructor(options = {}) {
+    this.databasePath =
+      options.databasePath ||
+      "./data/balabase-files.sqlite";
+
+    this.storagePath = resolve(
+      options.storagePath ||
+      "./data/balabase-files"
+    );
+
+    if (
+      typeof this.databasePath !== "string" ||
+      !this.databasePath.trim()
+    ) {
+      throw new Error("A valid database path is required.");
+    }
+
+    mkdirSyncSafe(dirname(resolve(this.databasePath)));
+
+    this.database = new DatabaseSync(this.databasePath);
+
+    this.database.exec(`
+      PRAGMA foreign_keys = ON;
+      PRAGMA busy_timeout = 5000;
+
+      CREATE TABLE IF NOT EXISTS stored_files (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        original_name TEXT NOT NULL,
+        stored_name TEXT NOT NULL UNIQUE,
+        content_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_stored_files_project
+      ON stored_files(owner_id, project_id);
+    `);
+  }
+
+  validateId(value, label) {
+    if (
+      typeof value !== "string" ||
+      !value.trim() ||
+      value.length > 128
+    ) {
+      throw new Error(`Invalid ${label}.`);
+    }
+
+    return value.trim();
+  }
+
+  sanitizeFilename(value) {
+    if (
+      typeof value !== "string" ||
+      !value.trim() ||
+      value.length > 255
+    ) {
+      throw new Error("Invalid file name.");
+    }
+
+    const cleaned = value
+      .replace(/\\/g, "/")
+      .split("/")
+      .pop()
+      .replace(/[\u0000-\u001F\u007F]/g, "")
+      .replace(/[<>:"|?*]/g, "_")
+      .trim();
+
+    if (!cleaned || cleaned === "." || cleaned === "..") {
+      throw new Error("Invalid file name.");
+    }
+
+    return cleaned;
+  }
+
+  validateContentType(value) {
+    if (
+      typeof value !== "string" ||
+      value.length > 150 ||
+      !/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/.test(value)
+    ) {
+      return "application/octet-stream";
+    }
+
+    return value.toLowerCase();
+  }
+
+  mapFile(row) {
+    if (!row) return null;
+
+    return {
+      id: row.id,
+      ownerId: row.owner_id,
+      projectId: row.project_id,
+      name: row.original_name,
+      contentType: row.content_type,
+      size: row.size,
+      createdAt: row.created_at
+    };
+  }
+
+  async upload({
+    ownerId,
+    projectId,
+    filename,
+    contentType,
+    data
+  }) {
+    ownerId = this.validateId(ownerId, "owner ID");
+    projectId = this.validateId(projectId, "project ID");
+
+    const originalName = this.sanitizeFilename(filename);
+
+    if (!Buffer.isBuffer(data)) {
+      throw new Error("File data must be a Buffer.");
+    }
+
+    if (data.length === 0) {
+      throw new Error("Empty files are not accepted.");
+    }
+
+    if (data.length > MAX_FILE_SIZE) {
+      throw new Error("File exceeds the 10 MB limit.");
+    }
+
+    const id = randomUUID();
+    const storedName = `${randomUUID()}.bin`;
+    const finalPath = join(this.storagePath, storedName);
+    const temporaryPath = join(
+      this.storagePath,
+      `${randomUUID()}.tmp`
+    );
+
+    const now = new Date().toISOString();
+
+    await mkdir(this.storagePath, {
+      recursive: true
+    });
+
+    let fileWritten = false;
+
+    try {
+      await writeFile(temporaryPath, data, {
+        flag: "wx",
+        mode: 0o600
+      });
+
+      await rename(temporaryPath, finalPath);
+      fileWritten = true;
+
+      this.database.prepare(`
+        INSERT INTO stored_files (
+          id,
+          owner_id,
+          project_id,
+          original_name,
+          stored_name,
+          content_type,
+          size,
+          created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        ownerId,
+        projectId,
+        originalName,
+        storedName,
+        this.validateContentType(contentType),
+        data.length,
+        now
+      );
+
+      return this.getFile(ownerId, projectId, id);
+
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => {});
+
+      if (fileWritten) {
+        await unlink(finalPath).catch(() => {});
+      }
+
+      throw error;
+    }
+  }
+
+  getFile(ownerId, projectId, fileId) {
+    ownerId = this.validateId(ownerId, "owner ID");
+    projectId = this.validateId(projectId, "project ID");
+    fileId = this.validateId(fileId, "file ID");
+
+    const row = this.database.prepare(`
+      SELECT *
+      FROM stored_files
+      WHERE id = ?
+        AND owner_id = ?
+        AND project_id = ?
+    `).get(fileId, ownerId, projectId);
+
+    return this.mapFile(row);
+  }
+
+  listFiles(ownerId, projectId) {
+    ownerId = this.validateId(ownerId, "owner ID");
+    projectId = this.validateId(projectId, "project ID");
+
+    const rows = this.database.prepare(`
+      SELECT *
+      FROM stored_files
+      WHERE owner_id = ?
+        AND project_id = ?
+      ORDER BY created_at DESC
+    `).all(ownerId, projectId);
+
+    return rows.map(row => this.mapFile(row));
+  }
+
+  async download(ownerId, projectId, fileId) {
+    const file = this.getFile(
+      ownerId,
+      projectId,
+      fileId
+    );
+
+    if (!file) return null;
+
+    const row = this.database.prepare(`
+      SELECT stored_name
+      FROM stored_files
+      WHERE id = ?
+        AND owner_id = ?
+        AND project_id = ?
+    `).get(fileId, ownerId, projectId);
+
+    const path = join(this.storagePath, row.stored_name);
+    const data = await readFile(path);
+
+    return {
+      file,
+      data
+    };
+  }
+
+  async deleteFile(ownerId, projectId, fileId) {
+    ownerId = this.validateId(ownerId, "owner ID");
+    projectId = this.validateId(projectId, "project ID");
+    fileId = this.validateId(fileId, "file ID");
+
+    const row = this.database.prepare(`
+      SELECT stored_name
+      FROM stored_files
+      WHERE id = ?
+        AND owner_id = ?
+        AND project_id = ?
+    `).get(fileId, ownerId, projectId);
+
+    if (!row) {
+      return { success: false };
+    }
+
+    const path = join(this.storagePath, row.stored_name);
+
+    await unlink(path).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+    });
+
+    this.database.prepare(`
+      DELETE FROM stored_files
+      WHERE id = ?
+        AND owner_id = ?
+        AND project_id = ?
+    `).run(fileId, ownerId, projectId);
+
+    return { success: true };
+  }
+
+  checkConnection() {
+    try {
+      this.database.prepare("SELECT 1").get();
+
+      return {
+        connected: true,
+        provider: "BalaBase File Storage",
+        version: "1.0.0"
+      };
+    } catch {
+      return {
+        connected: false,
+        provider: "BalaBase File Storage"
+      };
+    }
+  }
+
+  close() {
+    this.database.close();
+  }
+}
+
+function mkdirSyncSafe(path) {
+  const { mkdirSync } = requireFilesystem();
+  mkdirSync(path, { recursive: true });
+}
+
+function requireFilesystem() {
+  return {
+    mkdirSync: (awaitlessMkdirSync)
+  };
+}
+
+import { mkdirSync as awaitlessMkdirSync } from "node:fs";
