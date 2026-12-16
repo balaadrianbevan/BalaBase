@@ -1,10 +1,8 @@
 
 /*
  * BALABASE HTTP SERVER TESTS
- * Module: Server Startup and Health Checks
- * Version: 1.0.1
- * Created: 16 December 2026
- *
+ * Module: Server and Independent Database Integration
+ * Version: 1.2.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
@@ -49,12 +47,12 @@ serverProcess.stderr.on("data", data => {
 function test(name, callback) {
   try {
     callback();
-    console.log(`PASS: ${name}`);
     passed++;
+    console.log(`PASS: ${name}`);
   } catch (error) {
+    failed++;
     console.error(`FAIL: ${name}`);
     console.error(error);
-    failed++;
   }
 }
 
@@ -95,9 +93,35 @@ async function runTests() {
       assert.equal(healthBody.status, "operational");
     });
 
-    test("Connect both independent databases", () => {
+    test("Connect independent user database", () => {
       assert.equal(healthBody.databases.users, true);
+    });
+
+    test("Connect independent session database", () => {
       assert.equal(healthBody.databases.sessions, true);
+    });
+
+    test("Connect independent database storage", () => {
+      assert.equal(
+        healthBody.databases.database.connected,
+        true
+      );
+      assert.equal(
+        healthBody.databases.database.provider,
+        "BalaBase SQLite"
+      );
+    });
+
+    test("Connect independent project storage", () => {
+      assert.equal(healthBody.databases.projects, true);
+    });
+
+    const databaseResponse = await fetch(
+      `http://${HOST}:${PORT}/api/database/projects/test-project/collections`
+    );
+
+    test("Route database requests to database API", () => {
+      assert.equal(databaseResponse.status, 401);
     });
 
     const unknownResponse = await fetch(
