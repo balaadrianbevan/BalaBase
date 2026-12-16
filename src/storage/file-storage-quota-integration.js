@@ -2,7 +2,7 @@
 /*
  * BALABASE FILE STORAGE QUOTA INTEGRATION
  * Module: Enforce Storage Quotas on Upload and Deletion
- * Version: 1.1.1
+ * Version: 1.1.2
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -16,7 +16,6 @@ export class FileStorageQuotaIntegrationError extends Error {
     code = "QUOTA_INTEGRATION_ERROR"
   ) {
     super(message);
-
     this.name = "FileStorageQuotaIntegrationError";
     this.status = status;
     this.code = code;
@@ -67,9 +66,7 @@ function validateUploadInput(input) {
 }
 
 function mapQuotaError(error) {
-  const code = String(
-    error?.code || ""
-  ).toUpperCase();
+  const code = String(error?.code || "").toUpperCase();
 
   if (
     code.includes("QUOTA") ||
@@ -92,18 +89,14 @@ function mapQuotaError(error) {
 
 async function cancelReservation(quota, reservationId) {
   try {
-    const result = await quota.cancelUpload(
-      reservationId
-    );
+    const result = await quota.cancelUpload(reservationId);
 
     if (result?.success !== true) {
-      throw new Error(
-        "Reservation cancellation was not confirmed."
-      );
+      throw new Error("Reservation cancellation failed.");
     }
   } catch {
     throw new FileStorageQuotaIntegrationError(
-      "Upload reservation cleanup failed. Quota reconciliation may be required.",
+      "Reservation cleanup failed. Reconciliation is required.",
       503,
       "RESERVATION_CLEANUP_FAILED"
     );
@@ -124,13 +117,11 @@ async function rollbackUploadedFile(
     );
 
     if (result?.success !== true) {
-      throw new Error(
-        "Uploaded file cleanup was not confirmed."
-      );
+      throw new Error("File rollback failed.");
     }
   } catch {
     throw new FileStorageQuotaIntegrationError(
-      "Upload rollback failed. Storage reconciliation requires attention.",
+      "Upload rollback failed. Reconciliation is required.",
       503,
       "UPLOAD_ROLLBACK_FAILED"
     );
@@ -145,8 +136,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
 
   return new Proxy(fileStorage, {
     get(target, property) {
-
-      // QUOTA-PROTECTED UPLOAD
 
       if (property === "upload") {
         return async function quotaProtectedUpload(input) {
@@ -164,10 +153,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             throw mapQuotaError(error);
           }
 
-          // A quota engine may report a rejected
-          // reservation as a result instead of throwing.
-          // Preserve its original quota error code.
-
           if (reservation?.success === false) {
             throw mapQuotaError(reservation);
           }
@@ -175,11 +160,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           const reservationId =
             reservation?.reservationId ||
             reservation?.id;
-
-          // Some compatible implementations return
-          // the reservation ID without a success field.
-          // A valid ID is sufficient unless explicitly
-          // marked as a failed reservation.
 
           if (
             typeof reservationId !== "string" ||
@@ -202,10 +182,8 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               typeof uploadedFile.id !== "string" ||
               !uploadedFile.id.trim()
             ) {
-              throw new FileStorageQuotaIntegrationError(
-                "File storage did not return valid file metadata.",
-                503,
-                "INVALID_UPLOADED_FILE"
+              throw new Error(
+                "File storage returned invalid metadata."
               );
             }
 
@@ -213,10 +191,8 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               uploadedFile.size !== undefined &&
               uploadedFile.size !== input.data.length
             ) {
-              throw new FileStorageQuotaIntegrationError(
-                "Stored file size does not match the upload.",
-                503,
-                "FILE_SIZE_MISMATCH"
+              throw new Error(
+                "Stored file size mismatch."
               );
             }
 
@@ -226,13 +202,16 @@ export function createQuotaEnforcedFileStorage(options = {}) {
 
             if (committed?.success !== true) {
               throw new Error(
-                "Quota commitment was not confirmed."
+                "Quota commitment failed."
               );
             }
 
             return uploadedFile;
 
           } catch (error) {
+            // Remove a stored file if quota commitment
+            // or upload finalization fails.
+
             if (uploadedFile?.id) {
               await rollbackUploadedFile(
                 target,
@@ -242,16 +221,12 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               );
             }
 
+            // Always attempt reservation cleanup.
+
             await cancelReservation(
               quota,
               reservationId
             );
-
-            if (
-              error instanceof FileStorageQuotaIntegrationError
-            ) {
-              throw error;
-            }
 
             throw new FileStorageQuotaIntegrationError(
               "File upload could not be completed.",
@@ -261,8 +236,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           }
         };
       }
-
-      // QUOTA-PROTECTED DELETION
 
       if (property === "deleteFile") {
         return async function quotaProtectedDelete(
@@ -302,7 +275,7 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               existingFile.size < 1
             ) {
               throw new FileStorageQuotaIntegrationError(
-                "Deleted file metadata is invalid. Quota reconciliation is required.",
+                "Deleted file size is invalid. Reconciliation is required.",
                 503,
                 "INVALID_DELETED_FILE_SIZE"
               );
@@ -316,14 +289,11 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               });
 
               if (released?.success !== true) {
-                throw new Error(
-                  "Quota release was not confirmed."
-                );
+                throw new Error("Quota release failed.");
               }
-
             } catch {
               throw new FileStorageQuotaIntegrationError(
-                "File was deleted, but quota usage could not be updated. Reconciliation is required.",
+                "File deleted, but quota usage could not be updated.",
                 503,
                 "QUOTA_RELEASE_FAILED"
               );
@@ -333,8 +303,6 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           return result;
         };
       }
-
-      // PRESERVE OTHER STORAGE METHODS
 
       const value = Reflect.get(
         target,
