@@ -1,3 +1,4 @@
+
 /*
  * BALABASE FILE STORAGE ENGINE
  * Module: Independent Project File Storage
@@ -9,40 +10,35 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import {
-  mkdir,
-  writeFile,
-  readFile,
-  rename,
-  unlink
-} from "node:fs/promises";
-import {
-  dirname,
-  resolve,
-  join
-} from "node:path";
+import { mkdir, writeFile, readFile, rename, unlink } from "node:fs/promises";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve, join } from "node:path";
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 export class BalaBaseFileStorage {
   constructor(options = {}) {
     this.databasePath =
-      options.databasePath ||
-      "./data/balabase-files.sqlite";
+      options.databasePath || "./data/balabase-files.sqlite";
 
     this.storagePath = resolve(
-      options.storagePath ||
-      "./data/balabase-files"
+      options.storagePath || "./data/balabase-files"
     );
 
     if (
       typeof this.databasePath !== "string" ||
       !this.databasePath.trim()
     ) {
-      throw new Error("A valid database path is required.");
+      throw new Error("A valid file database path is required.");
     }
 
-    mkdirSyncSafe(dirname(resolve(this.databasePath)));
+    mkdirSync(dirname(resolve(this.databasePath)), {
+      recursive: true
+    });
+
+    mkdirSync(this.storagePath, {
+      recursive: true
+    });
 
     this.database = new DatabaseSync(this.databasePath);
 
@@ -57,7 +53,7 @@ export class BalaBaseFileStorage {
         original_name TEXT NOT NULL,
         stored_name TEXT NOT NULL UNIQUE,
         content_type TEXT NOT NULL,
-        size INTEGER NOT NULL,
+        size INTEGER NOT NULL CHECK(size > 0),
         created_at TEXT NOT NULL
       );
 
@@ -87,7 +83,7 @@ export class BalaBaseFileStorage {
       throw new Error("Invalid file name.");
     }
 
-    const cleaned = value
+    const name = value
       .replace(/\\/g, "/")
       .split("/")
       .pop()
@@ -95,11 +91,11 @@ export class BalaBaseFileStorage {
       .replace(/[<>:"|?*]/g, "_")
       .trim();
 
-    if (!cleaned || cleaned === "." || cleaned === "..") {
+    if (!name || name === "." || name === "..") {
       throw new Error("Invalid file name.");
     }
 
-    return cleaned;
+    return name;
   }
 
   validateContentType(value) {
@@ -160,13 +156,9 @@ export class BalaBaseFileStorage {
       `${randomUUID()}.tmp`
     );
 
-    const now = new Date().toISOString();
+    await mkdir(this.storagePath, { recursive: true });
 
-    await mkdir(this.storagePath, {
-      recursive: true
-    });
-
-    let fileWritten = false;
+    let finalFileCreated = false;
 
     try {
       await writeFile(temporaryPath, data, {
@@ -175,7 +167,7 @@ export class BalaBaseFileStorage {
       });
 
       await rename(temporaryPath, finalPath);
-      fileWritten = true;
+      finalFileCreated = true;
 
       this.database.prepare(`
         INSERT INTO stored_files (
@@ -197,15 +189,14 @@ export class BalaBaseFileStorage {
         storedName,
         this.validateContentType(contentType),
         data.length,
-        now
+        new Date().toISOString()
       );
 
       return this.getFile(ownerId, projectId, id);
-
     } catch (error) {
       await unlink(temporaryPath).catch(() => {});
 
-      if (fileWritten) {
+      if (finalFileCreated) {
         await unlink(finalPath).catch(() => {});
       }
 
@@ -245,27 +236,25 @@ export class BalaBaseFileStorage {
   }
 
   async download(ownerId, projectId, fileId) {
-    const file = this.getFile(
-      ownerId,
-      projectId,
-      fileId
-    );
-
-    if (!file) return null;
+    ownerId = this.validateId(ownerId, "owner ID");
+    projectId = this.validateId(projectId, "project ID");
+    fileId = this.validateId(fileId, "file ID");
 
     const row = this.database.prepare(`
-      SELECT stored_name
+      SELECT *
       FROM stored_files
       WHERE id = ?
         AND owner_id = ?
         AND project_id = ?
     `).get(fileId, ownerId, projectId);
 
+    if (!row) return null;
+
     const path = join(this.storagePath, row.stored_name);
     const data = await readFile(path);
 
     return {
-      file,
+      file: this.mapFile(row),
       data
     };
   }
@@ -283,9 +272,7 @@ export class BalaBaseFileStorage {
         AND project_id = ?
     `).get(fileId, ownerId, projectId);
 
-    if (!row) {
-      return { success: false };
-    }
+    if (!row) return { success: false };
 
     const path = join(this.storagePath, row.stored_name);
 
@@ -309,8 +296,7 @@ export class BalaBaseFileStorage {
 
       return {
         connected: true,
-        provider: "BalaBase File Storage",
-        version: "1.0.0"
+        provider: "BalaBase File Storage"
       };
     } catch {
       return {
@@ -324,16 +310,3 @@ export class BalaBaseFileStorage {
     this.database.close();
   }
 }
-
-function mkdirSyncSafe(path) {
-  const { mkdirSync } = requireFilesystem();
-  mkdirSync(path, { recursive: true });
-}
-
-function requireFilesystem() {
-  return {
-    mkdirSync: (awaitlessMkdirSync)
-  };
-}
-
-import { mkdirSync as awaitlessMkdirSync } from "node:fs";
