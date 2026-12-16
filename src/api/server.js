@@ -1,10 +1,11 @@
 
 /*
  * BALABASE HTTP SERVER
- * Module: Main Backend Server
- * Version: 1.2.0
+ * Module: Independent Backend and Project API
+ * Version: 1.3.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
+ * Runtime: Node.js 22.13+
  */
 
 import { createServer } from "node:http";
@@ -27,20 +28,16 @@ import {
 } from "../core/database.js";
 
 import {
-  SQLiteProjectStore
-} from "../security/sqlite-project-store.js";
-
-import {
-  BalaBaseProjectAuthorization
-} from "../security/project-authorization.js";
-
-import {
   createAuthenticationRoutes
 } from "./auth-routes.js";
 
 import {
   createDatabaseRoutes
 } from "./database-routes.js";
+
+import {
+  createProjectRoutes
+} from "./project-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -71,50 +68,50 @@ if (secureCookies && !ALLOWED_ORIGIN) {
 
 if (!secureCookies && !ALLOWED_ORIGIN) {
   console.warn(
-    "WARNING: Development mode. Configure BALABASE_ALLOWED_ORIGIN."
+    "WARNING: Configure BALABASE_ALLOWED_ORIGIN."
   );
 }
 
-// Initialize authentication.
+// Independent authentication, sessions and project storage.
 const authenticationSystem =
-  new BalaBaseAuthenticationSystem();
+  new BalaBaseAuthenticationSystem({
+    projectDatabase: PROJECTS_PATH
+  });
 
-// Initialize authentication rate protection.
-const authenticationRateLimit =
-  new BalaBaseAuthRateLimit();
-
-// Initialize independent SQLite database storage.
+// Independent database storage.
 const storageAdapter =
   new SQLiteStorageAdapter({
     databasePath: DATABASE_PATH
   });
 
-// Initialize the BalaBase database engine.
 const database =
   new BalaBaseDatabase(storageAdapter);
 
-// Initialize independent project storage.
-const projectStore =
-  new SQLiteProjectStore(PROJECTS_PATH);
+const authenticationRateLimit =
+  new BalaBaseAuthRateLimit();
 
-// Initialize project authorization.
-const projectAuthorization =
-  new BalaBaseProjectAuthorization(projectStore);
-
-// Initialize authentication routes.
 const authenticationHandler =
   createAuthenticationRoutes(authenticationSystem, {
     secureCookies,
     allowedOrigin: ALLOWED_ORIGIN
   });
 
-// Initialize database API routes.
-const databaseHandler =
-  createDatabaseRoutes({
-    database,
-    sessionManager: authenticationSystem.sessionManager,
-    projectAuthorization
-  });
+// Reuse trusted project components from authentication system.
+const projectStore = authenticationSystem.projectStore;
+const projectAuthorization =
+  authenticationSystem.projectAuthorization;
+
+const projectHandler = createProjectRoutes({
+  projectStore,
+  sessionManager: authenticationSystem.sessionManager,
+  projectAuthorization
+});
+
+const databaseHandler = createDatabaseRoutes({
+  database,
+  sessionManager: authenticationSystem.sessionManager,
+  projectAuthorization
+});
 
 let shuttingDown = false;
 
@@ -145,7 +142,6 @@ const server = createServer(
         }, {
           Connection: "close"
         });
-
         return;
       }
 
@@ -161,7 +157,6 @@ const server = createServer(
           success: false,
           error: "Invalid request URL."
         });
-
         return;
       }
 
@@ -176,25 +171,21 @@ const server = createServer(
           }, {
             Allow: "GET"
           });
-
           return;
         }
 
         try {
           const [
             authenticationStatus,
-            databaseStatus,
-            projectStatus
+            databaseStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
-            database.checkConnection(),
-            projectStore.checkConnection()
+            database.checkConnection()
           ]);
 
           const healthy =
             authenticationStatus.success === true &&
-            databaseStatus.connected === true &&
-            projectStatus.success === true;
+            databaseStatus.connected === true;
 
           sendJSON(response, healthy ? 200 : 503, {
             success: healthy,
@@ -203,8 +194,8 @@ const server = createServer(
             databases: {
               users: authenticationStatus.users,
               sessions: authenticationStatus.sessions,
-              database: databaseStatus,
-              projects: projectStatus.success
+              projects: authenticationStatus.projects.success,
+              database: databaseStatus
             }
           });
 
@@ -235,7 +226,6 @@ const server = createServer(
             error: "Request protection is unavailable.",
             code: "RATE_LIMIT_UNAVAILABLE"
           });
-
           return;
         }
 
@@ -265,7 +255,6 @@ const server = createServer(
             },
             headers
           );
-
           return;
         }
 
@@ -273,13 +262,21 @@ const server = createServer(
         return;
       }
 
-      // INDEPENDENT DATABASE API
+      // PROJECT MANAGEMENT API
+      if (
+        pathname === "/api/projects" ||
+        pathname.startsWith("/api/projects/")
+      ) {
+        await projectHandler(request, response);
+        return;
+      }
+
+      // DATABASE API
       if (pathname.startsWith("/api/database/")) {
         await databaseHandler(request, response);
         return;
       }
 
-      // UNKNOWN ENDPOINT
       sendJSON(response, 404, {
         success: false,
         error: "Endpoint not found."
@@ -304,10 +301,7 @@ const server = createServer(
 );
 
 server.on("error", error => {
-  console.error(
-    "BALABASE SERVER ERROR:",
-    error.message
-  );
+  console.error("BALABASE SERVER ERROR:", error.message);
 });
 
 async function shutdown(signal) {
@@ -320,25 +314,20 @@ async function shutdown(signal) {
   );
 
   server.close(() => {
-    const resources = [
-      ["Authentication", authenticationSystem],
-      ["Project storage", projectStore],
-      ["Database storage", storageAdapter]
-    ];
-
     let failed = false;
 
-    for (const [name, resource] of resources) {
-      try {
-        resource.close();
-        console.log(`${name} closed.`);
-      } catch (error) {
-        failed = true;
-        console.error(
-          `${name} shutdown error:`,
-          error.message
-        );
-      }
+    try {
+      authenticationSystem.close();
+    } catch (error) {
+      failed = true;
+      console.error("Authentication shutdown error:", error.message);
+    }
+
+    try {
+      storageAdapter.close();
+    } catch (error) {
+      failed = true;
+      console.error("Database shutdown error:", error.message);
     }
 
     process.exit(failed ? 1 : 0);
@@ -352,15 +341,16 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 
 server.listen(PORT, HOST, () => {
   console.log("------------------------------------");
-  console.log("       BALABASE BACKEND");
+  console.log("          BALABASE BACKEND");
   console.log("------------------------------------");
   console.log(`Host: ${HOST}`);
   console.log(`Port: ${PORT}`);
   console.log("Authentication: Independent SQLite");
-  console.log("Database engine: BalaBase Core");
-  console.log("Database storage: Independent SQLite");
-  console.log("Project storage: Independent SQLite");
+  console.log("Sessions: Independent SQLite");
+  console.log("Projects: Independent SQLite");
+  console.log("Database: BalaBase Core + SQLite");
+  console.log("Project API: Active");
+  console.log("Database API: Active");
   console.log("Project authorization: Active");
-  console.log("Database API: Available");
   console.log("------------------------------------");
 });
