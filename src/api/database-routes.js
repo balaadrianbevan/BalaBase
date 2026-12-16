@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE API ROUTES
  * Module: Database HTTP Endpoints and Project Authorization
- * Version: 1.2.0
+ * Version: 1.3.0
  * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -14,11 +14,7 @@ import { PERMISSIONS } from "../security/permissions.js";
 const MAX_BODY_SIZE = 64 * 1024;
 
 export class DatabaseRouteError extends Error {
-  constructor(
-    message,
-    status = 400,
-    code = "DATABASE_API_ERROR"
-  ) {
+  constructor(message, status = 400, code = "DATABASE_API_ERROR") {
     super(message);
     this.name = "DatabaseRouteError";
     this.status = status;
@@ -32,7 +28,6 @@ function sendJSON(response, status, data) {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff"
   });
-
   response.end(JSON.stringify(data));
 }
 
@@ -149,11 +144,7 @@ function getQueryOptions(searchParams) {
   if (searchParams.has("limit")) {
     const limit = Number(searchParams.get("limit"));
 
-    if (
-      !Number.isInteger(limit) ||
-      limit < 1 ||
-      limit > 100
-    ) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
       throw new DatabaseRouteError(
         "Limit must be between 1 and 100.",
         400,
@@ -193,53 +184,27 @@ function getQueryOptions(searchParams) {
 
 function getRequiredPermission(method, collectionId, recordId, pathname) {
   if (!collectionId) {
-    if (method === "GET") {
-      return PERMISSIONS.COLLECTION_READ;
-    }
-
-    if (method === "POST") {
-      return PERMISSIONS.COLLECTION_CREATE;
-    }
-
+    if (method === "GET") return PERMISSIONS.COLLECTION_READ;
+    if (method === "POST") return PERMISSIONS.COLLECTION_CREATE;
     return null;
   }
 
   if (!recordId && !pathname.endsWith("/records")) {
-    if (method === "GET") {
-      return PERMISSIONS.COLLECTION_READ;
-    }
-
-    if (method === "DELETE") {
-      return PERMISSIONS.COLLECTION_DELETE;
-    }
-
+    if (method === "GET") return PERMISSIONS.COLLECTION_READ;
+    if (method === "DELETE") return PERMISSIONS.COLLECTION_DELETE;
     return null;
   }
 
   if (collectionId && !recordId) {
-    if (method === "GET") {
-      return PERMISSIONS.RECORD_READ;
-    }
-
-    if (method === "POST") {
-      return PERMISSIONS.RECORD_CREATE;
-    }
-
+    if (method === "GET") return PERMISSIONS.RECORD_READ;
+    if (method === "POST") return PERMISSIONS.RECORD_CREATE;
     return null;
   }
 
   if (recordId) {
-    if (method === "GET") {
-      return PERMISSIONS.RECORD_READ;
-    }
-
-    if (method === "PATCH") {
-      return PERMISSIONS.RECORD_UPDATE;
-    }
-
-    if (method === "DELETE") {
-      return PERMISSIONS.RECORD_DELETE;
-    }
+    if (method === "GET") return PERMISSIONS.RECORD_READ;
+    if (method === "PATCH") return PERMISSIONS.RECORD_UPDATE;
+    if (method === "DELETE") return PERMISSIONS.RECORD_DELETE;
   }
 
   return null;
@@ -267,30 +232,29 @@ function getAuthorizationErrorStatus(error) {
 
 export function createDatabaseRoutes(options = {}) {
   const database = options.database;
-  const sessionManager = options.sessionManager;
+  const securityContextAuthenticator =
+    options.securityContextAuthenticator;
   const projectAuthorization = options.projectAuthorization;
 
   if (
     !database ||
-    !sessionManager ||
+    !securityContextAuthenticator ||
     !projectAuthorization
   ) {
     throw new TypeError(
-      "Database, session manager and project authorization are required."
+      "Database, trusted security-context authenticator and project authorization are required."
     );
   }
 
   if (
-    typeof sessionManager.validateSession !== "function"
+    typeof securityContextAuthenticator.authenticateSession !== "function"
   ) {
     throw new TypeError(
-      "A valid session manager is required."
+      "A valid trusted security-context authenticator is required."
     );
   }
 
-  if (
-    typeof projectAuthorization.requireAccess !== "function"
-  ) {
+  if (typeof projectAuthorization.requireAccess !== "function") {
     throw new TypeError(
       "A valid project authorization service is required."
     );
@@ -298,11 +262,7 @@ export function createDatabaseRoutes(options = {}) {
 
   return async function databaseRoutes(request, response) {
     try {
-      const url = new URL(
-        request.url,
-        "http://localhost"
-      );
-
+      const url = new URL(request.url, "http://localhost");
       const method = request.method;
 
       const match = url.pathname.match(
@@ -315,7 +275,6 @@ export function createDatabaseRoutes(options = {}) {
           error: "Database endpoint not found.",
           code: "ENDPOINT_NOT_FOUND"
         });
-
         return;
       }
 
@@ -344,10 +303,31 @@ export function createDatabaseRoutes(options = {}) {
         );
       }
 
-      const identity =
-        await sessionManager.validateSession(token);
+      let securityContext;
 
-      if (!identity || !identity.userId) {
+      try {
+        securityContext =
+          await securityContextAuthenticator.authenticateSession(token);
+      } catch (error) {
+        const status =
+          Number.isInteger(error?.status) &&
+          error.status >= 400 &&
+          error.status <= 599
+            ? error.status
+            : 401;
+
+        throw new DatabaseRouteError(
+          status === 503
+            ? "Session verification is temporarily unavailable."
+            : "Invalid or expired session.",
+          status,
+          status === 503
+            ? "SESSION_VERIFICATION_UNAVAILABLE"
+            : "UNAUTHENTICATED"
+        );
+      }
+
+      if (!securityContext || typeof securityContext !== "object") {
         throw new DatabaseRouteError(
           "Invalid or expired session.",
           401,
@@ -355,20 +335,10 @@ export function createDatabaseRoutes(options = {}) {
         );
       }
 
-      const userId = validateId(
-        identity.userId,
-        "user ID"
-      );
-
-      const projectId = decodePathValue(
-        match[1],
-        "project ID"
-      );
-
+      const projectId = decodePathValue(match[1], "project ID");
       const collectionId = match[2]
         ? decodePathValue(match[2], "collection ID")
         : null;
-
       const recordId = match[3]
         ? decodePathValue(match[3], "record ID")
         : null;
@@ -387,17 +357,15 @@ export function createDatabaseRoutes(options = {}) {
           error: "Method not allowed.",
           code: "METHOD_NOT_ALLOWED"
         });
-
         return;
       }
 
       // 3. Verify project membership and permissions.
-      const access =
-        await projectAuthorization.requireAccess({
-          userId,
-          projectId,
-          permission
-        });
+      const access = await projectAuthorization.requireAccess({
+        securityContext,
+        projectId,
+        permission
+      });
 
       if (
         !access ||
@@ -421,35 +389,30 @@ export function createDatabaseRoutes(options = {}) {
       // 4. Handle collection endpoints.
       if (!collectionId) {
         if (method === "GET") {
-          const collections =
-            await database.listCollections(
-              storageOwnerId,
-              projectId
-            );
+          const collections = await database.listCollections(
+            storageOwnerId,
+            projectId
+          );
 
           sendJSON(response, 200, {
             success: true,
             collections
           });
-
           return;
         }
 
         if (method === "POST") {
           const body = await readJSON(request);
-
-          const collection =
-            await database.createCollection(
-              storageOwnerId,
-              projectId,
-              body
-            );
+          const collection = await database.createCollection(
+            storageOwnerId,
+            projectId,
+            body
+          );
 
           sendJSON(response, 201, {
             success: true,
             collection
           });
-
           return;
         }
       }
@@ -461,18 +424,16 @@ export function createDatabaseRoutes(options = {}) {
         !url.pathname.endsWith("/records")
       ) {
         if (method === "GET") {
-          const collection =
-            await database.getCollection(
-              storageOwnerId,
-              projectId,
-              collectionId
-            );
+          const collection = await database.getCollection(
+            storageOwnerId,
+            projectId,
+            collectionId
+          );
 
           sendJSON(response, 200, {
             success: true,
             collection
           });
-
           return;
         }
 
@@ -487,21 +448,14 @@ export function createDatabaseRoutes(options = {}) {
             success: true,
             message: "Collection deleted."
           });
-
           return;
         }
       }
 
       // 6. Handle collection records.
       if (collectionId && recordId === null) {
-        if (
-          method === "GET" &&
-          url.pathname.endsWith("/records")
-        ) {
-          const query = getQueryOptions(
-            url.searchParams
-          );
-
+        if (method === "GET" && url.pathname.endsWith("/records")) {
+          const query = getQueryOptions(url.searchParams);
           const records = await database.listRecords(
             storageOwnerId,
             projectId,
@@ -513,16 +467,11 @@ export function createDatabaseRoutes(options = {}) {
             success: true,
             records
           });
-
           return;
         }
 
-        if (
-          method === "POST" &&
-          url.pathname.endsWith("/records")
-        ) {
+        if (method === "POST" && url.pathname.endsWith("/records")) {
           const body = await readJSON(request);
-
           const record = await database.createRecord(
             storageOwnerId,
             projectId,
@@ -534,7 +483,6 @@ export function createDatabaseRoutes(options = {}) {
             success: true,
             record
           });
-
           return;
         }
       }
@@ -553,13 +501,11 @@ export function createDatabaseRoutes(options = {}) {
             success: true,
             record
           });
-
           return;
         }
 
         if (method === "PATCH") {
           const body = await readJSON(request);
-
           const record = await database.updateRecord(
             storageOwnerId,
             projectId,
@@ -572,7 +518,6 @@ export function createDatabaseRoutes(options = {}) {
             success: true,
             record
           });
-
           return;
         }
 
@@ -588,7 +533,6 @@ export function createDatabaseRoutes(options = {}) {
             success: true,
             message: "Record deleted."
           });
-
           return;
         }
       }
@@ -598,7 +542,6 @@ export function createDatabaseRoutes(options = {}) {
         error: "Method not allowed.",
         code: "METHOD_NOT_ALLOWED"
       });
-
     } catch (error) {
       if (error instanceof DatabaseRouteError) {
         sendJSON(response, error.status, {
@@ -606,7 +549,6 @@ export function createDatabaseRoutes(options = {}) {
           error: error.message,
           code: error.code
         });
-
         return;
       }
 
@@ -620,7 +562,6 @@ export function createDatabaseRoutes(options = {}) {
             : "Project access could not be completed.",
           code: error.code || "PROJECT_ACCESS_DENIED"
         });
-
         return;
       }
 
@@ -630,7 +571,6 @@ export function createDatabaseRoutes(options = {}) {
           error: "You do not have permission to perform this operation.",
           code: error.code || "PERMISSION_DENIED"
         });
-
         return;
       }
 
