@@ -2,13 +2,9 @@
 /*
  * BALABASE HTTP SERVER
  * Module: Main Backend Server
- * Version: 1.1.0
- * Created: 16 December 2026
- *
+ * Version: 1.2.0
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
- *
- * Runtime: Node.js 22+
  */
 
 import { createServer } from "node:http";
@@ -23,8 +19,28 @@ import {
 } from "../security/auth-rate-limit.js";
 
 import {
+  SQLiteStorageAdapter
+} from "../storage/sqlite-adapter.js";
+
+import {
+  BalaBaseDatabase
+} from "../core/database.js";
+
+import {
+  SQLiteProjectStore
+} from "../security/sqlite-project-store.js";
+
+import {
+  BalaBaseProjectAuthorization
+} from "../security/project-authorization.js";
+
+import {
   createAuthenticationRoutes
 } from "./auth-routes.js";
+
+import {
+  createDatabaseRoutes
+} from "./database-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -34,6 +50,14 @@ const ALLOWED_ORIGIN =
 
 const secureCookies =
   process.env.NODE_ENV === "production";
+
+const DATABASE_PATH =
+  process.env.BALABASE_DATABASE_PATH ||
+  "./data/balabase-database.sqlite";
+
+const PROJECTS_PATH =
+  process.env.BALABASE_PROJECTS_PATH ||
+  "./data/balabase-projects.sqlite";
 
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
   throw new Error("Invalid server port.");
@@ -47,11 +71,11 @@ if (secureCookies && !ALLOWED_ORIGIN) {
 
 if (!secureCookies && !ALLOWED_ORIGIN) {
   console.warn(
-    "WARNING: Development mode. Set BALABASE_ALLOWED_ORIGIN before testing browser requests."
+    "WARNING: Development mode. Configure BALABASE_ALLOWED_ORIGIN."
   );
 }
 
-// Initialize authentication system.
+// Initialize authentication.
 const authenticationSystem =
   new BalaBaseAuthenticationSystem();
 
@@ -59,11 +83,37 @@ const authenticationSystem =
 const authenticationRateLimit =
   new BalaBaseAuthRateLimit();
 
+// Initialize independent SQLite database storage.
+const storageAdapter =
+  new SQLiteStorageAdapter({
+    databasePath: DATABASE_PATH
+  });
+
+// Initialize the BalaBase database engine.
+const database =
+  new BalaBaseDatabase(storageAdapter);
+
+// Initialize independent project storage.
+const projectStore =
+  new SQLiteProjectStore(PROJECTS_PATH);
+
+// Initialize project authorization.
+const projectAuthorization =
+  new BalaBaseProjectAuthorization(projectStore);
+
 // Initialize authentication routes.
 const authenticationHandler =
   createAuthenticationRoutes(authenticationSystem, {
     secureCookies,
     allowedOrigin: ALLOWED_ORIGIN
+  });
+
+// Initialize database API routes.
+const databaseHandler =
+  createDatabaseRoutes({
+    database,
+    sessionManager: authenticationSystem.sessionManager,
+    projectAuthorization
   });
 
 let shuttingDown = false;
@@ -99,7 +149,6 @@ const server = createServer(
         return;
       }
 
-      // Parse the requested URL safely.
       let requestURL;
 
       try {
@@ -118,7 +167,7 @@ const server = createServer(
 
       const pathname = requestURL.pathname;
 
-      // Health endpoint.
+      // HEALTH CHECK
       if (pathname === "/health") {
         if (request.method !== "GET") {
           sendJSON(response, 405, {
@@ -132,16 +181,31 @@ const server = createServer(
         }
 
         try {
-          const databaseStatus =
-            await authenticationSystem.checkConnection();
+          const [
+            authenticationStatus,
+            databaseStatus,
+            projectStatus
+          ] = await Promise.all([
+            authenticationSystem.checkConnection(),
+            database.checkConnection(),
+            projectStore.checkConnection()
+          ]);
 
-          const healthy = databaseStatus.success;
+          const healthy =
+            authenticationStatus.success === true &&
+            databaseStatus.connected === true &&
+            projectStatus.success === true;
 
           sendJSON(response, healthy ? 200 : 503, {
             success: healthy,
             service: "BalaBase",
             status: healthy ? "operational" : "degraded",
-            databases: databaseStatus
+            databases: {
+              users: authenticationStatus.users,
+              sessions: authenticationStatus.sessions,
+              database: databaseStatus,
+              projects: projectStatus.success
+            }
           });
 
         } catch {
@@ -155,11 +219,8 @@ const server = createServer(
         return;
       }
 
-      // Authentication API.
+      // AUTHENTICATION API
       if (pathname.startsWith("/api/auth/")) {
-
-        // Apply rate limits using the normalized path.
-        // This also prevents query strings from bypassing limits.
         let rateLimitResult;
 
         try {
@@ -178,7 +239,6 @@ const server = createServer(
           return;
         }
 
-        // Reject excessive requests.
         if (rateLimitResult.limited) {
           const headers = {};
 
@@ -210,11 +270,16 @@ const server = createServer(
         }
 
         await authenticationHandler(request, response);
-
         return;
       }
 
-      // Unknown route.
+      // INDEPENDENT DATABASE API
+      if (pathname.startsWith("/api/database/")) {
+        await databaseHandler(request, response);
+        return;
+      }
+
+      // UNKNOWN ENDPOINT
       sendJSON(response, 404, {
         success: false,
         error: "Endpoint not found."
@@ -255,21 +320,28 @@ async function shutdown(signal) {
   );
 
   server.close(() => {
-    try {
-      authenticationSystem.close();
+    const resources = [
+      ["Authentication", authenticationSystem],
+      ["Project storage", projectStore],
+      ["Database storage", storageAdapter]
+    ];
 
-      console.log("BalaBase databases closed.");
+    let failed = false;
 
-      process.exit(0);
-
-    } catch (error) {
-      console.error(
-        "Shutdown error:",
-        error.message
-      );
-
-      process.exit(1);
+    for (const [name, resource] of resources) {
+      try {
+        resource.close();
+        console.log(`${name} closed.`);
+      } catch (error) {
+        failed = true;
+        console.error(
+          `${name} shutdown error:`,
+          error.message
+        );
+      }
     }
+
+    process.exit(failed ? 1 : 0);
   });
 
   server.closeIdleConnections();
@@ -284,8 +356,11 @@ server.listen(PORT, HOST, () => {
   console.log("------------------------------------");
   console.log(`Host: ${HOST}`);
   console.log(`Port: ${PORT}`);
-  console.log("Authentication API: Available");
-  console.log("Authentication Rate Limiting: Active");
-  console.log("Database: Independent SQLite");
+  console.log("Authentication: Independent SQLite");
+  console.log("Database engine: BalaBase Core");
+  console.log("Database storage: Independent SQLite");
+  console.log("Project storage: Independent SQLite");
+  console.log("Project authorization: Active");
+  console.log("Database API: Available");
   console.log("------------------------------------");
 });
