@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION RECOVERY API
  * Module: Secure Authenticated Recovery Routes
- * Version: 1.2.0
+ * Version: 1.3.0
  * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -13,13 +13,18 @@
  * - Registered project permissions.
  * - Deny-by-default authorization.
  * - Tenant and project isolation.
+ * - Authenticated authorization-denial auditing.
  * - Mandatory pre-operation audit.
  * - Successful and failed outcome auditing.
+ * - Visible audit failure reporting.
  * - No automatic migration retries.
  * - No source deletion or shard rerouting.
  */
 
 import { PERMISSIONS } from "../security/permissions.js";
+import {
+  getTrustedUserId
+} from "../security/security-context.js";
 
 export class DatabaseShardMigrationRecoveryRoutesError
   extends Error {
@@ -110,6 +115,8 @@ function readCookie(header, cookieName) {
 function mapError(error) {
   const code = error?.code || "RECOVERY_API_ERROR";
 
+  let mapped;
+
   if (
     error?.status === 401 ||
     [
@@ -121,7 +128,7 @@ function mapError(error) {
       "IDENTITY_VERIFICATION_FAILED"
     ].includes(code)
   ) {
-    return {
+    mapped = {
       status: 401,
       body: {
         success: false,
@@ -129,16 +136,14 @@ function mapError(error) {
         code
       }
     };
-  }
-
-  if (
+  } else if (
     [
       "PROJECT_ACCESS_DENIED",
       "PERMISSION_DENIED",
       "RECOVERY_NOT_AUTHORIZED"
     ].includes(code)
   ) {
-    return {
+    mapped = {
       status: 403,
       body: {
         success: false,
@@ -146,15 +151,13 @@ function mapError(error) {
         code
       }
     };
-  }
-
-  if (
+  } else if (
     [
       "PROJECT_NOT_FOUND",
       "HISTORY_NOT_FOUND"
     ].includes(code)
   ) {
-    return {
+    mapped = {
       status: 404,
       body: {
         success: false,
@@ -162,16 +165,14 @@ function mapError(error) {
         code
       }
     };
-  }
-
-  if (
+  } else if (
     [
       "NOT_RECOVERABLE",
       "HISTORY_CHANGED",
       "RECOVERY_ALREADY_RUNNING"
     ].includes(code)
   ) {
-    return {
+    mapped = {
       status: 409,
       body: {
         success: false,
@@ -179,16 +180,14 @@ function mapError(error) {
         code
       }
     };
-  }
-
-  if (
+  } else if (
     [
       "INVALID_INPUT",
       "INVALID_PROJECT_ID",
       "INVALID_PERMISSION"
     ].includes(code)
   ) {
-    return {
+    mapped = {
       status: 400,
       body: {
         success: false,
@@ -196,9 +195,7 @@ function mapError(error) {
         code
       }
     };
-  }
-
-  if (
+  } else if (
     [
       "SESSION_VERIFICATION_FAILED",
       "SECURITY_CONTEXT_UNAVAILABLE",
@@ -210,7 +207,7 @@ function mapError(error) {
       "RECOVERY_SUCCEEDED_AUDIT_FAILED"
     ].includes(code)
   ) {
-    return {
+    mapped = {
       status: 503,
       body: {
         success: false,
@@ -218,16 +215,25 @@ function mapError(error) {
         code
       }
     };
+  } else {
+    mapped = {
+      status: 500,
+      body: {
+        success: false,
+        error: "Migration recovery operation failed.",
+        code
+      }
+    };
   }
 
-  return {
-    status: 500,
-    body: {
-      success: false,
-      error: "Migration recovery operation failed.",
-      code
-    }
-  };
+  if (error?.auditRecorded === false) {
+    mapped.body.auditWarning =
+      "The security event could not be recorded.";
+
+    mapped.body.auditRecorded = false;
+  }
+
+  return mapped;
 }
 
 export function createDatabaseShardMigrationRecoveryRoutes(
@@ -238,6 +244,7 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     securityContext,
     projectAuthorization,
     auditWriter,
+    onAuditFailure = null,
     cookieName = "balabase_session"
   } = options;
 
@@ -286,6 +293,16 @@ export function createDatabaseShardMigrationRecoveryRoutes(
   }
 
   if (
+    onAuditFailure !== null &&
+    typeof onAuditFailure !== "function"
+  ) {
+    throw new DatabaseShardMigrationRecoveryRoutesError(
+      "Audit failure reporter must be a function.",
+      "INVALID_AUDIT_FAILURE_REPORTER"
+    );
+  }
+
+  if (
     typeof cookieName !== "string" ||
     cookieName.trim() === ""
   ) {
@@ -293,6 +310,24 @@ export function createDatabaseShardMigrationRecoveryRoutes(
       "A valid session cookie name is required.",
       "COOKIE_NAME_REQUIRED"
     );
+  }
+
+  async function reportAuditFailure(details, error) {
+    if (!onAuditFailure) {
+      return false;
+    }
+
+    try {
+      await onAuditFailure({
+        ...details,
+        errorCode: error?.code || "AUDIT_WRITE_FAILED",
+        occurredAt: new Date().toISOString()
+      });
+
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function authenticate(request) {
@@ -346,37 +381,9 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     }
   }
 
-  async function authorize(
-    context,
-    projectId,
-    permission
-  ) {
-    const result =
-      await projectAuthorization.requireAccess({
-        securityContext: context,
-        projectId,
-        permission
-      });
-
-    if (
-      !result ||
-      result.authorized !== true ||
-      typeof result.userId !== "string" ||
-      result.projectId !== projectId
-    ) {
-      throw new DatabaseShardMigrationRecoveryRoutesError(
-        "Project access denied.",
-        "PROJECT_ACCESS_DENIED",
-        403
-      );
-    }
-
-    return result;
-  }
-
   async function writeAudit({
     eventType,
-    access,
+    actorUserId,
     projectId,
     planId,
     permission,
@@ -384,9 +391,9 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     outcome,
     errorCode
   }) {
-    await auditWriter.write({
+    return auditWriter.write({
       eventType,
-      actorUserId: access.userId,
+      actorUserId,
       projectId,
       resourceId: planId,
       permission,
@@ -398,6 +405,108 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         recordedAt: new Date().toISOString()
       }
     });
+  }
+
+  function isAuthorizationDenial(error) {
+    return [
+      "PROJECT_ACCESS_DENIED",
+      "PERMISSION_DENIED",
+      "RECOVERY_NOT_AUTHORIZED"
+    ].includes(error?.code);
+  }
+
+  async function authorize(
+    context,
+    projectId,
+    permission,
+    resourceId
+  ) {
+    try {
+      const result =
+        await projectAuthorization.requireAccess({
+          securityContext: context,
+          projectId,
+          permission
+        });
+
+      if (
+        !result ||
+        result.authorized !== true ||
+        typeof result.userId !== "string" ||
+        result.projectId !== projectId
+      ) {
+        throw new DatabaseShardMigrationRecoveryRoutesError(
+          "Project access denied.",
+          "PROJECT_ACCESS_DENIED",
+          403
+        );
+      }
+
+      /*
+       * Independently confirm that the returned identity
+       * matches the genuine, unexpired security context.
+       */
+      const trustedUserId = getTrustedUserId(context);
+
+      if (
+        !trustedUserId ||
+        trustedUserId !== result.userId
+      ) {
+        throw new DatabaseShardMigrationRecoveryRoutesError(
+          "Trusted identity verification failed.",
+          "IDENTITY_VERIFICATION_FAILED",
+          401
+        );
+      }
+
+      return result;
+
+    } catch (error) {
+      /*
+       * Record denials only when a genuine context
+       * provides a verifiable authenticated actor.
+       *
+       * Never invent actor identities.
+       */
+
+      if (isAuthorizationDenial(error)) {
+        const actorUserId = getTrustedUserId(context);
+
+        if (actorUserId) {
+          let auditRecorded = true;
+
+          try {
+            await writeAudit({
+              eventType:
+                "DATABASE_SHARD_MIGRATION_RECOVERY_DENIED",
+              actorUserId,
+              projectId,
+              planId: resourceId || "project-recovery",
+              permission,
+              decision: "DENIED",
+              outcome: "DENIED",
+              errorCode: error.code
+            });
+          } catch (auditError) {
+            auditRecorded = false;
+
+            await reportAuditFailure({
+              eventType:
+                "DATABASE_SHARD_MIGRATION_RECOVERY_DENIED",
+              actorUserId,
+              projectId,
+              resourceId: resourceId || "project-recovery"
+            }, auditError);
+          }
+
+          if (!auditRecorded) {
+            error.auditRecorded = false;
+          }
+        }
+      }
+
+      throw error;
+    }
   }
 
   async function handle(request, response) {
@@ -473,8 +582,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
 
       /*
        * LIST RECOVERABLE MIGRATIONS
-       *
-       * GET /api/database/projects/:projectId/migration-recovery
        */
 
       if (
@@ -485,7 +592,8 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         const access = await authorize(
           context,
           projectId,
-          PERMISSIONS.PROJECT_READ
+          PERMISSIONS.PROJECT_READ,
+          "project-recovery"
         );
 
         const records =
@@ -504,8 +612,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
 
       /*
        * INSPECT MIGRATION
-       *
-       * GET .../migration-recovery/inspect/:planId
        */
 
       if (
@@ -516,7 +622,8 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         const access = await authorize(
           context,
           projectId,
-          PERMISSIONS.PROJECT_READ
+          PERMISSIONS.PROJECT_READ,
+          planId
         );
 
         const history =
@@ -550,10 +657,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
 
       /*
        * RECONCILE MIGRATION
-       *
-       * POST .../migration-recovery/reconcile/:planId
-       *
-       * PROJECT_UPDATE is required.
        */
 
       if (
@@ -566,7 +669,8 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         const access = await authorize(
           context,
           projectId,
-          permission
+          permission,
+          planId
         );
 
         const history =
@@ -588,23 +692,32 @@ export function createDatabaseShardMigrationRecoveryRoutes(
 
         /*
          * STEP 1:
-         * Record authorization before allowing recovery.
+         * Mandatory authorization audit.
          *
-         * If this fails, reconciliation is blocked.
+         * Recovery is blocked if this event cannot
+         * be persistently recorded.
          */
 
         try {
           await writeAudit({
             eventType:
               "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
-            access,
+            actorUserId: access.userId,
             projectId,
             planId,
             permission,
             decision: "AUTHORIZED",
             outcome: "REQUESTED"
           });
-        } catch {
+        } catch (auditError) {
+          await reportAuditFailure({
+            eventType:
+              "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+            actorUserId: access.userId,
+            projectId,
+            resourceId: planId
+          }, auditError);
+
           throw new DatabaseShardMigrationRecoveryRoutesError(
             "Recovery audit recording failed.",
             "AUDIT_WRITE_FAILED",
@@ -615,8 +728,7 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         /*
          * STEP 2:
          * Execute the existing recovery manager.
-         *
-         * No automatic retry is performed.
+         * No automatic retries are performed.
          */
 
         let result;
@@ -631,16 +743,14 @@ export function createDatabaseShardMigrationRecoveryRoutes(
           /*
            * STEP 3:
            * Record the failed recovery.
-           *
-           * Preserve the original recovery error if
-           * the outcome audit write also fails.
+           * Preserve the original recovery error.
            */
 
           try {
             await writeAudit({
               eventType:
                 "DATABASE_SHARD_MIGRATION_RECOVERY_FAILED",
-              access,
+              actorUserId: access.userId,
               projectId,
               planId,
               permission,
@@ -650,8 +760,21 @@ export function createDatabaseShardMigrationRecoveryRoutes(
                 recoveryError?.code ||
                 "RECOVERY_OPERATION_FAILED"
             });
-          } catch {
-            // Preserve the original recovery error.
+          } catch (auditError) {
+            await reportAuditFailure({
+              eventType:
+                "DATABASE_SHARD_MIGRATION_RECOVERY_FAILED",
+              actorUserId: access.userId,
+              projectId,
+              resourceId: planId
+            }, auditError);
+
+            /*
+             * Preserve the original recovery error
+             * while making the missing audit visible.
+             */
+
+            recoveryError.auditRecorded = false;
           }
 
           throw recoveryError;
@@ -668,21 +791,23 @@ export function createDatabaseShardMigrationRecoveryRoutes(
           await writeAudit({
             eventType:
               "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED",
-            access,
+            actorUserId: access.userId,
             projectId,
             planId,
             permission,
             decision: "AUTHORIZED",
             outcome: "SUCCEEDED"
           });
-        } catch {
-          /*
-           * Recovery already succeeded.
-           * Never pretend that it failed.
-           * Explicitly report the missing outcome audit.
-           */
-
+        } catch (auditError) {
           outcomeAuditRecorded = false;
+
+          await reportAuditFailure({
+            eventType:
+              "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED",
+            actorUserId: access.userId,
+            projectId,
+            resourceId: planId
+          }, auditError);
         }
 
         return sendJSON(response, 200, {
