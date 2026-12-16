@@ -1,13 +1,4 @@
 
-/*
- * BALABASE FILE STORAGE QUOTA INTEGRATION TESTS
- * Version: 1.0.0
- * Created: 16 December 2026
- *
- * Copyright (c) 2026 BALABASE
- * FOR THE GLORY OF YAHUAH
- */
-
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -30,7 +21,11 @@ function createFixture() {
   const fileStorage = {
     async upload(input) {
       calls.push(["upload", input.data.length]);
-      return { ...file };
+
+      return {
+        ...file,
+        size: input.data.length
+      };
     },
 
     getFile() {
@@ -51,7 +46,10 @@ function createFixture() {
   const quota = {
     async reserveUpload(input) {
       calls.push(["reserveUpload", input.size]);
-      return { reservationId: "reservation-1" };
+
+      return {
+        reservationId: "reservation-1"
+      };
     },
 
     async commitUpload(id) {
@@ -94,7 +92,11 @@ test("reserves quota before uploading a file", async () => {
 
   assert.deepEqual(
     fixture.calls.map(call => call[0]),
-    ["reserveUpload", "upload", "commitUpload"]
+    [
+      "reserveUpload",
+      "upload",
+      "commitUpload"
+    ]
   );
 });
 
@@ -129,7 +131,8 @@ test("cancels reservation when file upload fails", async () => {
       filename: "document.txt",
       data: Buffer.alloc(500)
     }),
-    error => error.code === "UPLOAD_FINALIZATION_FAILED"
+    error =>
+      error.code === "UPLOAD_FINALIZATION_FAILED"
   );
 
   assert.ok(
@@ -208,11 +211,10 @@ test("preserves other file storage methods", () => {
   const fixture = createFixture();
 
   assert.deepEqual(
-    fixture.storage.listFiles("owner-1", "project-1"),
+    fixture.storage.listFiles(
+      "owner-1",
+      "project-1"
+    ),
     [fixture.file]
   );
 });
-
-console.log(
-  "BALABASE FILE STORAGE QUOTA INTEGRATION TESTS"
-);
