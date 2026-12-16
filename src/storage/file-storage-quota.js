@@ -2,7 +2,7 @@
 /*
  * BALABASE FILE STORAGE QUOTA ENGINE
  * Module: Project and Owner-Wide Storage Limits
- * Version: 1.1.0
+ * Version: 1.1.1
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -148,10 +148,7 @@ export class BalaBaseFileStorageQuota {
   }
 
   validateLimit(value, label) {
-    if (
-      !Number.isSafeInteger(value) ||
-      value < 1
-    ) {
+    if (!Number.isSafeInteger(value) || value < 1) {
       throw new FileStorageQuotaError(
         `Invalid ${label}.`,
         "INVALID_QUOTA_LIMIT"
@@ -162,10 +159,7 @@ export class BalaBaseFileStorageQuota {
   }
 
   validateSize(value) {
-    if (
-      !Number.isSafeInteger(value) ||
-      value < 1
-    ) {
+    if (!Number.isSafeInteger(value) || value < 1) {
       throw new FileStorageQuotaError(
         "File size must be a positive safe integer.",
         "INVALID_FILE_SIZE"
@@ -612,6 +606,7 @@ export class BalaBaseFileStorageQuota {
 
       return {
         success: true,
+        expiredReservations: expired.length,
         cleanedReservations: expired.length
       };
     } catch (error) {
@@ -623,7 +618,6 @@ export class BalaBaseFileStorageQuota {
   commitUpload(reservationId) {
     reservationId = this.validateId(reservationId, "reservation ID");
 
-    // Clean expired reservations first, outside the commit transaction.
     this.cleanupExpiredReservations();
 
     this.database.exec("BEGIN IMMEDIATE");
@@ -837,7 +831,11 @@ export class BalaBaseFileStorageQuota {
       this.ensureUsage(ownerId, projectId);
 
       const current = this.database.prepare(`
-        SELECT reserved_bytes, reserved_files
+        SELECT
+          used_bytes,
+          used_files,
+          reserved_bytes,
+          reserved_files
         FROM project_file_usage
         WHERE owner_id = ? AND project_id = ?
       `).get(ownerId, projectId);
@@ -858,20 +856,10 @@ export class BalaBaseFileStorageQuota {
       const ownerQuota = this.getOwnerQuota(ownerId);
 
       const otherProjectBytes =
-        ownerUsage.usedBytes - (
-          this.database.prepare(`
-            SELECT used_bytes FROM project_file_usage
-            WHERE owner_id = ? AND project_id = ?
-          `).get(ownerId, projectId).used_bytes
-        );
+        ownerUsage.usedBytes - current.used_bytes;
 
       const otherProjectFiles =
-        ownerUsage.usedFiles - (
-          this.database.prepare(`
-            SELECT used_files FROM project_file_usage
-            WHERE owner_id = ? AND project_id = ?
-          `).get(ownerId, projectId).used_files
-        );
+        ownerUsage.usedFiles - current.used_files;
 
       if (
         otherProjectBytes + usedBytes + ownerUsage.reservedBytes >
