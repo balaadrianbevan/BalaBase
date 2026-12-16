@@ -1,0 +1,176 @@
+/*
+ * BALABASE FILE STORAGE TESTS
+ * Version: 1.0.0
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BalaBaseFileStorage } from "./file-storage.js";
+
+const directory = await mkdtemp(
+  join(tmpdir(), "balabase-files-test-")
+);
+
+const storage = new BalaBaseFileStorage({
+  databasePath: join(directory, "files.sqlite"),
+  storagePath: join(directory, "uploads")
+});
+
+let passed = 0;
+let failed = 0;
+
+function test(name, callback) {
+  try {
+    callback();
+    console.log(`PASS: ${name}`);
+    passed++;
+  } catch (error) {
+    console.error(`FAIL: ${name}`);
+    console.error(error);
+    failed++;
+  }
+}
+
+async function run() {
+  let uploaded;
+
+  try {
+    test("Connect to the file metadata database", () => {
+      assert.equal(storage.checkConnection().connected, true);
+    });
+
+    uploaded = await storage.upload({
+      ownerId: "owner-1",
+      projectId: "project-1",
+      filename: "hello.txt",
+      contentType: "text/plain",
+      data: Buffer.from("BalaBase file storage")
+    });
+
+    test("Upload a file and create metadata", () => {
+      assert.ok(uploaded.id);
+      assert.equal(uploaded.name, "hello.txt");
+      assert.equal(uploaded.size, 21);
+    });
+
+    test("List files belonging to a project", () => {
+      const files = storage.listFiles("owner-1", "project-1");
+      assert.equal(files.length, 1);
+      assert.equal(files[0].id, uploaded.id);
+    });
+
+    test("Prevent files appearing in another project", () => {
+      assert.equal(
+        storage.listFiles("owner-1", "project-2").length,
+        0
+      );
+    });
+
+    test("Prevent files appearing under another owner", () => {
+      assert.equal(
+        storage.listFiles("owner-2", "project-1").length,
+        0
+      );
+    });
+
+    const downloaded = await storage.download(
+      "owner-1",
+      "project-1",
+      uploaded.id
+    );
+
+    test("Download the original file contents", () => {
+      assert.equal(
+        downloaded.data.toString(),
+        "BalaBase file storage"
+      );
+    });
+
+    test("Reject empty files", async () => {
+      await assert.rejects(
+        storage.upload({
+          ownerId: "owner-1",
+          projectId: "project-1",
+          filename: "empty.txt",
+          contentType: "text/plain",
+          data: Buffer.alloc(0)
+        }),
+        /Empty files/
+      );
+    });
+
+    test("Reject files exceeding the size limit", async () => {
+      await assert.rejects(
+        storage.upload({
+          ownerId: "owner-1",
+          projectId: "project-1",
+          filename: "large.bin",
+          contentType: "application/octet-stream",
+          data: Buffer.alloc(10 * 1024 * 1024 + 1)
+        }),
+        /10 MB/
+      );
+    });
+
+    test("Sanitize path-like file names", async () => {
+      const file = await storage.upload({
+        ownerId: "owner-1",
+        projectId: "project-1",
+        filename: "../../safe.txt",
+        contentType: "text/plain",
+        data: Buffer.from("safe")
+      });
+
+      assert.equal(file.name, "safe.txt");
+    });
+
+    test("Delete a file", async () => {
+      const result = await storage.deleteFile(
+        "owner-1",
+        "project-1",
+        uploaded.id
+      );
+
+      assert.equal(result.success, true);
+      assert.equal(
+        storage.getFile("owner-1", "project-1", uploaded.id),
+        null
+      );
+    });
+
+    test("Reject deletion from the wrong project", async () => {
+      const result = await storage.deleteFile(
+        "owner-1",
+        "project-2",
+        uploaded.id
+      );
+
+      assert.equal(result.success, false);
+    });
+
+  } catch (error) {
+    console.error("FILE STORAGE TEST ERROR:", error);
+    failed++;
+  } finally {
+    storage.close();
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+
+  console.log("\nBALABASE FILE STORAGE TEST RESULTS");
+  console.log(`Passed: ${passed}`);
+  console.log(`Failed: ${failed}`);
+
+  if (failed > 0) {
+    process.exitCode = 1;
+  } else {
+    console.log("ALL FILE STORAGE TESTS PASSED");
+  }
+}
+
+await run();
