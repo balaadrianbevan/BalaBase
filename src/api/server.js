@@ -2,7 +2,7 @@
 /*
  * BALABASE HTTP SERVER
  * Module: Independent Backend, Project and File Storage APIs
- * Version: 1.6.0
+ * Version: 1.7.0
  * Updated: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -175,15 +175,24 @@ const projectStore =
 const projectAuthorization =
   authenticationSystem.projectAuthorization;
 
+// Legacy session interface remains available
+// for the database and file-storage routes until
+// those routes are migrated to trusted contexts.
 const sessionManager =
   authenticationSystem.sessionManager;
+
+// Restricted trusted-context interface for
+// project routes. The raw session manager is
+// not passed to the project route handler.
+const securityContextAuthenticator =
+  authenticationSystem.securityContextAuthenticator;
 
 // PROJECT API
 
 const projectHandler =
   createProjectRoutes({
     projectStore,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization
   });
 
