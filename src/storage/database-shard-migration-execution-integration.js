@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTION INTEGRATION
  * Module: Coordinated Execution and Durable Outcome Receipts
- * Version: 1.1.0
+ * Version: 1.1.1
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -10,8 +10,9 @@
  * SECURITY:
  * - Persistent execution claim required.
  * - Fencing ownership exposed to executor.
- * - External outcome persistence required.
- * - Coordinator completion receipt required.
+ * - External outcome persistence before release.
+ * - Durable coordinator completion receipt.
+ * - Atomic receipt and claim release.
  * - Failed persistence leaves claim active.
  * - No automatic takeover or migration replay.
  */
@@ -64,7 +65,7 @@ export class DatabaseShardMigrationExecutionIntegration {
 
     if (typeof persistOutcome !== "function") {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "A durable external outcome persistence callback is required.",
+        "A durable outcome persistence callback is required.",
         "INVALID_OUTCOME_PERSISTENCE"
       );
     }
@@ -74,7 +75,11 @@ export class DatabaseShardMigrationExecutionIntegration {
     this.persistOutcome = persistOutcome;
   }
 
-  async execute({ planId, ownerId, context = {} } = {}) {
+  async execute({
+    planId,
+    ownerId,
+    context = {}
+  } = {}) {
     if (!validId(planId) || !validId(ownerId)) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
         "Valid plan and owner IDs are required.",
@@ -130,6 +135,11 @@ export class DatabaseShardMigrationExecutionIntegration {
       executionError = error;
     }
 
+    /*
+     * A failed execution is recorded as uncertain because an
+     * error does not necessarily prove that no destination
+     * changes were committed.
+     */
     const outcome = executionError
       ? {
           planId,
@@ -155,22 +165,27 @@ export class DatabaseShardMigrationExecutionIntegration {
         };
 
     /*
-     * Persist the external history record while ownership is
-     * still active. A failure leaves the claim untouched.
+     * Step 1:
+     * Persist the external outcome while the execution claim
+     * remains active.
      */
     try {
       await this.persistOutcome(outcome);
     } catch (error) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "External outcome persistence failed. The execution claim remains active.",
+        "Outcome persistence failed. The execution claim remains active.",
         "OUTCOME_PERSISTENCE_FAILED",
         error
       );
     }
 
     /*
-     * The coordinator stores its own durable completion receipt
-     * and deletes the claim atomically.
+     * Step 2:
+     * Write the coordinator's durable completion receipt and
+     * remove the active claim in one SQLite transaction.
+     *
+     * IMPORTANT:
+     * Pass the actual outcome object, never a boolean flag.
      */
     try {
       this.coordinator.release({
@@ -179,24 +194,40 @@ export class DatabaseShardMigrationExecutionIntegration {
       });
     } catch (error) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "External outcome was persisted, but the coordinator receipt could not be committed. The claim remains active.",
-        "COMPLETION_RECEIPT_FAILED",
+        "Outcome was externally persisted, but the coordinator receipt could not be committed. The claim remains active.",
+        "CLAIM_RELEASE_FAILED",
         error
       );
     }
 
-    const receipt = this.coordinator.getCompletion(
-      planId,
-      claim.fencingToken
-    );
+    /*
+     * Step 3:
+     * Verify the durable receipt after the transaction.
+     */
+    let receipt;
+
+    try {
+      receipt = this.coordinator.getCompletion(
+        planId,
+        claim.fencingToken
+      );
+    } catch (error) {
+      throw new DatabaseShardMigrationExecutionIntegrationError(
+        "Could not verify the coordinator completion receipt.",
+        "COMPLETION_RECEIPT_VERIFICATION_FAILED",
+        error
+      );
+    }
 
     if (
       !receipt ||
+      receipt.planId !== planId ||
       receipt.ownerId !== ownerId ||
+      receipt.fencingToken !== claim.fencingToken ||
       receipt.outcomeStatus !== outcome.status
     ) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "The durable completion receipt could not be verified.",
+        "The durable completion receipt did not match the execution.",
         "COMPLETION_RECEIPT_VERIFICATION_FAILED"
       );
     }
