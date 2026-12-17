@@ -1,15 +1,19 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTOR
- * Module: Transactional Shard Data Transfer
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Fenced Transactional Shard Data Transfer
+ * Version: 1.1.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
- * Source records are preserved.
- * Automatic routing changes are disabled.
+ * SECURITY:
+ * - Execution ownership fencing.
+ * - Ownership verification before critical operations.
+ * - Transactional destination writes.
+ * - Source records are preserved.
+ * - Automatic routing changes are disabled.
  */
 
 import { createHash } from "node:crypto";
@@ -26,6 +30,33 @@ function checksum(collections, records) {
   return createHash("sha256")
     .update(JSON.stringify({ collections, records }))
     .digest("hex");
+}
+
+function assertFence(assertOwnership) {
+  if (typeof assertOwnership !== "function") {
+    throw new DatabaseShardMigrationExecutorError(
+      "A valid execution ownership check is required.",
+      "EXECUTION_FENCE_REQUIRED"
+    );
+  }
+
+  const result = assertOwnership();
+
+  if (result === false) {
+    throw new DatabaseShardMigrationExecutorError(
+      "Migration execution ownership has been lost.",
+      "EXECUTION_OWNERSHIP_LOST"
+    );
+  }
+
+  if (result && typeof result.then === "function") {
+    throw new DatabaseShardMigrationExecutorError(
+      "Execution ownership checks must be synchronous.",
+      "ASYNC_EXECUTION_FENCE_NOT_SUPPORTED"
+    );
+  }
+
+  return true;
 }
 
 function readTenantData(database, userId, projectId) {
@@ -65,7 +96,7 @@ function readTenantData(database, userId, projectId) {
   return { collections, records };
 }
 
-function insertTenantData(database, data) {
+function insertTenantData(database, data, assertOwnership) {
   const insertCollection = database.prepare(`
     INSERT INTO database_collections (
       id,
@@ -96,6 +127,8 @@ function insertTenantData(database, data) {
   `);
 
   for (const collection of data.collections) {
+    assertFence(assertOwnership);
+
     insertCollection.run(
       collection.id,
       collection.user_id,
@@ -111,6 +144,8 @@ function insertTenantData(database, data) {
   }
 
   for (const record of data.records) {
+    assertFence(assertOwnership);
+
     insertRecord.run(
       record.id,
       record.collection_id,
@@ -322,7 +357,7 @@ export class DatabaseShardMigrationExecutor {
     return shardAdapter.database;
   }
 
-  async executeMigration(planId) {
+  async executeMigration(planId, options = {}) {
     this.ensureOpen();
 
     if (typeof planId !== "string" || !planId.trim()) {
@@ -333,6 +368,14 @@ export class DatabaseShardMigrationExecutor {
     }
 
     const id = planId.trim();
+    const assertOwnership = options?.assertOwnership;
+
+    if (typeof assertOwnership !== "function") {
+      throw new DatabaseShardMigrationExecutorError(
+        "Migration execution requires a trusted ownership check.",
+        "EXECUTION_FENCE_REQUIRED"
+      );
+    }
 
     if (this.executions.has(id)) {
       throw new DatabaseShardMigrationExecutorError(
@@ -340,6 +383,9 @@ export class DatabaseShardMigrationExecutor {
         "MIGRATION_ALREADY_EXECUTED"
       );
     }
+
+    // Verify ownership before loading or validating execution state.
+    assertFence(assertOwnership);
 
     const plan = this.manager.getPlan(id);
 
@@ -351,6 +397,9 @@ export class DatabaseShardMigrationExecutor {
     }
 
     const validation = await this.manager.validatePlan(id);
+
+    // Ownership may have changed while asynchronous validation ran.
+    assertFence(assertOwnership);
 
     if (!validation.valid) {
       throw new DatabaseShardMigrationExecutorError(
@@ -390,6 +439,9 @@ export class DatabaseShardMigrationExecutor {
     let destinationCommitted = false;
 
     try {
+      // Fence immediately before starting the source transaction.
+      assertFence(assertOwnership);
+
       // Hold a consistent source read snapshot.
       sourceDatabase.exec("BEGIN");
       sourceTransactionStarted = true;
@@ -412,6 +464,9 @@ export class DatabaseShardMigrationExecutor {
         );
       }
 
+      // Fence immediately before opening the destination write transaction.
+      assertFence(assertOwnership);
+
       // Start an atomic destination write transaction.
       destinationDatabase.exec("BEGIN IMMEDIATE");
       destinationTransactionStarted = true;
@@ -419,7 +474,15 @@ export class DatabaseShardMigrationExecutor {
       // Recheck destination conflicts inside the transaction.
       ensureNoConflicts(destinationDatabase, sourceData);
 
-      insertTenantData(destinationDatabase, sourceData);
+      // Each individual insertion checks current execution ownership.
+      insertTenantData(
+        destinationDatabase,
+        sourceData,
+        assertOwnership
+      );
+
+      // Verify the destination data before committing.
+      assertFence(assertOwnership);
 
       const verification = verifyCopiedData(
         destinationDatabase,
@@ -435,11 +498,22 @@ export class DatabaseShardMigrationExecutor {
         );
       }
 
+      // Fence immediately before the irreversible destination commit.
+      assertFence(assertOwnership);
+
       destinationDatabase.exec("COMMIT");
       destinationTransactionStarted = false;
       destinationCommitted = true;
 
-      // End the source read transaction.
+      /*
+       * The destination has committed.
+       * If ownership is lost from this point onward,
+       * the result must be treated as uncertain.
+       */
+
+      // Fence before completing the source read transaction.
+      assertFence(assertOwnership);
+
       sourceDatabase.exec("COMMIT");
       sourceTransactionStarted = false;
 
@@ -498,7 +572,7 @@ export class DatabaseShardMigrationExecutor {
 
       throw new DatabaseShardMigrationExecutorError(
         `Migration execution failed: ${error.message}`,
-        "MIGRATION_EXECUTION_FAILED"
+        error.code || "MIGRATION_EXECUTION_FAILED"
       );
     }
   }
@@ -529,7 +603,8 @@ export class DatabaseShardMigrationExecutor {
     this.ensureOpen();
 
     return Object.freeze({
-      mode: "CONTROLLED_EXECUTION",
+      mode: "FENCED_CONTROLLED_EXECUTION",
+      executionFencingEnabled: true,
       automaticRoutingEnabled: false,
       sourceDeletionEnabled: false,
       executionCount: this.executions.size
