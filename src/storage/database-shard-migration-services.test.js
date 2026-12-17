@@ -1,9 +1,9 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION SERVICES TESTS
- * Module: Safe Service Initialization and Lifecycle
- * Version: 1.0.0
- * Created: 17 December 2026
+ * Module: Safe Service Initialization, Monitoring and Lifecycle
+ * Version: 1.1.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -24,8 +24,7 @@ import {
 } from "node:os";
 
 import {
-  join,
-  resolve
+  join
 } from "node:path";
 
 import {
@@ -341,6 +340,282 @@ test(
     }
   }
 );
+
+/*
+ * MONITORING INTEGRATION TESTS
+ */
+
+test(
+  "initializes and exposes the read-only migration monitor",
+  async () => {
+    const directory =
+      await createTemporaryDirectory();
+
+    let services;
+
+    try {
+      services =
+        createDatabaseShardMigrationServices(
+          createOptions(directory)
+        );
+
+      assert.ok(services.monitor);
+
+      assert.equal(
+        typeof services.monitor.getProjectReport,
+        "function"
+      );
+
+      assert.equal(
+        typeof services.monitor.getMigrationReport,
+        "function"
+      );
+
+      assert.equal(
+        typeof services.monitor.getShardHealthReport,
+        "function"
+      );
+
+      assert.equal(
+        typeof services.monitor.getSystemReport,
+        "function"
+      );
+
+      const status = services.getStatus();
+
+      assert.equal(
+        status.migrationMonitoringEnabled,
+        true
+      );
+    } finally {
+      if (services) {
+        services.close();
+      }
+
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  }
+);
+
+test(
+  "exposes project monitoring reports",
+  async () => {
+    const directory =
+      await createTemporaryDirectory();
+
+    let services;
+
+    try {
+      services =
+        createDatabaseShardMigrationServices(
+          createOptions(directory)
+        );
+
+      assert.equal(
+        typeof services.getProjectMonitoringReport,
+        "function"
+      );
+
+      const report =
+        services.getProjectMonitoringReport({
+          userId: "test-user",
+          projectId: "test-project",
+          limit: 10,
+          offset: 0
+        });
+
+      assert.ok(
+        report &&
+        typeof report === "object"
+      );
+    } finally {
+      if (services) {
+        services.close();
+      }
+
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  }
+);
+
+test(
+  "exposes individual migration monitoring reports",
+  async () => {
+    const directory =
+      await createTemporaryDirectory();
+
+    let services;
+
+    try {
+      services =
+        createDatabaseShardMigrationServices(
+          createOptions(directory)
+        );
+
+      assert.equal(
+        typeof services.getMigrationMonitoringReport,
+        "function"
+      );
+    } finally {
+      if (services) {
+        services.close();
+      }
+
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  }
+);
+
+test(
+  "provides shard health monitoring",
+  async () => {
+    const directory =
+      await createTemporaryDirectory();
+
+    let services;
+
+    try {
+      services =
+        createDatabaseShardMigrationServices(
+          createOptions(directory)
+        );
+
+      const report =
+        await services.getShardHealthReport();
+
+      assert.ok(
+        report &&
+        typeof report === "object"
+      );
+    } finally {
+      if (services) {
+        services.close();
+      }
+
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  }
+);
+
+test(
+  "provides combined migration monitoring",
+  async () => {
+    const directory =
+      await createTemporaryDirectory();
+
+    let services;
+
+    try {
+      services =
+        createDatabaseShardMigrationServices(
+          createOptions(directory)
+        );
+
+      const report =
+        await services.getMonitoringReport();
+
+      assert.ok(
+        report &&
+        typeof report === "object"
+      );
+    } finally {
+      if (services) {
+        services.close();
+      }
+
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  }
+);
+
+test(
+  "rejects monitoring operations after services close",
+  async () => {
+    const directory =
+      await createTemporaryDirectory();
+
+    try {
+      const services =
+        createDatabaseShardMigrationServices(
+          createOptions(directory)
+        );
+
+      services.close();
+
+      assert.throws(
+        () => services.getProjectMonitoringReport({
+          userId: "test-user",
+          projectId: "test-project"
+        }),
+        error =>
+          error instanceof DatabaseShardMigrationServicesError &&
+          error.code === "SERVICES_CLOSED"
+      );
+
+      assert.throws(
+        () => services.getMigrationMonitoringReport({
+          planId: "test-plan",
+          userId: "test-user"
+        }),
+        error =>
+          error instanceof DatabaseShardMigrationServicesError &&
+          error.code === "SERVICES_CLOSED"
+      );
+
+      assert.throws(
+        () => services.getStatus(),
+        error =>
+          error instanceof DatabaseShardMigrationServicesError &&
+          error.code === "SERVICES_CLOSED"
+      );
+
+      assert.throws(
+        () => services.checkConnection(),
+        error =>
+          error instanceof DatabaseShardMigrationServicesError &&
+          error.code === "SERVICES_CLOSED"
+      );
+
+      await assert.rejects(
+        services.getShardHealthReport(),
+        error =>
+          error instanceof DatabaseShardMigrationServicesError &&
+          error.code === "SERVICES_CLOSED"
+      );
+
+      await assert.rejects(
+        services.getMonitoringReport(),
+        error =>
+          error instanceof DatabaseShardMigrationServicesError &&
+          error.code === "SERVICES_CLOSED"
+      );
+    } finally {
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    }
+  }
+);
+
+/*
+ * SERVICE LIFECYCLE TESTS
+ */
 
 test(
   "closes services safely and rejects later status checks",
