@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTION INTEGRATION TESTS
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -77,7 +77,7 @@ await test("requires an execution callback", () => {
   coordinator.close();
 });
 
-await test("requires durable outcome persistence", () => {
+await test("requires external outcome persistence", () => {
   const coordinator = createCoordinator();
 
   assert.throws(
@@ -100,9 +100,15 @@ await test("acquires ownership and executes successfully", async () => {
   });
 
   assert.equal(result.outcomePersisted, true);
+  assert.equal(result.completionReceiptVerified, true);
   assert.equal(result.claimReleased, true);
   assert.equal(result.result.copied, true);
   assert.equal(coordinator.getClaim("plan-1"), null);
+
+  const receipt = coordinator.getCompletion("plan-1", 1);
+
+  assert.ok(receipt);
+  assert.equal(receipt.outcomeStatus, "EXECUTION_RETURNED");
 
   coordinator.close();
 });
@@ -129,7 +135,7 @@ await test("provides a fencing ownership callback", async () => {
   coordinator.close();
 });
 
-await test("persists the successful outcome before release", async () => {
+await test("persists external outcome before coordinator completion", async () => {
   const coordinator = createCoordinator();
   const order = [];
 
@@ -143,9 +149,9 @@ await test("persists the successful outcome before release", async () => {
 
     persistOutcome: async outcome => {
       order.push("persist");
-
       assert.equal(outcome.status, "EXECUTION_RETURNED");
       assert.ok(coordinator.getClaim("plan-1"));
+      assert.equal(coordinator.getCompletion("plan-1", 1), null);
     }
   });
 
@@ -163,11 +169,12 @@ await test("persists the successful outcome before release", async () => {
   ]);
 
   assert.equal(coordinator.getClaim("plan-1"), null);
+  assert.ok(coordinator.getCompletion("plan-1", 1));
 
   coordinator.close();
 });
 
-await test("retains claim if outcome persistence fails", async () => {
+await test("retains claim if external outcome persistence fails", async () => {
   const { coordinator, integration } = createIntegration({
     persistOutcome: async () => {
       throw new Error("History database unavailable");
@@ -179,19 +186,19 @@ await test("retains claim if outcome persistence fails", async () => {
       planId: "plan-1",
       ownerId: "server-1"
     }),
-    error =>
-      error.code === "OUTCOME_PERSISTENCE_FAILED"
+    error => error.code === "OUTCOME_PERSISTENCE_FAILED"
   );
 
   const claim = coordinator.getClaim("plan-1");
 
   assert.ok(claim);
   assert.equal(claim.ownerId, "server-1");
+  assert.equal(coordinator.getCompletion("plan-1", 1), null);
 
   coordinator.close();
 });
 
-await test("persists failed execution outcome before release", async () => {
+await test("records failed execution outcome before releasing claim", async () => {
   const coordinator = createCoordinator();
   let persistedOutcome;
 
@@ -221,6 +228,14 @@ await test("persists failed execution outcome before release", async () => {
   );
 
   assert.equal(coordinator.getClaim("plan-1"), null);
+
+  const receipt = coordinator.getCompletion("plan-1", 1);
+
+  assert.ok(receipt);
+  assert.equal(
+    receipt.outcomeStatus,
+    "FAILED_OR_UNCERTAIN"
+  );
 
   coordinator.close();
 });
@@ -261,6 +276,38 @@ await test("rejects invalid execution identities", async () => {
     error => error.code === "INVALID_EXECUTION_IDENTITY"
   );
 
+  coordinator.close();
+});
+
+await test("keeps claim if coordinator completion cannot be committed", async () => {
+  const coordinator = createCoordinator();
+
+  const integration = new DatabaseShardMigrationExecutionIntegration({
+    coordinator,
+
+    execute: async () => ({ copied: true }),
+
+    persistOutcome: async () => true
+  });
+
+  const originalRelease = coordinator.release.bind(coordinator);
+
+  coordinator.release = () => {
+    throw new Error("Simulated coordinator storage failure");
+  };
+
+  await assert.rejects(
+    integration.execute({
+      planId: "plan-1",
+      ownerId: "server-1"
+    }),
+    error => error.code === "COMPLETION_RECEIPT_FAILED"
+  );
+
+  assert.ok(coordinator.getClaim("plan-1"));
+  assert.equal(coordinator.getCompletion("plan-1", 1), null);
+
+  coordinator.release = originalRelease;
   coordinator.close();
 });
 
