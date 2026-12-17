@@ -2,8 +2,8 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION MANAGER TESTS
  * Module: Migration Planning and Validation
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Version: 1.0.1
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -181,29 +181,27 @@ test("requires a valid sharded adapter", () => {
   );
 });
 
-test("creates a migration preview", () => {
+test("creates a migration preview", async () => {
   const fixture = createFixture();
 
   try {
     fixture.seedSource();
 
-    const plan = fixture.manager.planMigration({
+    const result = await fixture.manager.planMigration({
       userId: fixture.userId,
       projectId: fixture.projectId,
       destinationShardId: fixture.destinationShardId
     });
 
-    return Promise.resolve(plan).then(result => {
-      assert.equal(result.status, "PLANNED");
-      assert.equal(result.mode, "PREVIEW_ONLY");
-      assert.equal(result.collectionCount, 1);
-      assert.equal(result.recordCount, 1);
-      assert.equal(result.readyForCopy, true);
-      assert.ok(result.planId);
-      assert.ok(result.sourceChecksum);
-    });
+    assert.equal(result.status, "PLANNED");
+    assert.equal(result.mode, "PREVIEW_ONLY");
+    assert.equal(result.collectionCount, 1);
+    assert.equal(result.recordCount, 1);
+    assert.equal(result.readyForCopy, true);
+    assert.ok(result.planId);
+    assert.ok(result.sourceChecksum);
   } finally {
-    // Cleanup is performed after the asynchronous test below.
+    fixture.cleanup();
   }
 });
 
