@@ -1,7 +1,6 @@
-
 /*
  * BALABASE DATABASE SHARD MIGRATION HISTORY INTEGRATION
- * Module: Fenced Execution and Durable Migration History
+ * Module: Fenced Migration Execution and Persistent History
  * Version: 1.1.0
  * Updated: 17 December 2026
  *
@@ -15,52 +14,31 @@
  * - DatabaseShardMigrationExecutionCoordinator
  * - DatabaseShardMigrationExecutionIntegration
  *
- * SECURITY:
- * - Persistent execution ownership is required.
- * - Executor operations receive a fencing assertion.
- * - Execution outcomes are persisted before claim release.
- * - Durable completion receipts are verified.
- * - Failed persistence does not release the claim.
- * - Successful history is recorded only after receipt verification.
- * - Source records are preserved.
- * - Automatic routing changes are disabled.
- * - No automatic migration replay or claim takeover.
+ * Completion is recorded only after a durable execution
+ * receipt has been verified.
+ *
+ * Source records are preserved.
+ * Automatic routing changes are disabled.
  */
 
 import {
   DatabaseShardMigrationExecutionIntegration
 } from "./database-shard-migration-execution-integration.js";
 
+
 export class DatabaseShardMigrationHistoryIntegrationError
   extends Error {
   constructor(
     message,
-    code = "MIGRATION_HISTORY_INTEGRATION_ERROR",
-    cause
+    code = "MIGRATION_HISTORY_INTEGRATION_ERROR"
   ) {
-    super(message, cause ? { cause } : undefined);
+    super(message);
     this.name =
       "DatabaseShardMigrationHistoryIntegrationError";
     this.code = code;
   }
 }
 
-function validMethod(value) {
-  return typeof value === "function";
-}
-
-function safeMessage(error, fallback = "Migration execution failed.") {
-  return typeof error?.message === "string"
-    ? error.message.slice(0, 2000)
-    : fallback;
-}
-
-function safeErrorCode(error, fallback = "MIGRATION_EXECUTION_FAILED") {
-  return typeof error?.code === "string" &&
-    error.code.trim().length > 0
-    ? error.code.slice(0, 128)
-    : fallback;
-}
 
 export class DatabaseShardMigrationHistoryIntegration {
   constructor(options = {}) {
@@ -79,9 +57,9 @@ export class DatabaseShardMigrationHistoryIntegration {
     }
 
     if (
-      !validMethod(migrationManager.planMigration) ||
-      !validMethod(migrationManager.getPlan) ||
-      !validMethod(migrationManager.cancelPlan)
+      typeof migrationManager.planMigration !== "function" ||
+      typeof migrationManager.getPlan !== "function" ||
+      typeof migrationManager.cancelPlan !== "function"
     ) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
         "Invalid migration manager.",
@@ -97,8 +75,8 @@ export class DatabaseShardMigrationHistoryIntegration {
     }
 
     if (
-      !validMethod(migrationExecutor.executeMigration) ||
-      !validMethod(migrationExecutor.getExecutionStatus)
+      typeof migrationExecutor.executeMigration !== "function" ||
+      typeof migrationExecutor.getExecutionStatus !== "function"
     ) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
         "Invalid migration executor.",
@@ -121,11 +99,9 @@ export class DatabaseShardMigrationHistoryIntegration {
     }
 
     if (
-      !validMethod(historyStore.create) ||
-      !validMethod(historyStore.getByPlanId) ||
-      !validMethod(historyStore.update) ||
-      !validMethod(historyStore.listByProject) ||
-      !validMethod(historyStore.countByProject)
+      typeof historyStore.create !== "function" ||
+      typeof historyStore.getByPlanId !== "function" ||
+      typeof historyStore.update !== "function"
     ) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
         "Invalid migration history store.",
@@ -141,13 +117,13 @@ export class DatabaseShardMigrationHistoryIntegration {
     }
 
     if (
-      !validMethod(coordinator.acquire) ||
-      !validMethod(coordinator.assertOwnership) ||
-      !validMethod(coordinator.release) ||
-      !validMethod(coordinator.getCompletion)
+      typeof coordinator.acquire !== "function" ||
+      typeof coordinator.assertOwnership !== "function" ||
+      typeof coordinator.release !== "function" ||
+      typeof coordinator.getCompletion !== "function"
     ) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
-        "Invalid persistent execution coordinator.",
+        "Invalid migration execution coordinator.",
         "INVALID_EXECUTION_COORDINATOR"
       );
     }
@@ -160,6 +136,7 @@ export class DatabaseShardMigrationHistoryIntegration {
     this.activeExecutions = new Set();
     this.closed = false;
   }
+
 
   ensureOpen() {
     if (this.closed) {
@@ -184,6 +161,7 @@ export class DatabaseShardMigrationHistoryIntegration {
     this.migrationExecutor.ensureOpen?.();
   }
 
+
   validateOwnerId(userId) {
     if (
       typeof userId !== "string" ||
@@ -198,6 +176,7 @@ export class DatabaseShardMigrationHistoryIntegration {
 
     return userId.trim();
   }
+
 
   getOwnedHistory(planId, userId) {
     const ownerId = this.validateOwnerId(userId);
@@ -217,13 +196,6 @@ export class DatabaseShardMigrationHistoryIntegration {
     return history;
   }
 
-  /*
-   * Creates a migration plan and immediately persists
-   * its initial history record.
-   *
-   * userId must come from a trusted authenticated
-   * security context, not an untrusted request body.
-   */
 
   async planMigration(input = {}) {
     this.ensureOpen();
@@ -266,11 +238,6 @@ export class DatabaseShardMigrationHistoryIntegration {
         history
       });
     } catch (error) {
-      /*
-       * Do not leave an untracked in-memory plan
-       * if persistent history creation fails.
-       */
-
       try {
         this.migrationManager.cancelPlan(plan.planId);
       } catch {
@@ -278,23 +245,15 @@ export class DatabaseShardMigrationHistoryIntegration {
       }
 
       throw new DatabaseShardMigrationHistoryIntegrationError(
-        `Could not persist migration planning history: ${safeMessage(error)}`,
-        "HISTORY_CREATE_FAILED",
-        error
+        `Could not persist migration planning history: ${error.message}`,
+        "HISTORY_CREATE_FAILED"
       );
     }
   }
 
-  /*
-   * Validates that executor output matches the
-   * migration plan and safety requirements.
-   */
 
   validateExecutionResult(result, planId, history) {
-    if (
-      !result ||
-      result.status !== "COPIED_AND_VERIFIED"
-    ) {
+    if (!result || result.status !== "COPIED_AND_VERIFIED") {
       throw new DatabaseShardMigrationHistoryIntegrationError(
         "Executor returned an unexpected migration status.",
         "UNEXPECTED_EXECUTION_STATUS"
@@ -307,7 +266,7 @@ export class DatabaseShardMigrationHistoryIntegration {
       result.destinationShardId !== history.destinationShardId
     ) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
-        "Executor result does not match the migration history.",
+        "Executor result does not match migration history.",
         "EXECUTION_RESULT_MISMATCH"
       );
     }
@@ -325,59 +284,8 @@ export class DatabaseShardMigrationHistoryIntegration {
     return result;
   }
 
-  /*
-   * Persists the executor outcome while the
-   * persistent coordinator claim is still active.
-   *
-   * A successful executor return is initially stored
-   * as RUNNING. It is not marked verified until the
-   * coordinator's durable receipt is confirmed.
-   */
 
-  persistExecutionOutcome(
-    planId,
-    ownerId,
-    outcome,
-    startedAt
-  ) {
-    const current = this.getOwnedHistory(
-      planId,
-      ownerId
-    );
-
-    const metadata = {
-      ...(current.metadata || {}),
-      executionOutcome: outcome,
-      executionFencingToken: outcome.fencingToken,
-      executionOutcomeRecordedAt: outcome.recordedAt
-    };
-
-    if (outcome.status === "EXECUTION_RETURNED") {
-      this.historyStore.update(
-        planId,
-        ownerId,
-        {
-          status: "RUNNING",
-          metadata
-        }
-      );
-
-      return;
-    }
-
-    if (outcome.status !== "FAILED_OR_UNCERTAIN") {
-      throw new DatabaseShardMigrationHistoryIntegrationError(
-        "The execution outcome has an unsupported status.",
-        "INVALID_EXECUTION_OUTCOME"
-      );
-    }
-
-    /*
-     * Inspect the executor's own recorded state.
-     * A failed call does not prove that the destination
-     * transaction was rolled back.
-     */
-
+  getFailureDetails(error) {
     const executionStatus =
       this.migrationExecutor.getExecutionStatus();
 
@@ -385,43 +293,22 @@ export class DatabaseShardMigrationHistoryIntegration {
       executionStatus?.status ===
       "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN";
 
-    const failureStatus = uncertain
-      ? "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN"
-      : "FAILED";
-
-    const errorCode =
-      executionStatus?.errorCode ||
-      outcome.error?.code ||
-      "MIGRATION_EXECUTION_FAILED";
-
-    const errorMessage = safeMessage(
-      outcome.error,
-      "Migration execution failed."
-    );
-
-    this.historyStore.update(
-      planId,
-      ownerId,
-      {
-        status: failureStatus,
-        errorCode,
-        errorMessage,
-        startedAt,
-        completedAt: outcome.recordedAt,
-        metadata
-      }
-    );
+    return {
+      uncertain,
+      status: uncertain
+        ? "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN"
+        : "FAILED",
+      errorCode:
+        executionStatus?.errorCode ||
+        error?.code ||
+        "MIGRATION_EXECUTION_FAILED",
+      errorMessage:
+        typeof error?.message === "string"
+          ? error.message.slice(0, 2000)
+          : "Migration execution failed."
+    };
   }
 
-  /*
-   * Executes a previously planned migration.
-   *
-   * userId must be obtained from trusted authentication
-   * context by the calling API.
-   *
-   * Persistent execution ownership is acquired before
-   * the executor is allowed to perform migration work.
-   */
 
   async executeMigration(planId, userId) {
     this.ensureOpen();
@@ -440,10 +327,7 @@ export class DatabaseShardMigrationHistoryIntegration {
 
     const id = planId.trim();
 
-    const history = this.getOwnedHistory(
-      id,
-      ownerId
-    );
+    const history = this.getOwnedHistory(id, ownerId);
 
     if (history.status !== "PLANNED") {
       throw new DatabaseShardMigrationHistoryIntegrationError(
@@ -463,7 +347,7 @@ export class DatabaseShardMigrationHistoryIntegration {
 
     if (!plan) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
-        "The migration plan is no longer available.",
+        "Migration plan was not found.",
         "PLAN_NOT_FOUND"
       );
     }
@@ -495,8 +379,8 @@ export class DatabaseShardMigrationHistoryIntegration {
     const startedAt = new Date().toISOString();
 
     /*
-     * Persist RUNNING before acquiring execution work.
-     * If this update fails, the executor is never invoked.
+     * Persist RUNNING before claiming execution or
+     * starting any data transfer.
      */
 
     this.historyStore.update(
@@ -519,17 +403,13 @@ export class DatabaseShardMigrationHistoryIntegration {
           coordinator: this.coordinator,
 
           /*
-           * The fencing assertion is passed directly
-           * into the executor. The executor must check
-           * it throughout its migration operations.
+           * The executor receives the coordinator's
+           * synchronous ownership assertion callback.
            */
 
           execute: async ({
-            assertOwnership,
-            fencingToken
+            assertOwnership
           }) => {
-            assertOwnership();
-
             const result =
               await this.migrationExecutor.executeMigration(
                 id,
@@ -538,8 +418,6 @@ export class DatabaseShardMigrationHistoryIntegration {
                 }
               );
 
-            assertOwnership();
-
             return this.validateExecutionResult(
               result,
               id,
@@ -547,32 +425,117 @@ export class DatabaseShardMigrationHistoryIntegration {
             );
           },
 
+
           /*
-           * Persist the outcome before the coordinator
-           * writes its completion receipt and releases
-           * the persistent claim.
+           * Persist the outcome while the persistent
+           * coordinator claim is still active.
+           *
+           * A successful outcome remains RUNNING until
+           * the durable completion receipt is verified.
            */
 
           persistOutcome: async outcome => {
-            this.persistExecutionOutcome(
+            const metadata = {
+              ...(history.metadata || {}),
+              executionOutcome: outcome,
+              executionFencingToken:
+                outcome.fencingToken ?? null,
+              executionOutcomeRecordedAt:
+                new Date().toISOString()
+            };
+
+            if (outcome.status === "EXECUTION_RETURNED") {
+              this.historyStore.update(
+                id,
+                ownerId,
+                {
+                  status: "RUNNING",
+                  metadata
+                }
+              );
+
+              return;
+            }
+
+            const failure = this.getFailureDetails(
+              outcome.error || outcome
+            );
+
+            this.historyStore.update(
               id,
               ownerId,
-              outcome,
-              startedAt
+              {
+                status: failure.status,
+                errorCode: failure.errorCode,
+                errorMessage: failure.errorMessage,
+                completedAt: new Date().toISOString(),
+                metadata: {
+                  ...metadata,
+                  executionFailureStatus: failure.status
+                }
+              }
             );
           }
         });
 
-      const coordinated =
-        await executionIntegration.execute({
+
+      let execution;
+
+      try {
+        execution = await executionIntegration.execute({
           planId: id,
           ownerId,
-          context: {
-            projectId: plan.projectId,
-            sourceShardId: plan.sourceShardId,
-            destinationShardId: plan.destinationShardId
-          }
+          context: {}
         });
+      } catch (error) {
+        if (
+          error.code === "EXECUTION_ALREADY_CLAIMED"
+        ) {
+          throw new DatabaseShardMigrationHistoryIntegrationError(
+            "Another execution process already owns this migration.",
+            "MIGRATION_ALREADY_RUNNING"
+          );
+        }
+
+        /*
+         * These errors mean the durable execution state
+         * could not safely be finalized. Do not overwrite
+         * history or release the persistent claim here.
+         */
+
+        if (
+          error.code === "OUTCOME_PERSISTENCE_FAILED" ||
+          error.code === "CLAIM_RELEASE_FAILED" ||
+          error.code === "COMPLETION_RECEIPT_VERIFICATION_FAILED"
+        ) {
+          throw error;
+        }
+
+        const currentHistory =
+          this.historyStore.getByPlanId(id, ownerId);
+
+        if (
+          currentHistory?.status ===
+          "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN"
+        ) {
+          throw new DatabaseShardMigrationHistoryIntegrationError(
+            currentHistory.errorMessage ||
+              "Destination commit outcome is uncertain.",
+            "DESTINATION_COMMIT_UNCERTAIN"
+          );
+        }
+
+        if (currentHistory?.status === "FAILED") {
+          throw new DatabaseShardMigrationHistoryIntegrationError(
+            currentHistory.errorMessage ||
+              "Migration execution failed.",
+            "MIGRATION_EXECUTION_FAILED"
+          );
+        }
+
+        throw error;
+      }
+
 
       /*
        * The execution integration returns only after
@@ -580,39 +543,24 @@ export class DatabaseShardMigrationHistoryIntegration {
        */
 
       if (
-        coordinated.completionReceiptVerified !== true ||
-        coordinated.claimReleased !== true ||
-        coordinated.outcomePersisted !== true
+        execution.completionReceiptVerified !== true ||
+        execution.claimReleased !== true
       ) {
         throw new DatabaseShardMigrationHistoryIntegrationError(
-          "Migration completion could not be confirmed.",
+          "Migration completion receipt was not verified.",
           "COMPLETION_RECEIPT_VERIFICATION_FAILED"
         );
       }
 
-      const result = coordinated.result;
+      const result = execution.result;
 
       /*
        * Only now may history become COPIED_AND_VERIFIED.
-       * If this final update fails, the persistent outcome
-       * and completion receipt remain available for recovery.
        */
 
       let updatedHistory;
 
       try {
-        const current = this.getOwnedHistory(
-          id,
-          ownerId
-        );
-
-        const metadata = {
-          ...(current.metadata || {}),
-          completionReceiptVerified: true,
-          executionFencingToken: coordinated.fencingToken,
-          completedAt: result.completedAt
-        };
-
         updatedHistory = this.historyStore.update(
           id,
           ownerId,
@@ -626,14 +574,21 @@ export class DatabaseShardMigrationHistoryIntegration {
               new Date().toISOString(),
             errorCode: null,
             errorMessage: null,
-            metadata
+            metadata: {
+              ...(history.metadata || {}),
+              executionFencingToken:
+                execution.fencingToken,
+              completionReceiptVerified: true,
+              completedAt:
+                result.completedAt ||
+                new Date().toISOString()
+            }
           }
         );
       } catch (error) {
         throw new DatabaseShardMigrationHistoryIntegrationError(
-          "The durable execution receipt is verified, but final success history could not be persisted. Manual reconciliation is required.",
-          "FINAL_HISTORY_UPDATE_FAILED",
-          error
+          `The durable execution receipt exists, but final verified history could not be updated: ${error.message}`,
+          "FINAL_HISTORY_PERSISTENCE_FAILED"
         );
       }
 
@@ -641,109 +596,20 @@ export class DatabaseShardMigrationHistoryIntegration {
         success: true,
         result,
         history: updatedHistory,
-        fencingToken: coordinated.fencingToken,
+        fencingToken: execution.fencingToken,
         completionReceiptVerified: true
       });
-    } catch (error) {
-      /*
-       * A coordinator conflict means another execution
-       * already owns this migration. Do not overwrite
-       * the other execution's persistent claim.
-       */
 
-      if (error?.code === "EXECUTION_ALREADY_CLAIMED") {
-        throw new DatabaseShardMigrationHistoryIntegrationError(
-          "This migration already has a persistent execution claim.",
-          "MIGRATION_ALREADY_RUNNING",
-          error
-        );
-      }
-
-      /*
-       * These errors indicate that the coordinated
-       * outcome/receipt protocol did not complete.
-       *
-       * Do not overwrite history or release the claim.
-       */
-
-      const coordinationErrors = new Set([
-        "OUTCOME_PERSISTENCE_FAILED",
-        "CLAIM_RELEASE_FAILED",
-        "COMPLETION_RECEIPT_VERIFICATION_FAILED",
-        "CLAIM_ACQUISITION_FAILED",
-        "EXECUTION_OWNERSHIP_LOST",
-        "COORDINATOR_CLOSED",
-        "INVALID_COORDINATOR"
-      ]);
-
-      if (coordinationErrors.has(error?.code)) {
-        throw error;
-      }
-
-      /*
-       * An executor failure is rethrown by the execution
-       * integration only after its outcome was persisted
-       * and its completion receipt was verified.
-       *
-       * Read the persisted history instead of writing a
-       * second failure update.
-       */
-
-      const persistedHistory = this.getOwnedHistory(
-        id,
-        ownerId
-      );
-
-      if (
-        persistedHistory.status ===
-        "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN"
-      ) {
-        throw new DatabaseShardMigrationHistoryIntegrationError(
-          safeMessage(error),
-          "DESTINATION_COMMIT_UNCERTAIN",
-          error
-        );
-      }
-
-      if (persistedHistory.status === "FAILED") {
-        throw new DatabaseShardMigrationHistoryIntegrationError(
-          safeMessage(error),
-          "MIGRATION_EXECUTION_FAILED",
-          error
-        );
-      }
-
-      /*
-       * Preserve errors from final history persistence
-       * and unexpected result validation.
-       */
-
-      if (
-        error instanceof
-        DatabaseShardMigrationHistoryIntegrationError
-      ) {
-        throw error;
-      }
-
-      throw new DatabaseShardMigrationHistoryIntegrationError(
-        safeMessage(error),
-        safeErrorCode(error),
-        error
-      );
     } finally {
       /*
-       * This is only an in-process marker.
-       * It does not release or modify a persistent claim.
+       * This Set is only an in-process duplicate guard.
+       * The persistent coordinator claim provides
+       * cross-process execution ownership.
        */
-
       this.activeExecutions.delete(id);
     }
   }
 
-  /*
-   * Cancels a migration that has not started.
-   * Does not delete source or destination records.
-   */
 
   cancelMigration(planId, userId) {
     this.ensureOpen();
@@ -762,10 +628,7 @@ export class DatabaseShardMigrationHistoryIntegration {
 
     const id = planId.trim();
 
-    const history = this.getOwnedHistory(
-      id,
-      ownerId
-    );
+    const history = this.getOwnedHistory(id, ownerId);
 
     if (history.status !== "PLANNED") {
       throw new DatabaseShardMigrationHistoryIntegrationError(
@@ -777,20 +640,6 @@ export class DatabaseShardMigrationHistoryIntegration {
     if (this.activeExecutions.has(id)) {
       throw new DatabaseShardMigrationHistoryIntegrationError(
         "An active migration cannot be cancelled through this operation.",
-        "MIGRATION_ALREADY_RUNNING"
-      );
-    }
-
-    /*
-     * A persistent claim also prevents cancellation,
-     * including when another process owns execution.
-     */
-
-    const claim = this.coordinator.getClaim?.(id);
-
-    if (claim) {
-      throw new DatabaseShardMigrationHistoryIntegrationError(
-        "A migration with a persistent execution claim cannot be cancelled.",
         "MIGRATION_ALREADY_RUNNING"
       );
     }
@@ -821,9 +670,6 @@ export class DatabaseShardMigrationHistoryIntegration {
     });
   }
 
-  /*
-   * Retrieves persistent history using user ownership.
-   */
 
   getMigrationHistory(planId, userId) {
     this.ensureOpen();
@@ -834,9 +680,6 @@ export class DatabaseShardMigrationHistoryIntegration {
     );
   }
 
-  /*
-   * Lists history for one authenticated user's project.
-   */
 
   listProjectHistory(userId, projectId, options = {}) {
     this.ensureOpen();
@@ -850,9 +693,6 @@ export class DatabaseShardMigrationHistoryIntegration {
     );
   }
 
-  /*
-   * Counts persistent migration history for a project.
-   */
 
   countProjectHistory(userId, projectId) {
     this.ensureOpen();
@@ -865,32 +705,22 @@ export class DatabaseShardMigrationHistoryIntegration {
     );
   }
 
-  /*
-   * Returns integration health information.
-   */
 
   getStatus() {
     this.ensureOpen();
 
     return Object.freeze({
-      mode: "PERSISTENT_FENCED_MIGRATION_HISTORY",
+      mode: "PERSISTENT_MIGRATION_HISTORY",
       historyEnabled: true,
       executionEnabled: true,
-      persistentExecutionCoordinationEnabled: true,
-      fencingEnabled: true,
+      executionCoordinationEnabled: true,
       durableCompletionReceiptsEnabled: true,
       automaticRoutingEnabled: false,
       sourceDeletionEnabled: false,
-      automaticClaimTakeoverEnabled: false,
       activeExecutionCount: this.activeExecutions.size
     });
   }
 
-  /*
-   * Closes this integration wrapper only.
-   * The manager, executor, history store and coordinator
-   * remain owned by their original application lifecycle.
-   */
 
   close() {
     if (this.closed) {
@@ -907,6 +737,11 @@ export class DatabaseShardMigrationHistoryIntegration {
       );
     }
 
+    /*
+     * Dependencies remain owned by their original
+     * application lifecycle.
+     */
+
     this.closed = true;
 
     return {
@@ -914,4 +749,4 @@ export class DatabaseShardMigrationHistoryIntegration {
       alreadyClosed: false
     };
   }
-}
+  }
