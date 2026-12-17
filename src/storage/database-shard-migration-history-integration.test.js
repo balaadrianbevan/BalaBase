@@ -1,15 +1,20 @@
-
 /*
  * BALABASE DATABASE SHARD MIGRATION HISTORY INTEGRATION TESTS
- * Module: Migration History Integration Test Suite
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Fenced Migration History Integration Test Suite
+ * Version: 1.1.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
- * Tests persistent migration history integration,
- * execution tracking, ownership isolation and lifecycle.
+ * Tests:
+ * - Persistent migration history
+ * - Fenced execution ownership
+ * - Durable completion receipts
+ * - Outcome persistence
+ * - Failure and uncertain commit handling
+ * - Ownership and project isolation
+ * - Lifecycle and concurrency
  *
  * Uses controlled test doubles.
  * Does not modify production database records.
@@ -68,7 +73,134 @@ function createExecutionResult(overrides = {}) {
 }
 
 
-function createHistoryStore(options = {}) {
+/*
+ * Controlled coordinator test double.
+ *
+ * The production implementation uses the persistent
+ * SQLite coordinator. This test double provides the
+ * same ownership and receipt contract in memory.
+ */
+
+function createCoordinator() {
+  const claims = new Map();
+  const completions = new Map();
+  const epochs = new Map();
+
+  function receiptKey(planId, fencingToken) {
+    return `${planId}:${fencingToken}`;
+  }
+
+  return {
+    closed: false,
+    claims,
+    completions,
+
+    acquire({ planId, ownerId }) {
+      if (this.closed) {
+        throw new Error("Coordinator closed.");
+      }
+
+      if (claims.has(planId)) {
+        const error = new Error(
+          "Execution is already claimed."
+        );
+        error.code = "EXECUTION_ALREADY_CLAIMED";
+        throw error;
+      }
+
+      const fencingToken =
+        (epochs.get(planId) || 0) + 1;
+
+      epochs.set(planId, fencingToken);
+
+      const claim = Object.freeze({
+        planId,
+        ownerId,
+        fencingToken
+      });
+
+      claims.set(planId, claim);
+
+      return claim;
+    },
+
+    assertOwnership({
+      planId,
+      ownerId,
+      fencingToken
+    }) {
+      const claim = claims.get(planId);
+
+      if (
+        !claim ||
+        claim.ownerId !== ownerId ||
+        claim.fencingToken !== fencingToken
+      ) {
+        const error = new Error(
+          "Execution ownership was lost."
+        );
+        error.code = "EXECUTION_OWNERSHIP_LOST";
+        throw error;
+      }
+
+      return true;
+    },
+
+    release({
+      planId,
+      ownerId,
+      fencingToken,
+      outcome
+    }) {
+      this.assertOwnership({
+        planId,
+        ownerId,
+        fencingToken
+      });
+
+      if (
+        !outcome ||
+        typeof outcome.status !== "string"
+      ) {
+        const error = new Error(
+          "A structured execution outcome is required."
+        );
+        error.code = "INVALID_EXECUTION_OUTCOME";
+        throw error;
+      }
+
+      const receipt = Object.freeze({
+        planId,
+        ownerId,
+        fencingToken,
+        outcomeStatus: outcome.status,
+        completedAt: new Date().toISOString()
+      });
+
+      completions.set(
+        receiptKey(planId, fencingToken),
+        receipt
+      );
+
+      claims.delete(planId);
+
+      return receipt;
+    },
+
+    getCompletion(planId, fencingToken) {
+      return completions.get(
+        receiptKey(planId, fencingToken)
+      ) || null;
+    },
+
+    close() {
+      this.closed = true;
+    }
+  };
+}
+
+
+function createHistoryStore() {
   const records = new Map();
 
   return {
@@ -173,7 +305,7 @@ function createHistoryStore(options = {}) {
 }
 
 
-function createManager(options = {}) {
+function createManager() {
   const plans = new Map();
 
   return {
@@ -227,29 +359,54 @@ function createExecutor(manager, options = {}) {
     manager,
     closed: false,
     executionCount: 0,
+    ownershipChecks: 0,
 
-    async executeMigration(planId) {
+    async executeMigration(planId, executionOptions = {}) {
       this.executionCount++;
 
-      if (options.execute) {
-        const result = await options.execute(planId);
+      if (
+        typeof executionOptions.assertOwnership !==
+        "function"
+      ) {
+        const error = new Error(
+          "Execution fence is required."
+        );
+        error.code = "EXECUTION_FENCE_REQUIRED";
+        throw error;
+      }
 
-        if (result?.status) {
+      executionOptions.assertOwnership();
+      this.ownershipChecks++;
+
+      try {
+        if (options.execute) {
+          const result = await options.execute(planId);
+
+          if (result?.status) {
+            executionStatus = {
+              status: result.status
+            };
+          }
+
+          return result;
+        }
+
+        executionStatus = {
+          status: "COPIED_AND_VERIFIED"
+        };
+
+        return createExecutionResult({
+          planId
+        });
+      } catch (error) {
+        if (!executionStatus) {
           executionStatus = {
-            status: result.status
+            status: "FAILED"
           };
         }
 
-        return result;
+        throw error;
       }
-
-      executionStatus = {
-        status: "COPIED_AND_VERIFIED"
-      };
-
-      return createExecutionResult({
-        planId
-      });
     },
 
     getExecutionStatus() {
@@ -274,18 +431,23 @@ function createIntegration(options = {}) {
   const historyStore = options.historyStore ||
     createHistoryStore();
 
+  const coordinator = options.coordinator ||
+    createCoordinator();
+
   const integration =
     new DatabaseShardMigrationHistoryIntegration({
       migrationManager: manager,
       migrationExecutor: executor,
-      historyStore
+      historyStore,
+      coordinator
     });
 
   return {
     integration,
     manager,
     executor,
-    historyStore
+    historyStore,
+    coordinator
   };
 }
 
@@ -348,7 +510,8 @@ test("requires a migration manager", () => {
   assertIntegrationError(
     () => new DatabaseShardMigrationHistoryIntegration({
       migrationExecutor: {},
-      historyStore: createHistoryStore()
+      historyStore: createHistoryStore(),
+      coordinator: createCoordinator()
     }),
     "MIGRATION_MANAGER_REQUIRED"
   );
@@ -360,7 +523,8 @@ test("rejects an invalid migration manager", () => {
     () => new DatabaseShardMigrationHistoryIntegration({
       migrationManager: {},
       migrationExecutor: {},
-      historyStore: createHistoryStore()
+      historyStore: createHistoryStore(),
+      coordinator: createCoordinator()
     }),
     "INVALID_MIGRATION_MANAGER"
   );
@@ -368,12 +532,11 @@ test("rejects an invalid migration manager", () => {
 
 
 test("requires a migration executor", () => {
-  const manager = createManager();
-
   assertIntegrationError(
     () => new DatabaseShardMigrationHistoryIntegration({
-      migrationManager: manager,
-      historyStore: createHistoryStore()
+      migrationManager: createManager(),
+      historyStore: createHistoryStore(),
+      coordinator: createCoordinator()
     }),
     "MIGRATION_EXECUTOR_REQUIRED"
   );
@@ -389,38 +552,38 @@ test("rejects an invalid migration executor", () => {
       migrationExecutor: {
         manager
       },
-      historyStore: createHistoryStore()
+      historyStore: createHistoryStore(),
+      coordinator: createCoordinator()
     }),
     "INVALID_MIGRATION_EXECUTOR"
   );
 });
 
 
-test("rejects an executor using another migration manager", () => {
+test("rejects an executor using another manager", () => {
   const manager = createManager();
   const otherManager = createManager();
-
-  const executor = createExecutor(otherManager);
 
   assertIntegrationError(
     () => new DatabaseShardMigrationHistoryIntegration({
       migrationManager: manager,
-      migrationExecutor: executor,
-      historyStore: createHistoryStore()
+      migrationExecutor: createExecutor(otherManager),
+      historyStore: createHistoryStore(),
+      coordinator: createCoordinator()
     }),
     "MIGRATION_MANAGER_MISMATCH"
   );
 });
 
 
-test("requires a persistent history store", () => {
+test("requires a history store", () => {
   const manager = createManager();
-  const executor = createExecutor(manager);
 
   assertIntegrationError(
     () => new DatabaseShardMigrationHistoryIntegration({
       migrationManager: manager,
-      migrationExecutor: executor
+      migrationExecutor: createExecutor(manager),
+      coordinator: createCoordinator()
     }),
     "HISTORY_STORE_REQUIRED"
   );
@@ -429,15 +592,44 @@ test("requires a persistent history store", () => {
 
 test("rejects an invalid history store", () => {
   const manager = createManager();
-  const executor = createExecutor(manager);
 
   assertIntegrationError(
     () => new DatabaseShardMigrationHistoryIntegration({
       migrationManager: manager,
-      migrationExecutor: executor,
-      historyStore: {}
+      migrationExecutor: createExecutor(manager),
+      historyStore: {},
+      coordinator: createCoordinator()
     }),
     "INVALID_HISTORY_STORE"
+  );
+});
+
+
+test("requires an execution coordinator", () => {
+  const manager = createManager();
+
+  assertIntegrationError(
+    () => new DatabaseShardMigrationHistoryIntegration({
+      migrationManager: manager,
+      migrationExecutor: createExecutor(manager),
+      historyStore: createHistoryStore()
+    }),
+    "EXECUTION_COORDINATOR_REQUIRED"
+  );
+});
+
+
+test("rejects an invalid execution coordinator", () => {
+  const manager = createManager();
+
+  assertIntegrationError(
+    () => new DatabaseShardMigrationHistoryIntegration({
+      migrationManager: manager,
+      migrationExecutor: createExecutor(manager),
+      historyStore: createHistoryStore(),
+      coordinator: {}
+    }),
+    "INVALID_EXECUTION_COORDINATOR"
   );
 });
 
@@ -457,31 +649,11 @@ test("creates a migration plan and persistent history", async () => {
   });
 
   assert.equal(result.plan.planId, PLAN_ID);
-
-  assert.equal(
-    result.history.status,
-    "PLANNED"
-  );
-
-  assert.equal(
-    result.history.userId,
-    OWNER
-  );
-
-  assert.equal(
-    result.history.projectId,
-    PROJECT
-  );
-
-  assert.equal(
-    result.history.sourceShardId,
-    "shard-a"
-  );
-
-  assert.equal(
-    result.history.destinationShardId,
-    "shard-b"
-  );
+  assert.equal(result.history.status, "PLANNED");
+  assert.equal(result.history.userId, OWNER);
+  assert.equal(result.history.projectId, PROJECT);
+  assert.equal(result.history.sourceShardId, "shard-a");
+  assert.equal(result.history.destinationShardId, "shard-b");
 });
 
 
@@ -505,7 +677,7 @@ test("stores migration plan metadata", async () => {
 });
 
 
-test("rejects migration planning without a user ID", async () => {
+test("rejects planning without a user ID", async () => {
   const fixture = createIntegration();
 
   await assertAsyncIntegrationError(
@@ -517,7 +689,7 @@ test("rejects migration planning without a user ID", async () => {
 });
 
 
-test("rejects invalid migration planning input", async () => {
+test("rejects invalid planning input", async () => {
   const fixture = createIntegration();
 
   await assertAsyncIntegrationError(
@@ -527,7 +699,7 @@ test("rejects invalid migration planning input", async () => {
 });
 
 
-test("cancels a plan if persistent history creation fails", async () => {
+test("cancels a plan if history creation fails", async () => {
   const historyStore = createHistoryStore();
   historyStore.failCreate = true;
 
@@ -551,7 +723,7 @@ test("cancels a plan if persistent history creation fails", async () => {
 
 
 // --------------------------------------------------
-// 3. SUCCESSFUL MIGRATION EXECUTION
+// 3. SUCCESSFUL FENCED EXECUTION
 // --------------------------------------------------
 
 test("executes a migration and records verified history", async () => {
@@ -569,44 +741,65 @@ test("executes a migration and records verified history", async () => {
     );
 
   assert.equal(result.success, true);
-
-  assert.equal(
-    result.history.status,
-    "COPIED_AND_VERIFIED"
-  );
-
-  assert.equal(
-    result.history.collectionCount,
-    5
-  );
-
-  assert.equal(
-    result.history.recordCount,
-    100
-  );
-
-  assert.equal(
-    result.history.checksum,
-    "verified-checksum"
-  );
-
-  assert.equal(
-    result.result.sourcePreserved,
-    true
-  );
-
-  assert.equal(
-    result.result.routingChanged,
-    false
-  );
+  assert.equal(result.history.status, "COPIED_AND_VERIFIED");
+  assert.equal(result.history.collectionCount, 5);
+  assert.equal(result.history.recordCount, 100);
+  assert.equal(result.history.checksum, "verified-checksum");
+  assert.equal(result.result.sourcePreserved, true);
+  assert.equal(result.result.routingChanged, false);
+  assert.equal(result.completionReceiptVerified, true);
+  assert.equal(result.history.metadata.completionReceiptVerified, true);
 });
 
 
-test("persists RUNNING status before execution", async () => {
+test("passes an ownership fence to the executor", async () => {
+  const fixture = createIntegration();
+
+  await fixture.integration.planMigration({
+    userId: OWNER,
+    projectId: PROJECT
+  });
+
+  await fixture.integration.executeMigration(
+    PLAN_ID,
+    OWNER
+  );
+
+  assert.equal(fixture.executor.ownershipChecks, 1);
+});
+
+
+test("records a durable completion receipt", async () => {
+  const fixture = createIntegration();
+
+  await fixture.integration.planMigration({
+    userId: OWNER,
+    projectId: PROJECT
+  });
+
+  const result =
+    await fixture.integration.executeMigration(
+      PLAN_ID,
+      OWNER
+    );
+
+  const receipt = fixture.coordinator.getCompletion(
+    PLAN_ID,
+    result.fencingToken
+  );
+
+  assert.ok(receipt);
+  assert.equal(receipt.planId, PLAN_ID);
+  assert.equal(receipt.ownerId, OWNER);
+  assert.equal(receipt.fencingToken, result.fencingToken);
+  assert.equal(receipt.outcomeStatus, "EXECUTION_RETURNED");
+});
+
+
+test("persists RUNNING before execution begins", async () => {
   let observedStatus = null;
 
   const manager = createManager();
-
   const historyStore = createHistoryStore();
 
   const executor = createExecutor(manager, {
@@ -657,15 +850,34 @@ test("does not execute if RUNNING history cannot be persisted", async () => {
     )
   );
 
+  assert.equal(fixture.executor.executionCount, 0);
+  assert.equal(fixture.coordinator.claims.size, 0);
+});
+
+
+test("persists execution fencing token in history metadata", async () => {
+  const fixture = createIntegration();
+
+  await fixture.integration.planMigration({
+    userId: OWNER,
+    projectId: PROJECT
+  });
+
+  const result =
+    await fixture.integration.executeMigration(
+      PLAN_ID,
+      OWNER
+    );
+
   assert.equal(
-    fixture.executor.executionCount,
-    0
+    result.history.metadata.executionFencingToken,
+    result.fencingToken
   );
 });
 
 
 // --------------------------------------------------
-// 4. EXECUTION FAILURE HANDLING
+// 4. EXECUTION FAILURE AND UNCERTAIN OUTCOMES
 // --------------------------------------------------
 
 test("records ordinary migration failures", async () => {
@@ -701,11 +913,12 @@ test("records ordinary migration failures", async () => {
   );
 
   assert.equal(history.status, "FAILED");
-
   assert.equal(
     history.errorMessage,
     "Test migration failure."
   );
+
+  assert.equal(fixture.coordinator.claims.size, 0);
 });
 
 
@@ -752,6 +965,8 @@ test("records uncertain destination commit outcomes", async () => {
     history.status,
     "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN"
   );
+
+  assert.equal(fixture.coordinator.claims.size, 0);
 });
 
 
@@ -792,7 +1007,7 @@ test("records failure if executor returns an unexpected status", async () => {
 });
 
 
-test("rejects execution results that claim routing changed", async () => {
+test("rejects results that claim routing changed", async () => {
   const manager = createManager();
 
   const executor = createExecutor(manager, {
@@ -818,10 +1033,18 @@ test("rejects execution results that claim routing changed", async () => {
     ),
     "MIGRATION_EXECUTION_FAILED"
   );
+
+  assert.equal(
+    fixture.historyStore.getByPlanId(
+      PLAN_ID,
+      OWNER
+    ).status,
+    "FAILED"
+  );
 });
 
 
-test("rejects execution results that do not preserve source data", async () => {
+test("rejects results that do not preserve source data", async () => {
   const manager = createManager();
 
   const executor = createExecutor(manager, {
@@ -854,7 +1077,7 @@ test("rejects execution results that do not preserve source data", async () => {
 // 5. OWNERSHIP AND PROJECT ISOLATION
 // --------------------------------------------------
 
-test("prevents another user from accessing migration history", async () => {
+test("prevents another user from accessing history", async () => {
   const fixture = createIntegration();
 
   await fixture.integration.planMigration({
@@ -880,7 +1103,7 @@ test("prevents another user from executing a migration", async () => {
     projectId: PROJECT
   });
 
-  assertIntegrationError(
+  await assertAsyncIntegrationError(
     () => fixture.integration.executeMigration(
       PLAN_ID,
       OTHER_OWNER
@@ -888,39 +1111,26 @@ test("prevents another user from executing a migration", async () => {
     "HISTORY_NOT_FOUND"
   );
 
-  assert.equal(
-    fixture.executor.executionCount,
-    0
-  );
+  assert.equal(fixture.executor.executionCount, 0);
 });
 
 
 test("rejects mismatched migration ownership", async () => {
-  const manager = createManager();
-
-  const historyStore = createHistoryStore();
-
-  const executor = createExecutor(manager);
-
-  const fixture = createIntegration({
-    manager,
-    executor,
-    historyStore
-  });
+  const fixture = createIntegration();
 
   await fixture.integration.planMigration({
     userId: OWNER,
     projectId: PROJECT
   });
 
-  manager.plans.set(
+  fixture.manager.plans.set(
     PLAN_ID,
     createPlan({
       userId: OTHER_OWNER
     })
   );
 
-  assertIntegrationError(
+  await assertAsyncIntegrationError(
     () => fixture.integration.executeMigration(
       PLAN_ID,
       OWNER
@@ -945,7 +1155,7 @@ test("rejects mismatched project assignments", async () => {
     })
   );
 
-  assertIntegrationError(
+  await assertAsyncIntegrationError(
     () => fixture.integration.executeMigration(
       PLAN_ID,
       OWNER
@@ -970,7 +1180,7 @@ test("rejects mismatched shard assignments", async () => {
     })
   );
 
-  assertIntegrationError(
+  await assertAsyncIntegrationError(
     () => fixture.integration.executeMigration(
       PLAN_ID,
       OWNER
@@ -981,59 +1191,58 @@ test("rejects mismatched shard assignments", async () => {
 
 
 // --------------------------------------------------
-// 6. CANCELLATION
+// 6. PERSISTENT EXECUTION CLAIM PROTECTION
 // --------------------------------------------------
 
-test("cancels a planned migration and records history", async () => {
-  const fixture = createIntegration();
+test("prevents duplicate execution while migration is active", async () => {
+  const gate = deferred();
+  const started = deferred();
+
+  const manager = createManager();
+
+  const executor = createExecutor(manager, {
+    execute: async () => {
+      started.resolve();
+      await gate.promise;
+      return createExecutionResult();
+    }
+  });
+
+  const fixture = createIntegration({
+    manager,
+    executor
+  });
 
   await fixture.integration.planMigration({
     userId: OWNER,
     projectId: PROJECT
   });
 
-  const result = fixture.integration.cancelMigration(
-    PLAN_ID,
-    OWNER
-  );
-
-  assert.equal(result.success, true);
-
-  assert.equal(
-    result.history.status,
-    "CANCELLED"
-  );
-
-  assert.equal(
-    fixture.manager.getPlan(PLAN_ID),
-    null
-  );
-});
-
-
-test("prevents another user from cancelling a migration", async () => {
-  const fixture = createIntegration();
-
-  await fixture.integration.planMigration({
-    userId: OWNER,
-    projectId: PROJECT
-  });
-
-  assertIntegrationError(
-    () => fixture.integration.cancelMigration(
+  const firstExecution =
+    fixture.integration.executeMigration(
       PLAN_ID,
-      OTHER_OWNER
+      OWNER
+    );
+
+  await started.promise;
+
+  await assertAsyncIntegrationError(
+    () => fixture.integration.executeMigration(
+      PLAN_ID,
+      OWNER
     ),
-    "HISTORY_NOT_FOUND"
+    "MIGRATION_ALREADY_RUNNING"
   );
 
-  assert.ok(
-    fixture.manager.getPlan(PLAN_ID)
-  );
+  gate.resolve();
+
+  await firstExecution;
+
+  assert.equal(executor.executionCount, 1);
 });
 
 
-test("prevents cancellation after migration execution", async () => {
+test("prevents a second execution after successful completion", async () => {
   const fixture = createIntegration();
 
   await fixture.integration.planMigration({
@@ -1046,13 +1255,40 @@ test("prevents cancellation after migration execution", async () => {
     OWNER
   );
 
-  assertIntegrationError(
-    () => fixture.integration.cancelMigration(
+  await assertAsyncIntegrationError(
+    () => fixture.integration.executeMigration(
       PLAN_ID,
       OWNER
     ),
     "INVALID_MIGRATION_STATE"
   );
+
+  assert.equal(fixture.executor.executionCount, 1);
+});
+
+
+test("maps a claim owned by another process to already running", async () => {
+  const fixture = createIntegration();
+
+  await fixture.integration.planMigration({
+    userId: OWNER,
+    projectId: PROJECT
+  });
+
+  fixture.coordinator.acquire({
+    planId: PLAN_ID,
+    ownerId: OTHER_OWNER
+  });
+
+  await assertAsyncIntegrationError(
+    () => fixture.integration.executeMigration(
+      PLAN_ID,
+      OWNER
+    ),
+    "MIGRATION_ALREADY_RUNNING"
+  );
+
+  assert.equal(fixture.executor.executionCount, 0);
 });
 
 
@@ -1121,60 +1357,49 @@ test("counts migration history for a project", async () => {
 
 
 // --------------------------------------------------
-// 8. DUPLICATE AND CONCURRENT EXECUTION
+// 8. CANCELLATION
 // --------------------------------------------------
 
-test("prevents duplicate execution while migration is active", async () => {
-  const gate = deferred();
-  const started = deferred();
-
-  const manager = createManager();
-
-  const executor = createExecutor(manager, {
-    execute: async () => {
-      started.resolve();
-
-      await gate.promise;
-
-      return createExecutionResult();
-    }
-  });
-
-  const fixture = createIntegration({
-    manager,
-    executor
-  });
+test("cancels a planned migration and records history", async () => {
+  const fixture = createIntegration();
 
   await fixture.integration.planMigration({
     userId: OWNER,
     projectId: PROJECT
   });
 
-  const firstExecution =
-    fixture.integration.executeMigration(
-      PLAN_ID,
-      OWNER
-    );
-
-  await started.promise;
-
-  assertIntegrationError(
-    () => fixture.integration.executeMigration(
-      PLAN_ID,
-      OWNER
-    ),
-    "MIGRATION_ALREADY_RUNNING"
+  const result = fixture.integration.cancelMigration(
+    PLAN_ID,
+    OWNER
   );
 
-  gate.resolve();
-
-  await firstExecution;
-
-  assert.equal(executor.executionCount, 1);
+  assert.equal(result.success, true);
+  assert.equal(result.history.status, "CANCELLED");
+  assert.equal(fixture.manager.getPlan(PLAN_ID), null);
 });
 
 
-test("prevents a second execution after successful completion", async () => {
+test("prevents another user from cancelling a migration", async () => {
+  const fixture = createIntegration();
+
+  await fixture.integration.planMigration({
+    userId: OWNER,
+    projectId: PROJECT
+  });
+
+  assertIntegrationError(
+    () => fixture.integration.cancelMigration(
+      PLAN_ID,
+      OTHER_OWNER
+    ),
+    "HISTORY_NOT_FOUND"
+  );
+
+  assert.ok(fixture.manager.getPlan(PLAN_ID));
+});
+
+
+test("prevents cancellation after migration execution", async () => {
   const fixture = createIntegration();
 
   await fixture.integration.planMigration({
@@ -1188,16 +1413,11 @@ test("prevents a second execution after successful completion", async () => {
   );
 
   assertIntegrationError(
-    () => fixture.integration.executeMigration(
+    () => fixture.integration.cancelMigration(
       PLAN_ID,
       OWNER
     ),
     "INVALID_MIGRATION_STATE"
-  );
-
-  assert.equal(
-    fixture.executor.executionCount,
-    1
   );
 });
 
@@ -1218,6 +1438,8 @@ test("reports migration integration status", () => {
 
   assert.equal(status.historyEnabled, true);
   assert.equal(status.executionEnabled, true);
+  assert.equal(status.executionCoordinationEnabled, true);
+  assert.equal(status.durableCompletionReceiptsEnabled, true);
   assert.equal(status.automaticRoutingEnabled, false);
   assert.equal(status.sourceDeletionEnabled, false);
   assert.equal(status.activeExecutionCount, 0);
@@ -1276,9 +1498,7 @@ test("does not close while migrations are executing", async () => {
   const executor = createExecutor(manager, {
     execute: async () => {
       started.resolve();
-
       await gate.promise;
-
       return createExecutionResult();
     }
   });
@@ -1342,6 +1562,30 @@ test("rejects operations when executor is closed", () => {
     () => fixture.integration.getStatus(),
     "DEPENDENCY_CLOSED"
   );
+});
+
+
+test("rejects operations when coordinator is closed", () => {
+  const fixture = createIntegration();
+
+  fixture.coordinator.closed = true;
+
+  assertIntegrationError(
+    () => fixture.integration.getStatus(),
+    "DEPENDENCY_CLOSED"
+  );
+});
+
+
+test("does not close its manager, executor, history or coordinator", () => {
+  const fixture = createIntegration();
+
+  fixture.integration.close();
+
+  assert.equal(fixture.manager.closed, false);
+  assert.equal(fixture.executor.closed, false);
+  assert.equal(fixture.historyStore.closed, false);
+  assert.equal(fixture.coordinator.closed, false);
 });
 
 
