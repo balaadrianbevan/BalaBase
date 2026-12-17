@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTION COORDINATOR TESTS
- * Version: 1.0.1
+ * Version: 1.1.0
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -30,6 +30,18 @@ function expectCode(callback, code) {
       DatabaseShardMigrationExecutionCoordinatorError &&
     error.code === code
   );
+}
+
+function complete(coordinator, claim, status = "SUCCEEDED") {
+  return coordinator.release({
+    ...claim,
+    outcome: {
+      status,
+      details: {
+        verified: true
+      }
+    }
+  });
 }
 
 let passed = 0;
@@ -89,7 +101,6 @@ test("validates current ownership", () => {
   });
 
   assert.equal(coordinator.assertOwnership(claim), true);
-
   coordinator.close();
 });
 
@@ -131,7 +142,7 @@ test("rejects a stale fencing token", () => {
   coordinator.close();
 });
 
-test("does not release before outcome persistence", () => {
+test("rejects release without a structured completion outcome", () => {
   const coordinator = createCoordinator();
 
   const claim = coordinator.acquire({
@@ -140,16 +151,20 @@ test("does not release before outcome persistence", () => {
   });
 
   expectCode(
-    () => coordinator.release(claim),
-    "OUTCOME_NOT_PERSISTED"
+    () => coordinator.release({
+      ...claim,
+      outcomePersisted: true
+    }),
+    "INVALID_COMPLETION_OUTCOME"
   );
 
   assert.ok(coordinator.getClaim("plan-1"));
+  assert.equal(coordinator.getCompletion("plan-1", 1), null);
 
   coordinator.close();
 });
 
-test("releases after outcome persistence", () => {
+test("rejects an invalid completion outcome", () => {
   const coordinator = createCoordinator();
 
   const claim = coordinator.acquire({
@@ -157,18 +172,67 @@ test("releases after outcome persistence", () => {
     ownerId: "server-1"
   });
 
-  const result = coordinator.release({
-    ...claim,
-    outcomePersisted: true
-  });
+  expectCode(
+    () => coordinator.release({
+      ...claim,
+      outcome: { status: "" }
+    }),
+    "INVALID_COMPLETION_OUTCOME"
+  );
 
-  assert.equal(result.released, true);
-  assert.equal(coordinator.getClaim("plan-1"), null);
+  assert.ok(coordinator.getClaim("plan-1"));
 
   coordinator.close();
 });
 
-test("increments fencing tokens after safe release", () => {
+test("records completion and releases claim atomically", () => {
+  const coordinator = createCoordinator();
+
+  const claim = coordinator.acquire({
+    planId: "plan-1",
+    ownerId: "server-1"
+  });
+
+  const result = complete(coordinator, claim);
+
+  assert.equal(result.released, true);
+  assert.equal(result.outcomeStatus, "SUCCEEDED");
+  assert.equal(coordinator.getClaim("plan-1"), null);
+
+  const receipt = coordinator.getCompletion("plan-1", 1);
+
+  assert.ok(receipt);
+  assert.equal(receipt.ownerId, "server-1");
+  assert.equal(receipt.outcome.status, "SUCCEEDED");
+  assert.equal(receipt.outcome.details.verified, true);
+
+  coordinator.close();
+});
+
+test("does not release ownership for a different owner", () => {
+  const coordinator = createCoordinator();
+
+  const claim = coordinator.acquire({
+    planId: "plan-1",
+    ownerId: "server-1"
+  });
+
+  expectCode(
+    () => coordinator.release({
+      ...claim,
+      ownerId: "server-2",
+      outcome: { status: "SUCCEEDED" }
+    }),
+    "EXECUTION_OWNERSHIP_LOST"
+  );
+
+  assert.ok(coordinator.getClaim("plan-1"));
+  assert.equal(coordinator.getCompletion("plan-1", 1), null);
+
+  coordinator.close();
+});
+
+test("increments fencing tokens after safe completion", () => {
   const coordinator = createCoordinator();
 
   const first = coordinator.acquire({
@@ -176,10 +240,7 @@ test("increments fencing tokens after safe release", () => {
     ownerId: "server-1"
   });
 
-  coordinator.release({
-    ...first,
-    outcomePersisted: true
-  });
+  complete(coordinator, first);
 
   const second = coordinator.acquire({
     planId: "plan-1",
@@ -239,10 +300,52 @@ test("retains active claims across coordinator restarts", () => {
   }
 });
 
-test("lists current execution claims", () => {
+test("completion receipts survive coordinator restarts", () => {
+  const directory = mkdtempSync(
+    join(tmpdir(), "balabase-receipt-")
+  );
+
+  const databasePath = join(directory, "execution.sqlite");
+
+  try {
+    const first = new DatabaseShardMigrationExecutionCoordinator({
+      databasePath
+    });
+
+    const claim = first.acquire({
+      planId: "plan-persistent",
+      ownerId: "server-1"
+    });
+
+    complete(first, claim, "UNCERTAIN");
+    first.close();
+
+    const second = new DatabaseShardMigrationExecutionCoordinator({
+      databasePath
+    });
+
+    try {
+      const receipt = second.getCompletion("plan-persistent", 1);
+
+      assert.ok(receipt);
+      assert.equal(receipt.outcomeStatus, "UNCERTAIN");
+      assert.equal(receipt.outcome.status, "UNCERTAIN");
+      assert.equal(second.getClaim("plan-persistent"), null);
+    } finally {
+      second.close();
+    }
+  } finally {
+    rmSync(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test("lists current execution claims and completion receipts", () => {
   const coordinator = createCoordinator();
 
-  coordinator.acquire({
+  const first = coordinator.acquire({
     planId: "plan-1",
     ownerId: "server-1"
   });
@@ -252,7 +355,10 @@ test("lists current execution claims", () => {
     ownerId: "server-2"
   });
 
-  assert.equal(coordinator.listClaims().length, 2);
+  complete(coordinator, first);
+
+  assert.equal(coordinator.listClaims().length, 1);
+  assert.equal(coordinator.listCompletions().length, 1);
 
   coordinator.close();
 });
