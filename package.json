@@ -1,3 +1,4 @@
+
 {
   "name": "balabase",
   "version": "2.5.0",
@@ -50,7 +51,7 @@
     "test:shard-recovery-audit-chain-verifier": "node src/storage/database-shard-migration-recovery-authorization-audit-chain-verifier.test.js",
     "test:shard-recovery-audit-persistence": "node src/storage/database-shard-migration-recovery-authorization-audit-persistence.test.js",
     "test:shard-recovery-audit-anchor": "node src/storage/database-shard-migration-recovery-authorization-audit-anchor.test.js",
-    "test:shard-recovery-audit-anchor-worker": "node src/storage/database-shard-migration-recovery-authorization-audit-worker.test.js",
+    "test:shard-recovery-audit-anchor-worker": "node src/storage/database-shard-migration-recovery-authorization-audit-anchor-worker.test.js",
     "test:shard-recovery-audit-anchor-retry-store": "node src/storage/database-shard-migration-audit-anchor-retry-store.test.js",
     "test:shard-recovery-audit-anchor-retry-manager": "node src/storage/database-shard-migration-audit-anchor-retry-manager.test.js",
     "test:shard-recovery-audit-anchor-retry-integration": "node src/storage/database-shard-migration-audit-anchor-retry-integration.test.js",
