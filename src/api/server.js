@@ -1,14 +1,25 @@
 
 /*
  * BALABASE HTTP SERVER
- * Module: Independent Backend, Project and File Storage APIs
- * Version: 1.9.0
+ * Module: Independent Backend, Project, File Storage
+ * and Database Shard Migration APIs
+ * Version: 2.0.0
  * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Runtime: Node.js 22.13+
+ *
+ * SECURITY:
+ * - Trusted session authentication.
+ * - Project-scoped authorization.
+ * - Deny-by-default migration access.
+ * - Persistent migration audit logging.
+ * - Migration services disabled unless explicitly configured.
+ * - Original database remains the migration source.
+ * - No automatic routing cutover.
+ * - No source database deletion.
  */
 
 import { createServer } from "node:http";
@@ -45,6 +56,10 @@ import {
 import {
   DatabaseShardMigrationRecoveryAuditStore
 } from "../storage/database-shard-migration-recovery-audit-store.js";
+
+import {
+  createDatabaseShardMigrationServices
+} from "../storage/database-shard-migration-services.js";
 
 import {
   BalaBaseDatabase
@@ -99,6 +114,58 @@ const MIGRATION_RECOVERY_AUDIT_PATH =
   process.env.BALABASE_MIGRATION_RECOVERY_AUDIT_PATH ||
   "./data/balabase-migration-recovery-audit.sqlite";
 
+/*
+ * OPTIONAL DATABASE SHARD MIGRATION CONFIGURATION
+ *
+ * Migration remains disabled unless both:
+ * - BALABASE_MIGRATION_SHARDS
+ * - BALABASE_MIGRATION_SOURCE_SHARD_ID
+ *
+ * are explicitly configured.
+ *
+ * BALABASE_MIGRATION_SHARDS must be a JSON array:
+ *
+ * [
+ *   {
+ *     "id": "legacy-source",
+ *     "databasePath": "./data/balabase-database.sqlite",
+ *     "enabled": true,
+ *     "weight": 1
+ *   },
+ *   {
+ *     "id": "destination-one",
+ *     "databasePath": "./data/balabase-shard-one.sqlite",
+ *     "enabled": true,
+ *     "weight": 1
+ *   }
+ * ]
+ *
+ * The source shard path MUST resolve to DATABASE_PATH.
+ *
+ * Destination paths MUST be unique and must not point
+ * to the existing source database.
+ *
+ * The migration service does not enable application
+ * routing to destination shards.
+ */
+
+const MIGRATION_SHARDS_JSON =
+  process.env.BALABASE_MIGRATION_SHARDS;
+
+const MIGRATION_SOURCE_SHARD_ID =
+  process.env.BALABASE_MIGRATION_SOURCE_SHARD_ID;
+
+const MIGRATION_HISTORY_PATH =
+  process.env.BALABASE_MIGRATION_HISTORY_PATH ||
+  "./data/balabase-migration-history.sqlite";
+
+const migrationConfigurationRequested =
+  Boolean(
+    MIGRATION_SHARDS_JSON ||
+    MIGRATION_SOURCE_SHARD_ID ||
+    process.env.BALABASE_MIGRATION_HISTORY_PATH
+  );
+
 if (
   !Number.isInteger(PORT) ||
   PORT < 1 ||
@@ -117,6 +184,51 @@ if (!secureCookies && !ALLOWED_ORIGIN) {
   console.warn(
     "WARNING: Configure BALABASE_ALLOWED_ORIGIN."
   );
+}
+
+/*
+ * VALIDATE OPTIONAL MIGRATION CONFIGURATION
+ *
+ * Partial configuration is rejected.
+ * Invalid configuration must never silently enable
+ * a partially initialized migration service.
+ */
+
+let migrationShards = null;
+
+if (migrationConfigurationRequested) {
+  if (
+    typeof MIGRATION_SHARDS_JSON !== "string" ||
+    MIGRATION_SHARDS_JSON.trim() === "" ||
+    typeof MIGRATION_SOURCE_SHARD_ID !== "string" ||
+    MIGRATION_SOURCE_SHARD_ID.trim() === ""
+  ) {
+    throw new Error(
+      "Migration configuration is incomplete. Configure both BALABASE_MIGRATION_SHARDS and BALABASE_MIGRATION_SOURCE_SHARD_ID."
+    );
+  }
+
+  try {
+    migrationShards = JSON.parse(
+      MIGRATION_SHARDS_JSON
+    );
+  } catch {
+    throw new Error(
+      "BALABASE_MIGRATION_SHARDS must contain valid JSON."
+    );
+  }
+
+  if (!Array.isArray(migrationShards)) {
+    throw new Error(
+      "BALABASE_MIGRATION_SHARDS must be a JSON array."
+    );
+  }
+
+  if (!ALLOWED_ORIGIN) {
+    throw new Error(
+      "BALABASE_ALLOWED_ORIGIN is required when migration services are enabled."
+    );
+  }
 }
 
 // AUTHENTICATION SYSTEM
@@ -228,9 +340,65 @@ const fileStorageHandler =
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
 
+/*
+ * DATABASE SHARD MIGRATION SERVICES
+ *
+ * These services use a separate set of SQLite
+ * connections. They are initialized only when
+ * explicit migration configuration is supplied.
+ *
+ * The existing database remains the pinned source.
+ * The main database API continues using its existing
+ * database handler.
+ */
+
+let migrationServices = null;
+
+if (migrationConfigurationRequested) {
+  migrationServices =
+    createDatabaseShardMigrationServices({
+      shards: migrationShards,
+      sourceShardId: MIGRATION_SOURCE_SHARD_ID,
+      sourceDatabasePath: DATABASE_PATH,
+      historyDatabasePath: MIGRATION_HISTORY_PATH,
+
+      securityContext:
+        securityContextAuthenticator,
+
+      projectAuthorization,
+
+      auditWriter:
+        migrationRecoveryAuditStore,
+
+      allowedOrigin: ALLOWED_ORIGIN,
+
+      cookieName: "balabase_session"
+    });
+
+  console.log(
+    "Database shard migration services: Initialized"
+  );
+} else {
+  console.log(
+    "Database shard migration services: Disabled"
+  );
+}
+
 let shuttingDown = false;
 
-function sendJSON(response, status, data, headers = {}) {
+function sendJSON(
+  response,
+  status,
+  data,
+  headers = {}
+) {
+  if (
+    response.headersSent ||
+    response.writableEnded
+  ) {
+    return;
+  }
+
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -248,6 +416,14 @@ function isAuditStoreHealthy(result) {
     result === true ||
     result?.connected === true ||
     result?.success === true
+  );
+}
+
+// IDENTIFY MIGRATION API ROUTES
+
+function isMigrationApiRoute(pathname) {
+  return /^\/api\/database\/projects\/[^/]+\/migrations(?:\/|$)/.test(
+    pathname
   );
 }
 
@@ -319,11 +495,16 @@ const server = createServer(
           const [
             authenticationStatus,
             databaseStatus,
-            auditStatus
+            auditStatus,
+            migrationConnectionStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
-            migrationRecoveryAuditStore.checkConnection()
+            migrationRecoveryAuditStore.checkConnection(),
+
+            migrationServices
+              ? migrationServices.checkConnection()
+              : Promise.resolve(null)
           ]);
 
           const fileStatus =
@@ -335,12 +516,22 @@ const server = createServer(
           const auditConnected =
             isAuditStoreHealthy(auditStatus);
 
+          const migrationConnected =
+            migrationServices === null ||
+            migrationConnectionStatus?.connected === true;
+
+          const migrationStatus =
+            migrationServices
+              ? migrationServices.getStatus()
+              : null;
+
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
             fileStatus.connected === true &&
             quotaStatus === true &&
-            auditConnected;
+            auditConnected &&
+            migrationConnected;
 
           sendJSON(
             response,
@@ -348,6 +539,7 @@ const server = createServer(
             {
               success: healthy,
               service: "BalaBase",
+
               status: healthy
                 ? "operational"
                 : "degraded",
@@ -355,6 +547,7 @@ const server = createServer(
               databases: {
                 users: authenticationStatus.users,
                 sessions: authenticationStatus.sessions,
+
                 projects:
                   authenticationStatus.projects.success,
 
@@ -370,11 +563,45 @@ const server = createServer(
                   connected: auditConnected,
                   provider:
                     "BalaBase Migration Recovery Audit Store"
+                },
+
+                databaseShardMigrations: {
+                  enabled: migrationServices !== null,
+                  connected: migrationConnected,
+
+                  provider:
+                    "BalaBase Database Shard Migration Services",
+
+                  ...(migrationStatus
+                    ? {
+                        mode: migrationStatus.mode,
+
+                        sourceShardId:
+                          migrationStatus.sourceShardId,
+
+                        destinationShardIds:
+                          migrationStatus.destinationShardIds,
+
+                        migrationHistoryEnabled:
+                          migrationStatus.migrationHistoryEnabled,
+
+                        migrationExecutionEnabled:
+                          migrationStatus.migrationExecutionEnabled,
+
+                        automaticRoutingEnabled:
+                          migrationStatus.automaticRoutingEnabled,
+
+                        sourceDeletionEnabled:
+                          migrationStatus.sourceDeletionEnabled,
+
+                        activeExecutions:
+                          migrationStatus.activeExecutions
+                      }
+                    : {})
                 }
               }
             }
           );
-
         } catch {
           sendJSON(response, 503, {
             success: false,
@@ -398,7 +625,6 @@ const server = createServer(
               method: request.method,
               socket: request.socket
             });
-
         } catch {
           sendJSON(response, 503, {
             success: false,
@@ -429,6 +655,7 @@ const server = createServer(
             {
               success: false,
               error: rateLimitResult.message,
+
               code:
                 rateLimitResult.status === 429
                   ? "RATE_LIMIT_EXCEEDED"
@@ -440,7 +667,10 @@ const server = createServer(
           return;
         }
 
-        await authenticationHandler(request, response);
+        await authenticationHandler(
+          request,
+          response
+        );
 
         return;
       }
@@ -456,7 +686,37 @@ const server = createServer(
         return;
       }
 
-      // DATABASE API
+      /*
+       * DATABASE SHARD MIGRATION API
+       *
+       * This route must be checked BEFORE the
+       * general database API route.
+       *
+       * Otherwise the generic database handler
+       * would receive migration requests.
+       */
+
+      if (isMigrationApiRoute(pathname)) {
+        if (!migrationServices) {
+          sendJSON(response, 503, {
+            success: false,
+            error:
+              "Database shard migration services are not enabled.",
+            code: "MIGRATION_SERVICES_DISABLED"
+          });
+
+          return;
+        }
+
+        await migrationServices.handler(
+          request,
+          response
+        );
+
+        return;
+      }
+
+      // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
         await databaseHandler(request, response);
@@ -493,7 +753,6 @@ const server = createServer(
           success: false,
           error: "An internal server error occurred."
         });
-
       } else {
         response.destroy();
       }
@@ -524,23 +783,49 @@ async function shutdown(signal) {
   server.close(async () => {
     let failed = false;
 
+    /*
+     * IMPORTANT SHUTDOWN ORDER:
+     *
+     * 1. Migration services close their separate
+     *    shard database connections.
+     * 2. Authentication services close.
+     * 3. Main database closes.
+     * 4. File and quota services close.
+     * 5. Migration audit store closes last.
+     *
+     * The migration service must close before
+     * the main database connection.
+     *
+     * The audit store remains available until
+     * migration services have closed.
+     */
+
     const services = [
+      [
+        "Database shard migration services",
+        () => migrationServices?.close()
+      ],
+
       [
         "Authentication",
         () => authenticationSystem.close()
       ],
+
       [
         "Database",
         () => storageAdapter.close()
       ],
+
       [
         "File storage",
         () => rawFileStorage.close()
       ],
+
       [
         "File storage quotas",
         () => fileStorageQuota.close()
       ],
+
       [
         "Migration recovery audit",
         () => migrationRecoveryAuditStore.close()
@@ -629,6 +914,12 @@ server.listen(PORT, HOST, () => {
 
   console.log(
     "Migration recovery audit monitoring: Active"
+  );
+
+  console.log(
+    migrationServices
+      ? "Database shard migration API: Active"
+      : "Database shard migration API: Disabled"
   );
 
   console.log("------------------------------------");
