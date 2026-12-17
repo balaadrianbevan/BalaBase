@@ -1,9 +1,9 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTOR TESTS
- * Module: Transactional Shard Data Transfer
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Fenced Transactional Shard Data Transfer
+ * Version: 1.1.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -62,12 +62,10 @@ function createFixture() {
   const userId = "executor-test-user";
   const projectId = "executor-test-project";
 
-  const route = adapter.getShardForProject(
+  const sourceShardId = adapter.getShardForProject(
     userId,
     projectId
-  );
-
-  const sourceShardId = route.shardId;
+  ).shardId;
 
   const destinationShardId =
     sourceShardId === "shard-a"
@@ -83,16 +81,9 @@ function createFixture() {
 
     database.prepare(`
       INSERT INTO database_collections (
-        id,
-        user_id,
-        project_id,
-        name,
-        description,
-        fields_json,
-        schema_version,
-        database_version,
-        created_at,
-        updated_at
+        id, user_id, project_id, name, description,
+        fields_json, schema_version, database_version,
+        created_at, updated_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -110,13 +101,8 @@ function createFixture() {
 
     database.prepare(`
       INSERT INTO database_records (
-        id,
-        collection_id,
-        user_id,
-        project_id,
-        data_json,
-        created_at,
-        updated_at
+        id, collection_id, user_id, project_id,
+        data_json, created_at, updated_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -138,18 +124,24 @@ function createFixture() {
     });
   }
 
+  // Test-only ownership callback.
+  // Production code must use the real coordinator.
+  function execute(planId, assertOwnership = () => true) {
+    return executor.executeMigration(planId, {
+      assertOwnership
+    });
+  }
+
   function cleanup() {
     try {
       executor.close();
     } finally {
-      try {
-        adapter.close();
-      } finally {
-        rmSync(directory, {
-          recursive: true,
-          force: true
-        });
-      }
+      adapter.close();
+
+      rmSync(directory, {
+        recursive: true,
+        force: true
+      });
     }
   }
 
@@ -164,6 +156,7 @@ function createFixture() {
     getDatabase,
     seedSource,
     createPlan,
+    execute,
     cleanup
   };
 }
@@ -184,10 +177,7 @@ test("copies and verifies collections and records", async () => {
     fixture.seedSource();
 
     const plan = await fixture.createPlan();
-
-    const result = await fixture.executor.executeMigration(
-      plan.planId
-    );
+    const result = await fixture.execute(plan.planId);
 
     assert.equal(result.status, "COPIED_AND_VERIFIED");
     assert.equal(result.collectionCount, 1);
@@ -208,22 +198,18 @@ test("preserves source collections and records", async () => {
 
     const plan = await fixture.createPlan();
 
-    await fixture.executor.executeMigration(plan.planId);
+    await fixture.execute(plan.planId);
 
     const source = fixture.getDatabase(
       fixture.sourceShardId
     );
 
     const collection = source.prepare(`
-      SELECT id
-      FROM database_collections
-      WHERE id = ?
+      SELECT id FROM database_collections WHERE id = ?
     `).get("collection-1");
 
     const record = source.prepare(`
-      SELECT id
-      FROM database_records
-      WHERE id = ?
+      SELECT id FROM database_records WHERE id = ?
     `).get("record-1");
 
     assert.ok(collection);
@@ -241,10 +227,10 @@ test("prevents duplicate execution of the same plan", async () => {
 
     const plan = await fixture.createPlan();
 
-    await fixture.executor.executeMigration(plan.planId);
+    await fixture.execute(plan.planId);
 
     await assert.rejects(
-      fixture.executor.executeMigration(plan.planId),
+      fixture.execute(plan.planId),
       {
         code: "MIGRATION_ALREADY_EXECUTED"
       }
@@ -276,7 +262,7 @@ test("rejects a plan when source data changes", async () => {
     );
 
     await assert.rejects(
-      fixture.executor.executeMigration(plan.planId),
+      fixture.execute(plan.planId),
       {
         code: "SOURCE_DATA_CHANGED"
       }
@@ -287,9 +273,7 @@ test("rejects a plan when source data changes", async () => {
     );
 
     const copied = destination.prepare(`
-      SELECT id
-      FROM database_records
-      WHERE id = ?
+      SELECT id FROM database_records WHERE id = ?
     `).get("record-1");
 
     assert.equal(copied, undefined);
@@ -310,16 +294,9 @@ test("rejects destination conflicts before copying", async () => {
 
     destination.prepare(`
       INSERT INTO database_collections (
-        id,
-        user_id,
-        project_id,
-        name,
-        description,
-        fields_json,
-        schema_version,
-        database_version,
-        created_at,
-        updated_at
+        id, user_id, project_id, name, description,
+        fields_json, schema_version, database_version,
+        created_at, updated_at
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
@@ -338,7 +315,7 @@ test("rejects destination conflicts before copying", async () => {
     const plan = await fixture.createPlan();
 
     await assert.rejects(
-      fixture.executor.executeMigration(plan.planId),
+      fixture.execute(plan.planId),
       {
         code: "PLAN_NOT_READY"
       }
@@ -369,21 +346,20 @@ test("rolls back destination writes when copying fails", async () => {
     const plan = await fixture.createPlan();
 
     await assert.rejects(
-      fixture.executor.executeMigration(plan.planId),
+      fixture.execute(plan.planId),
       DatabaseShardMigrationExecutorError
     );
 
-    const destinationCollectionCount = destination.prepare(`
+    const count = destination.prepare(`
       SELECT COUNT(*) AS count
       FROM database_collections
-      WHERE user_id = ?
-        AND project_id = ?
+      WHERE user_id = ? AND project_id = ?
     `).get(
       fixture.userId,
       fixture.projectId
     ).count;
 
-    assert.equal(destinationCollectionCount, 0);
+    assert.equal(count, 0);
 
     const status = fixture.executor.getExecutionStatus(
       plan.planId
@@ -409,7 +385,7 @@ test("does not change project shard routing", async () => {
 
     const plan = await fixture.createPlan();
 
-    await fixture.executor.executeMigration(plan.planId);
+    await fixture.execute(plan.planId);
 
     const after = fixture.adapter.getShardForProject(
       fixture.userId,
@@ -431,7 +407,7 @@ test("reports execution status and safe operating mode", async () => {
 
     const plan = await fixture.createPlan();
 
-    await fixture.executor.executeMigration(plan.planId);
+    await fixture.execute(plan.planId);
 
     const execution = fixture.executor.getExecutionStatus(
       plan.planId
@@ -446,7 +422,12 @@ test("reports execution status and safe operating mode", async () => {
 
     assert.equal(
       status.mode,
-      "CONTROLLED_EXECUTION"
+      "FENCED_CONTROLLED_EXECUTION"
+    );
+
+    assert.equal(
+      status.executionFencingEnabled,
+      true
     );
 
     assert.equal(
@@ -460,7 +441,6 @@ test("reports execution status and safe operating mode", async () => {
     );
 
     assert.equal(status.executionCount, 1);
-
     assert.equal(
       fixture.executor.listExecutions().length,
       1
@@ -485,11 +465,14 @@ test("rejects operations after executor is closed", () => {
   } finally {
     fixture.adapter.close();
 
-    rmSync(path.dirname(
-      fixture.getDatabase(fixture.sourceShardId).name
-    ), {
-      recursive: true,
-      force: true
-    });
+    rmSync(
+      path.dirname(
+        fixture.getDatabase(fixture.sourceShardId).name
+      ),
+      {
+        recursive: true,
+        force: true
+      }
+    );
   }
 });
