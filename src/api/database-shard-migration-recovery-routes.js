@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION RECOVERY API
  * Module: Secure Authenticated Recovery Routes
- * Version: 1.3.0
+ * Version: 1.4.0
  * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -19,6 +19,7 @@
  * - Visible audit failure reporting.
  * - No automatic migration retries.
  * - No source deletion or shard rerouting.
+ * - Read-only recovery assessment endpoint.
  */
 
 import { PERMISSIONS } from "../security/permissions.js";
@@ -169,7 +170,9 @@ function mapError(error) {
     [
       "NOT_RECOVERABLE",
       "HISTORY_CHANGED",
-      "RECOVERY_ALREADY_RUNNING"
+      "RECOVERY_ALREADY_RUNNING",
+      "RECOVERY_NOT_ELIGIBLE",
+      "RECOVERY_CLAIM_ACTIVE"
     ].includes(code)
   ) {
     mapped = {
@@ -204,7 +207,8 @@ function mapError(error) {
       "PERMISSION_CHECK_FAILED",
       "AUTHORIZATION_FAILED",
       "AUDIT_WRITE_FAILED",
-      "RECOVERY_SUCCEEDED_AUDIT_FAILED"
+      "RECOVERY_SUCCEEDED_AUDIT_FAILED",
+      "RECOVERY_CLAIM_RELEASE_FAILED"
     ].includes(code)
   ) {
     mapped = {
@@ -241,6 +245,7 @@ export function createDatabaseShardMigrationRecoveryRoutes(
 ) {
   const {
     recoveryManager,
+    recoveryAssessmentService,
     securityContext,
     projectAuthorization,
     auditWriter,
@@ -259,6 +264,16 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     throw new DatabaseShardMigrationRecoveryRoutesError(
       "A valid recovery manager is required.",
       "RECOVERY_MANAGER_REQUIRED"
+    );
+  }
+
+  if (
+    !recoveryAssessmentService ||
+    typeof recoveryAssessmentService.assess !== "function"
+  ) {
+    throw new DatabaseShardMigrationRecoveryRoutesError(
+      "A valid recovery assessment service is required.",
+      "RECOVERY_ASSESSMENT_SERVICE_REQUIRED"
     );
   }
 
@@ -442,10 +457,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         );
       }
 
-      /*
-       * Independently confirm that the returned identity
-       * matches the genuine, unexpired security context.
-       */
       const trustedUserId = getTrustedUserId(context);
 
       if (
@@ -462,13 +473,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
       return result;
 
     } catch (error) {
-      /*
-       * Record denials only when a genuine context
-       * provides a verifiable authenticated actor.
-       *
-       * Never invent actor identities.
-       */
-
       if (isAuthorizationDenial(error)) {
         const actorUserId = getTrustedUserId(context);
 
@@ -656,6 +660,174 @@ export function createDatabaseShardMigrationRecoveryRoutes(
       }
 
       /*
+       * READ-ONLY RECOVERY ASSESSMENT
+       *
+       * POST:
+       * /api/database/projects/:projectId/
+       * migration-recovery/assess/:planId
+       *
+       * This endpoint does not execute or resume
+       * a migration. It only inspects evidence.
+       */
+
+      if (
+        request.method === "POST" &&
+        action === "assess" &&
+        planId
+      ) {
+        const permission = PERMISSIONS.PROJECT_READ;
+
+        const access = await authorize(
+          context,
+          projectId,
+          permission,
+          planId
+        );
+
+        const history =
+          recoveryManager.historyStore.getByPlanId(
+            planId,
+            access.userId
+          );
+
+        if (
+          !history ||
+          history.projectId !== projectId
+        ) {
+          throw new DatabaseShardMigrationRecoveryRoutesError(
+            "Migration not found.",
+            "HISTORY_NOT_FOUND",
+            404
+          );
+        }
+
+        /*
+         * STEP 1:
+         * Mandatory pre-assessment audit.
+         * Assessment is blocked if this audit fails.
+         */
+
+        try {
+          await writeAudit({
+            eventType:
+              "DATABASE_SHARD_MIGRATION_ASSESSMENT_REQUESTED",
+            actorUserId: access.userId,
+            projectId,
+            planId,
+            permission,
+            decision: "AUTHORIZED",
+            outcome: "REQUESTED"
+          });
+        } catch (auditError) {
+          await reportAuditFailure({
+            eventType:
+              "DATABASE_SHARD_MIGRATION_ASSESSMENT_REQUESTED",
+            actorUserId: access.userId,
+            projectId,
+            resourceId: planId
+          }, auditError);
+
+          throw new DatabaseShardMigrationRecoveryRoutesError(
+            "Assessment audit recording failed.",
+            "AUDIT_WRITE_FAILED",
+            503
+          );
+        }
+
+        /*
+         * STEP 2:
+         * Perform read-only assessment.
+         *
+         * The trusted authenticated user is also
+         * the assessment actor.
+         */
+
+        let result;
+
+        try {
+          result = await recoveryAssessmentService.assess({
+            planId,
+            userId: access.userId,
+            projectId,
+            actorId: access.userId
+          });
+        } catch (assessmentError) {
+          /*
+           * STEP 3:
+           * Record failed assessment.
+           * Preserve the original error.
+           */
+
+          try {
+            await writeAudit({
+              eventType:
+                "DATABASE_SHARD_MIGRATION_ASSESSMENT_FAILED",
+              actorUserId: access.userId,
+              projectId,
+              planId,
+              permission,
+              decision: "AUTHORIZED",
+              outcome: "FAILED",
+              errorCode:
+                assessmentError?.code ||
+                "ASSESSMENT_FAILED"
+            });
+          } catch (auditError) {
+            await reportAuditFailure({
+              eventType:
+                "DATABASE_SHARD_MIGRATION_ASSESSMENT_FAILED",
+              actorUserId: access.userId,
+              projectId,
+              resourceId: planId
+            }, auditError);
+
+            assessmentError.auditRecorded = false;
+          }
+
+          throw assessmentError;
+        }
+
+        /*
+         * STEP 4:
+         * Record successful assessment outcome.
+         */
+
+        let outcomeAuditRecorded = true;
+
+        try {
+          await writeAudit({
+            eventType:
+              "DATABASE_SHARD_MIGRATION_ASSESSMENT_COMPLETED",
+            actorUserId: access.userId,
+            projectId,
+            planId,
+            permission,
+            decision: "AUTHORIZED",
+            outcome: result.outcome
+          });
+        } catch (auditError) {
+          outcomeAuditRecorded = false;
+
+          await reportAuditFailure({
+            eventType:
+              "DATABASE_SHARD_MIGRATION_ASSESSMENT_COMPLETED",
+            actorUserId: access.userId,
+            projectId,
+            resourceId: planId
+          }, auditError);
+        }
+
+        return sendJSON(response, 200, {
+          success: true,
+          result,
+          outcomeAuditRecorded,
+          auditWarning: outcomeAuditRecorded
+            ? null
+            : "Assessment completed, but its final API audit event could not be recorded."
+        });
+      }
+
+      /*
        * RECONCILE MIGRATION
        */
 
@@ -693,9 +865,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         /*
          * STEP 1:
          * Mandatory authorization audit.
-         *
-         * Recovery is blocked if this event cannot
-         * be persistently recorded.
          */
 
         try {
@@ -742,8 +911,7 @@ export function createDatabaseShardMigrationRecoveryRoutes(
         } catch (recoveryError) {
           /*
            * STEP 3:
-           * Record the failed recovery.
-           * Preserve the original recovery error.
+           * Record failed recovery.
            */
 
           try {
@@ -768,11 +936,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
               projectId,
               resourceId: planId
             }, auditError);
-
-            /*
-             * Preserve the original recovery error
-             * while making the missing audit visible.
-             */
 
             recoveryError.auditRecorded = false;
           }
