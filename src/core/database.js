@@ -2,8 +2,10 @@
 /*
  * BALABASE DATABASE ENGINE
  * Module: Core Database Service
- * Version: 1.0.0
- * Created: 15 December 2026
+ * Version: 2.1.0
+ * Updated: 17 December 2026
+ *
+ * Adds transaction-controlled database writes.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -18,13 +20,71 @@ import {
   executeQuery
 } from "./queries.js";
 
+import {
+  DatabaseWriteCoordinator
+} from "../storage/database-write-coordinator.js";
+
 export class BalaBaseDatabase {
-  constructor(storage) {
+  constructor(storage, options = {}) {
     if (!storage) {
       throw new Error("A storage adapter is required.");
     }
 
     this.storage = storage;
+
+    if (options.writeCoordinator !== undefined) {
+      if (
+        !options.writeCoordinator ||
+        typeof options.writeCoordinator.runTransaction !== "function" ||
+        typeof options.writeCoordinator.getStats !== "function"
+      ) {
+        throw new TypeError(
+          "A valid database write coordinator is required."
+        );
+      }
+
+      this.writeCoordinator = options.writeCoordinator;
+    } else if (
+      storage.database &&
+      typeof storage.database.exec === "function"
+    ) {
+      this.writeCoordinator =
+        new DatabaseWriteCoordinator(
+          storage,
+          options.writeConcurrency || {}
+        );
+    } else {
+      // Non-transactional adapters retain compatibility.
+      // Production adapters should provide transaction support.
+      this.writeCoordinator = null;
+    }
+  }
+
+  async runWriteTransaction(callback) {
+    if (typeof callback !== "function") {
+      throw new TypeError(
+        "A database write callback is required."
+      );
+    }
+
+    if (!this.writeCoordinator) {
+      return callback();
+    }
+
+    const transaction =
+      await this.writeCoordinator.runTransaction(
+        callback
+      );
+
+    return transaction.result;
+  }
+
+  getWriteTransactionStats() {
+    if (!this.writeCoordinator) {
+      return null;
+    }
+
+    return this.writeCoordinator.getStats();
   }
 
   // IDENTIFIER VALIDATION
@@ -42,59 +102,61 @@ export class BalaBaseDatabase {
   // COLLECTION MANAGEMENT
 
   async createCollection(userId, projectId, details) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
+    return this.runWriteTransaction(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
 
-    if (
-      !details ||
-      typeof details !== "object" ||
-      Array.isArray(details)
-    ) {
-      throw new Error("Collection details are required.");
-    }
-
-    if (
-      typeof details.name !== "string" ||
-      !details.name.trim()
-    ) {
-      throw new Error("Collection name is required.");
-    }
-
-    const schema = createCollectionSchema(
-      details.fields || []
-    );
-
-    const existing = await this.storage.listCollections(
-      userId,
-      projectId
-    );
-
-    const duplicate = existing.some(item =>
-      typeof item.name === "string" &&
-      item.name.toLowerCase() ===
-      details.name.trim().toLowerCase()
-    );
-
-    if (duplicate) {
-      throw new Error(
-        "A collection with this name already exists."
-      );
-    }
-
-    return this.storage.createCollection(
-      userId,
-      projectId,
-      {
-        name: details.name.trim(),
-        description:
-          typeof details.description === "string"
-            ? details.description.trim()
-            : "",
-        fields: schema.fields,
-        schemaVersion: schema.schemaVersion,
-        databaseVersion: schema.databaseVersion
+      if (
+        !details ||
+        typeof details !== "object" ||
+        Array.isArray(details)
+      ) {
+        throw new Error("Collection details are required.");
       }
-    );
+
+      if (
+        typeof details.name !== "string" ||
+        !details.name.trim()
+      ) {
+        throw new Error("Collection name is required.");
+      }
+
+      const schema = createCollectionSchema(
+        details.fields || []
+      );
+
+      const existing = await this.storage.listCollections(
+        userId,
+        projectId
+      );
+
+      const duplicate = existing.some(item =>
+        typeof item.name === "string" &&
+        item.name.toLowerCase() ===
+          details.name.trim().toLowerCase()
+      );
+
+      if (duplicate) {
+        throw new Error(
+          "A collection with this name already exists."
+        );
+      }
+
+      return this.storage.createCollection(
+        userId,
+        projectId,
+        {
+          name: details.name.trim(),
+          description:
+            typeof details.description === "string"
+              ? details.description.trim()
+              : "",
+          fields: schema.fields,
+          schemaVersion: schema.schemaVersion,
+          databaseVersion: schema.databaseVersion
+        }
+      );
+    });
   }
 
   async listCollections(userId, projectId) {
@@ -120,32 +182,36 @@ export class BalaBaseDatabase {
   }
 
   async deleteCollection(userId, projectId, collectionId) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
+    return this.runWriteTransaction(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
 
-    const collection = await this.getCollection(
-      userId,
-      projectId,
-      collectionId
-    );
+      const collection = await this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
 
-    if (!collection) {
-      throw new Error("Collection does not exist.");
-    }
+      if (!collection) {
+        throw new Error("Collection does not exist.");
+      }
 
-    return this.storage.deleteCollection(
-      userId,
-      projectId,
-      collectionId
-    );
+      return this.storage.deleteCollection(
+        userId,
+        projectId,
+        collectionId
+      );
+    });
   }
 
   // RECORD VALIDATION
 
   validateRecord(collection, data) {
     const result = validateRecordData(
-      { fields: collection.fields || [] },
+      {
+        fields: collection.fields || []
+      },
       data
     );
 
@@ -164,28 +230,30 @@ export class BalaBaseDatabase {
     collectionId,
     data
   ) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
+    return this.runWriteTransaction(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
 
-    const collection = await this.getCollection(
-      userId,
-      projectId,
-      collectionId
-    );
+      const collection = await this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
 
-    if (!collection) {
-      throw new Error("Collection does not exist.");
-    }
+      if (!collection) {
+        throw new Error("Collection does not exist.");
+      }
 
-    this.validateRecord(collection, data);
+      this.validateRecord(collection, data);
 
-    return this.storage.createRecord(
-      userId,
-      projectId,
-      collectionId,
-      data
-    );
+      return this.storage.createRecord(
+        userId,
+        projectId,
+        collectionId,
+        data
+      );
+    });
   }
 
   async listRecords(
@@ -251,41 +319,43 @@ export class BalaBaseDatabase {
     recordId,
     data
   ) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
-    this.validateId(recordId, "Record ID");
+    return this.runWriteTransaction(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
+      this.validateId(recordId, "Record ID");
 
-    const collection = await this.getCollection(
-      userId,
-      projectId,
-      collectionId
-    );
+      const collection = await this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
 
-    if (!collection) {
-      throw new Error("Collection does not exist.");
-    }
+      if (!collection) {
+        throw new Error("Collection does not exist.");
+      }
 
-    const existing = await this.storage.getRecord(
-      userId,
-      projectId,
-      collectionId,
-      recordId
-    );
+      const existing = await this.storage.getRecord(
+        userId,
+        projectId,
+        collectionId,
+        recordId
+      );
 
-    if (!existing) {
-      throw new Error("Record does not exist.");
-    }
+      if (!existing) {
+        throw new Error("Record does not exist.");
+      }
 
-    this.validateRecord(collection, data);
+      this.validateRecord(collection, data);
 
-    return this.storage.updateRecord(
-      userId,
-      projectId,
-      collectionId,
-      recordId,
-      data
-    );
+      return this.storage.updateRecord(
+        userId,
+        projectId,
+        collectionId,
+        recordId,
+        data
+      );
+    });
   }
 
   async deleteRecord(
@@ -294,17 +364,19 @@ export class BalaBaseDatabase {
     collectionId,
     recordId
   ) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
-    this.validateId(recordId, "Record ID");
+    return this.runWriteTransaction(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
+      this.validateId(recordId, "Record ID");
 
-    return this.storage.deleteRecord(
-      userId,
-      projectId,
-      collectionId,
-      recordId
-    );
+      return this.storage.deleteRecord(
+        userId,
+        projectId,
+        collectionId,
+        recordId
+      );
+    });
   }
 
   // DATABASE CONNECTION
