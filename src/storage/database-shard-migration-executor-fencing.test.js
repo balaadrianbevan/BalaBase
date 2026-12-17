@@ -2,8 +2,8 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTOR FENCING TESTS
  * Module: Execution Ownership and Transaction Fencing
- * Version: 1.0.0
- * Created: 17 December 2026
+ * Version: 1.0.1
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -236,7 +236,7 @@ test(
 );
 
 test(
-  "rolls back destination writes when ownership is lost before commit",
+  "rolls back destination writes when ownership is lost immediately before commit",
   async () => {
     const fixture = createFixture();
 
@@ -254,18 +254,20 @@ test(
             ownershipChecks += 1;
 
             /*
-             * Expected sequence:
-             * 1. Before source transaction.
-             * 2. After plan validation.
-             * 3. Before destination transaction.
-             * 4. Before collection insert.
-             * 5. Before record insert.
-             * 6. Before destination verification.
-             * 7. Before destination commit.
+             * Ownership checks:
              *
-             * Ownership is lost at the final check.
+             * 1. Before loading the plan.
+             * 2. After plan validation.
+             * 3. Before source transaction.
+             * 4. Before destination transaction.
+             * 5. Before collection insertion.
+             * 6. Before record insertion.
+             * 7. Before destination verification.
+             * 8. Immediately before destination commit.
+             *
+             * Ownership is lost at check 8.
              */
-            return ownershipChecks < 7;
+            return ownershipChecks < 8;
           }
         }
       ).catch(error => error);
@@ -275,7 +277,7 @@ test(
         "EXECUTION_OWNERSHIP_LOST"
       );
 
-      assert.equal(ownershipChecks, 7);
+      assert.equal(ownershipChecks, 8);
 
       const destination = fixture.getDatabase(
         fixture.destinationShardId
