@@ -1,13 +1,13 @@
 
 {
   "name": "balabase",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "BALABASE Independent Cloud Platform",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "node src/api/server.js",
-    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api && npm run test:server && npm run test:rate-limiter && npm run test:auth-rate-limit && npm run test:rate-limit-integration && npm run test:database-routes && npm run test:project-store && npm run test:project-authorization && npm run test:security-context && npm run test:trusted-session-integration && npm run test:sqlite-adapter && npm run test:file-storage && npm run test:file-storage-routes && npm run test:file-storage-reliability && npm run test:file-storage-security && npm run test:file-storage-rate-limit && npm run test:file-storage-quota && npm run test:file-storage-quota-integration && npm run test:file-storage-integrity && npm run test:file-storage-reconciliation && npm run test:shard-execution-coordinator && npm run test:shard-execution-integration && npm run test:shard-recovery-assessment && npm run test:shard-reconciliation-policy && npm run test:shard-recovery-authorization-store && npm run test:shard-recovery-authorization && npm run test:shard-recovery-authorization-audit && npm run test:shard-recovery-authorization-audit-export",
+    "test": "npm run test:database && npm run test:security && npm run test:user-store && npm run test:registration && npm run test:login && npm run test:logout && npm run test:password-reset && npm run test:password-reset-service && npm run test:authentication-system && npm run test:authentication-api && npm run test:server && npm run test:rate-limiter && npm run test:auth-rate-limit && npm run test:rate-limit-integration && npm run test:database-routes && npm run test:project-store && npm run test:project-authorization && npm run test:security-context && npm run test:trusted-session-integration && npm run test:sqlite-adapter && npm run test:file-storage && npm run test:file-storage-routes && npm run test:file-storage-reliability && npm run test:file-storage-security && npm run test:file-storage-rate-limit && npm run test:file-storage-quota && npm run test:file-storage-quota-integration && npm run test:file-storage-integrity && npm run test:file-storage-reconciliation && npm run test:shard-execution-coordinator && npm run test:shard-execution-integration && npm run test:shard-recovery-assessment && npm run test:shard-reconciliation-policy && npm run test:shard-recovery-authorization-store && npm run test:shard-recovery-authorization && npm run test:shard-recovery-authorization-audit && npm run test:shard-recovery-authorization-audit-export && npm run test:shard-recovery-audit-chain && npm run test:shard-recovery-audit-chain-verifier",
     "test:database": "node src/core/database.test.js",
     "test:security": "node src/security/security.test.js",
     "test:user-store": "node src/security/user-store.test.js",
@@ -44,7 +44,9 @@
     "test:shard-recovery-authorization-store": "node src/storage/database-shard-migration-recovery-authorization-store.test.js",
     "test:shard-recovery-authorization": "node src/storage/database-shard-migration-recovery-authorization.test.js",
     "test:shard-recovery-authorization-audit": "node src/storage/database-shard-migration-recovery-authorization-audit.test.js",
-    "test:shard-recovery-authorization-audit-export": "node src/storage/database-shard-migration-recovery-authorization-audit-export.test.js"
+    "test:shard-recovery-authorization-audit-export": "node src/storage/database-shard-migration-recovery-authorization-audit-export.test.js",
+    "test:shard-recovery-audit-chain": "node src/storage/database-shard-migration-recovery-authorization-audit-chain.test.js",
+    "test:shard-recovery-audit-chain-verifier": "node src/storage/database-shard-migration-recovery-authorization-audit-chain-verifier.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE"
 }
