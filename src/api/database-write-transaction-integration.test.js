@@ -169,8 +169,16 @@ try {
       const after = database.getWriteTransactionStats();
 
       assert.equal(response.statusCode, 403);
-      assert.equal(after.started, before.started);
-      assert.equal(after.committed, before.committed);
+
+      assert.equal(
+        after.transactionManager.started,
+        before.transactionManager.started
+      );
+
+      assert.equal(
+        after.transactionManager.committed,
+        before.transactionManager.committed
+      );
 
       const collections = await database.listCollections(
         "api-owner",
@@ -252,6 +260,7 @@ try {
 
       assert.equal(response.statusCode, 200);
       assert.equal(response.body.success, true);
+
       assert.equal(
         response.body.record.name,
         "Updated Bala"
@@ -297,8 +306,26 @@ try {
       const stats = database.getWriteTransactionStats();
 
       assert.equal(stats.pending, 0);
-      assert.equal(stats.committed, 5);
-      assert.equal(stats.rolledBack, 0);
+
+      assert.equal(
+        stats.transactionManager.pending,
+        0
+      );
+
+      assert.equal(
+        stats.transactionManager.committed,
+        5
+      );
+
+      assert.equal(
+        stats.transactionManager.rolledBack,
+        0
+      );
+
+      assert.equal(
+        stats.transactionManager.started,
+        5
+      );
     }
   );
 
