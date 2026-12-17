@@ -1,19 +1,20 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION SERVICES
- * Module: Safe Migration Service Initialization
- * Version: 1.0.0
- * Created: 17 December 2026
+ * Module: Safe Migration Services and Monitoring
+ * Version: 1.1.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
- * Responsibilities:
+ * RESPONSIBILITIES:
  * - Initialize independent shard databases.
  * - Pin migration source to the existing database.
  * - Initialize migration planning and execution.
  * - Initialize persistent migration history.
  * - Initialize authenticated migration API.
+ * - Initialize read-only migration monitoring.
  *
  * SAFETY:
  * - Existing database remains the pinned source.
@@ -21,6 +22,7 @@
  * - No automatic routing changes.
  * - No source data deletion.
  * - No automatic source retirement.
+ * - Monitoring cannot execute migrations.
  */
 
 import { resolve } from "node:path";
@@ -44,6 +46,10 @@ import {
 import {
   DatabaseShardMigrationHistoryIntegration
 } from "./database-shard-migration-history-integration.js";
+
+import {
+  DatabaseShardMigrationMonitor
+} from "./database-shard-migration-monitor.js";
 
 import {
   createDatabaseShardMigrationApi
@@ -163,6 +169,7 @@ export function createDatabaseShardMigrationServices(
   let migrationExecutor = null;
   let historyStore = null;
   let historyIntegration = null;
+  let migrationMonitor = null;
 
   try {
     /*
@@ -210,8 +217,7 @@ export function createDatabaseShardMigrationServices(
     /*
      * Migration-only adapter.
      *
-     * It exposes the real shard database connections
-     * but always resolves the source to the existing
+     * Always resolves the source to the existing
      * legacy database.
      *
      * This prevents weighted routing from accidentally
@@ -280,10 +286,26 @@ export function createDatabaseShardMigrationServices(
       });
 
     /*
+     * Read-only migration monitor.
+     *
+     * The monitor receives the real history integration
+     * and real sharded storage adapter.
+     *
+     * It does not own or close those dependencies.
+     */
+
+    migrationMonitor =
+      new DatabaseShardMigrationMonitor({
+        migrationIntegration: historyIntegration,
+        shardedAdapter,
+        sourceShardId: trustedSourceId
+      });
+
+    /*
      * Authenticated HTTP API.
      *
-     * The caller must supply the trusted authentication
-     * interface, project authorization and audit writer.
+     * The caller must supply trusted authentication,
+     * project authorization and audit writer interfaces.
      */
 
     const migrationHandler =
@@ -312,14 +334,21 @@ export function createDatabaseShardMigrationServices(
 
       return Object.freeze({
         mode: "LEGACY_SOURCE_PINNED",
+
         sourceShardId: trustedSourceId,
-        destinationShardIds: destinationShards.map(
-          shard => shard.id
-        ),
+
+        destinationShardIds:
+          destinationShards.map(
+            shard => shard.id
+          ),
+
         migrationHistoryEnabled: true,
         migrationExecutionEnabled: true,
+        migrationMonitoringEnabled: true,
+
         automaticRoutingEnabled: false,
         sourceDeletionEnabled: false,
+
         activeExecutions:
           historyIntegration.getStatus()
             .activeExecutionCount
@@ -331,6 +360,44 @@ export function createDatabaseShardMigrationServices(
 
       return shardedAdapter.checkConnection();
     }
+
+    /*
+     * Read-only monitoring access.
+     *
+     * Callers must supply trusted user IDs obtained
+     * from the authenticated server-side context.
+     */
+
+    function getProjectMonitoringReport(input) {
+      ensureOpen();
+
+      return migrationMonitor.getProjectReport(input);
+    }
+
+    function getMigrationMonitoringReport(input) {
+      ensureOpen();
+
+      return migrationMonitor.getMigrationReport(input);
+    }
+
+    async function getShardHealthReport() {
+      ensureOpen();
+
+      return migrationMonitor.getShardHealthReport();
+    }
+
+    async function getMonitoringReport() {
+      ensureOpen();
+
+      return migrationMonitor.getSystemReport();
+    }
+
+    /*
+     * Lifecycle.
+     *
+     * Dependants are closed before their underlying
+     * databases.
+     */
 
     function close() {
       if (closed) {
@@ -351,7 +418,15 @@ export function createDatabaseShardMigrationServices(
       }
 
       /*
-       * Close dependants before their underlying databases.
+       * Close the monitor first.
+       * It does not close its dependencies.
+       */
+
+      migrationMonitor.close();
+
+      /*
+       * Close history integration and executor
+       * before their persistent storage.
        */
 
       historyIntegration.close();
@@ -378,12 +453,26 @@ export function createDatabaseShardMigrationServices(
 
     return Object.freeze({
       handler: migrationHandler,
+
+      monitor: migrationMonitor,
+
       getStatus,
       checkConnection,
+
+      getProjectMonitoringReport,
+      getMigrationMonitoringReport,
+      getShardHealthReport,
+      getMonitoringReport,
+
       close
     });
 
   } catch (error) {
+    /*
+     * Close initialized dependencies in reverse order.
+     */
+
+    closeQuietly(migrationMonitor);
     closeQuietly(historyIntegration);
     closeQuietly(migrationExecutor);
     closeQuietly(historyStore);
