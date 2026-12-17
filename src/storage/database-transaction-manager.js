@@ -1,11 +1,11 @@
 
 /*
  * BALABASE DATABASE TRANSACTION MANAGER
- * Version: 2.0.0
+ * Version: 2.2.0
  *
- * Provides serialized, atomic SQLite transactions.
- * Supports commit, rollback, bounded lock retries
- * and protection against nested transactions.
+ * Provides serialized SQLite transactions,
+ * bounded lock retries, rollback protection
+ * and connection quarantine after rollback failure.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -18,9 +18,7 @@ const databaseStates = new WeakMap();
 const transactionContext = new AsyncLocalStorage();
 
 function sleep(milliseconds) {
-  return new Promise(resolve => {
-    setTimeout(resolve, milliseconds);
-  });
+  return new Promise(resolve => setTimeout(resolve, milliseconds));
 }
 
 function isBusyError(error) {
@@ -31,6 +29,17 @@ function isBusyError(error) {
       String(error?.message || "")
     )
   );
+}
+
+export class DatabaseTransactionUnavailableError extends Error {
+  constructor() {
+    super(
+      "Database transactions are unavailable after a rollback failure. Close and reopen the database connection before accepting writes."
+    );
+
+    this.name = "DatabaseTransactionUnavailableError";
+    this.code = "DATABASE_TRANSACTION_MANAGER_UNAVAILABLE";
+  }
 }
 
 function getState(database) {
@@ -44,7 +53,11 @@ function getState(database) {
       committed: 0,
       rolledBack: 0,
       failed: 0,
-      busyRetries: 0
+      busyRetries: 0,
+      rollbackFailed: 0,
+      unavailable: false,
+      unavailableReason: null,
+      lastFailureTransactionId: null
     };
 
     databaseStates.set(database, state);
@@ -96,6 +109,16 @@ export class DatabaseTransactionManager {
     }
   }
 
+  isAvailable() {
+    return !this.state.unavailable;
+  }
+
+  assertAvailable() {
+    if (this.state.unavailable) {
+      throw new DatabaseTransactionUnavailableError();
+    }
+  }
+
   async beginWithRetry(maxRetries, retryDelayMs) {
     let attempt = 0;
 
@@ -113,6 +136,7 @@ export class DatabaseTransactionManager {
 
         attempt++;
         this.state.busyRetries++;
+
         await sleep(retryDelayMs * attempt);
       }
     }
@@ -147,7 +171,9 @@ export class DatabaseTransactionManager {
       maxRetries < 0 ||
       maxRetries > 10
     ) {
-      throw new Error("Invalid transaction retry limit.");
+      throw new Error(
+        "Invalid transaction retry limit."
+      );
     }
 
     if (
@@ -155,14 +181,27 @@ export class DatabaseTransactionManager {
       retryDelayMs < 1 ||
       retryDelayMs > 5000
     ) {
-      throw new Error("Invalid transaction retry delay.");
+      throw new Error(
+        "Invalid transaction retry delay."
+      );
     }
+
+    this.assertAvailable();
 
     const transactionId = randomUUID();
 
     this.state.pending++;
 
     const execute = async () => {
+      /*
+       * A transaction may have been queued before
+       * another transaction made this connection unsafe.
+       */
+      if (this.state.unavailable) {
+        this.state.pending--;
+        throw new DatabaseTransactionUnavailableError();
+      }
+
       let began = false;
 
       try {
@@ -187,6 +226,7 @@ export class DatabaseTransactionManager {
         );
 
         this.database.exec("COMMIT;");
+
         began = false;
         this.state.committed++;
 
@@ -197,12 +237,20 @@ export class DatabaseTransactionManager {
         };
       } catch (error) {
         this.state.failed++;
+        this.state.lastFailureTransactionId = transactionId;
 
         if (began) {
           try {
             this.database.exec("ROLLBACK;");
             this.state.rolledBack++;
           } catch (rollbackError) {
+            this.state.rollbackFailed++;
+
+            this.state.unavailable = true;
+
+            this.state.unavailableReason =
+              "A SQLite rollback failed. The connection must be closed and reopened before further writes.";
+
             error.rollbackError = rollbackError;
           }
         }
@@ -230,7 +278,12 @@ export class DatabaseTransactionManager {
       committed: this.state.committed,
       rolledBack: this.state.rolledBack,
       failed: this.state.failed,
-      busyRetries: this.state.busyRetries
+      busyRetries: this.state.busyRetries,
+      rollbackFailed: this.state.rollbackFailed,
+      unavailable: this.state.unavailable,
+      unavailableReason: this.state.unavailableReason,
+      lastFailureTransactionId:
+        this.state.lastFailureTransactionId
     };
   }
 }
