@@ -1,9 +1,9 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION RECOVERY AUDIT STORE
- * Module: Persistent SQLite Recovery Audit Store
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Module: Persistent SQLite Migration and Recovery Audit Store
+ * Version: 1.1.0
+ * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -12,8 +12,8 @@
  * - Persistent SQLite audit records.
  * - Append-only database triggers.
  * - Project and actor-scoped retrieval.
- * - Recovery authorization records.
- * - Recovery outcome records.
+ * - Migration planning and execution audit events.
+ * - Recovery authorization and outcome records.
  * - Pagination and record counting.
  * - Input and metadata validation.
  *
@@ -22,17 +22,13 @@
  * - No delete operation.
  * - No automatic data removal.
  * - No cross-actor record retrieval.
+ * - Explicit event and decision allowlists.
  */
 
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import {
-  mkdirSync
-} from "node:fs";
-import {
-  dirname,
-  resolve
-} from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 export class DatabaseShardMigrationRecoveryAuditStoreError
   extends Error {
@@ -48,10 +44,18 @@ export class DatabaseShardMigrationRecoveryAuditStoreError
 }
 
 const EVENT_TYPES = new Set([
+  // Recovery events.
   "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
   "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED",
   "DATABASE_SHARD_MIGRATION_RECOVERY_FAILED",
-  "DATABASE_SHARD_MIGRATION_RECOVERY_DENIED"
+  "DATABASE_SHARD_MIGRATION_RECOVERY_DENIED",
+
+  // Migration API events.
+  "DATABASE_SHARD_MIGRATION_HISTORY_LIST",
+  "DATABASE_SHARD_MIGRATION_PLAN",
+  "DATABASE_SHARD_MIGRATION_HISTORY_READ",
+  "DATABASE_SHARD_MIGRATION_EXECUTE",
+  "DATABASE_SHARD_MIGRATION_CANCEL"
 ]);
 
 const DECISIONS = new Set([
@@ -69,7 +73,11 @@ const OUTCOMES = new Set([
 
 const MAX_METADATA_BYTES = 16384;
 
-function validateString(value, label, maxLength = 128) {
+function validateString(
+  value,
+  label,
+  maxLength = 128
+) {
   if (
     typeof value !== "string" ||
     value.trim().length === 0 ||
@@ -84,7 +92,11 @@ function validateString(value, label, maxLength = 128) {
   return value.trim();
 }
 
-function validateOptionalString(value, label, maxLength = 128) {
+function validateOptionalString(
+  value,
+  label,
+  maxLength = 128
+) {
   if (value === undefined || value === null) {
     return null;
   }
@@ -126,6 +138,13 @@ function serializeMetadata(metadata) {
   try {
     serialized = JSON.stringify(metadata);
   } catch {
+    throw new DatabaseShardMigrationRecoveryAuditStoreError(
+      "Audit metadata could not be serialized.",
+      "INVALID_AUDIT_METADATA"
+    );
+  }
+
+  if (typeof serialized !== "string") {
     throw new DatabaseShardMigrationRecoveryAuditStoreError(
       "Audit metadata could not be serialized.",
       "INVALID_AUDIT_METADATA"
@@ -257,10 +276,6 @@ export class DatabaseShardMigrationRecoveryAuditStore {
           created_at DESC
         );
 
-        /*
-         * Prevent normal SQL UPDATE operations.
-         */
-
         CREATE TRIGGER IF NOT EXISTS
         migration_recovery_audit_no_update
         BEFORE UPDATE ON
@@ -268,13 +283,9 @@ export class DatabaseShardMigrationRecoveryAuditStore {
         BEGIN
           SELECT RAISE(
             ABORT,
-            'Migration recovery audit records are immutable'
+            'Migration audit records are immutable'
           );
         END;
-
-        /*
-         * Prevent normal SQL DELETE operations.
-         */
 
         CREATE TRIGGER IF NOT EXISTS
         migration_recovery_audit_no_delete
@@ -283,7 +294,7 @@ export class DatabaseShardMigrationRecoveryAuditStore {
         BEGIN
           SELECT RAISE(
             ABORT,
-            'Migration recovery audit records cannot be deleted'
+            'Migration audit records cannot be deleted'
           );
         END;
       `);
@@ -329,6 +340,7 @@ export class DatabaseShardMigrationRecoveryAuditStore {
         WHERE actor_user_id = ?
           AND project_id = ?
       `);
+
     } catch (error) {
       try {
         this.database?.close();
@@ -355,15 +367,16 @@ export class DatabaseShardMigrationRecoveryAuditStore {
   /*
    * Append one immutable audit record.
    *
-   * Compatible with File 13:
-   * auditWriter.write({
-   *   eventType,
-   *   actorUserId,
-   *   projectId,
-   *   resourceId,
-   *   permission,
-   *   decision
-   * })
+   * Supports:
+   * - Migration API events.
+   * - Migration recovery events.
+   *
+   * Decision:
+   * AUTHORIZED or DENIED.
+   *
+   * Outcome:
+   * REQUESTED, SUCCEEDED, FAILED,
+   * DENIED or UNKNOWN.
    */
 
   write(event = {}) {
@@ -406,7 +419,7 @@ export class DatabaseShardMigrationRecoveryAuditStore {
     const outcome = validateEnum(
       event.outcome ?? "REQUESTED",
       OUTCOMES,
-      "recovery outcome"
+      "migration outcome"
     );
 
     const errorCode = validateOptionalString(
@@ -434,6 +447,7 @@ export class DatabaseShardMigrationRecoveryAuditStore {
         metadataJson,
         createdAt
       );
+
     } catch (error) {
       throw new DatabaseShardMigrationRecoveryAuditStoreError(
         `Could not append audit record: ${error.message}`,
@@ -450,7 +464,6 @@ export class DatabaseShardMigrationRecoveryAuditStore {
 
   /*
    * Retrieve one record.
-   *
    * Both actor and project must match.
    */
 
@@ -458,10 +471,12 @@ export class DatabaseShardMigrationRecoveryAuditStore {
     this.ensureOpen();
 
     id = validateString(id, "audit ID");
+
     actorUserId = validateString(
       actorUserId,
       "actor user ID"
     );
+
     projectId = validateString(
       projectId,
       "project ID"
@@ -477,7 +492,7 @@ export class DatabaseShardMigrationRecoveryAuditStore {
   }
 
   /*
-   * List audit records belonging to the actor
+   * List audit records belonging to an actor
    * within the specified project.
    */
 
@@ -570,6 +585,7 @@ export class DatabaseShardMigrationRecoveryAuditStore {
       ).get();
 
       return result?.quick_check === "ok";
+
     } catch {
       return false;
     }
