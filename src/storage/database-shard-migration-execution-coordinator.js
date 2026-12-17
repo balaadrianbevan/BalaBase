@@ -1,8 +1,8 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTION COORDINATOR
- * Module: Persistent Execution Claims and Fencing
- * Version: 1.0.0
+ * Module: Persistent Execution Claims and Durable Completion Receipts
+ * Version: 1.1.0
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -11,8 +11,8 @@
  * - Persistent execution ownership.
  * - Monotonically increasing fencing tokens.
  * - Atomic claim acquisition.
+ * - Atomic completion receipt and claim release.
  * - No automatic expired-claim takeover.
- * - Explicit ownership verification.
  * - No migration data modification.
  */
 
@@ -36,6 +36,45 @@ function validId(value) {
 
 function validToken(value) {
   return Number.isSafeInteger(value) && value > 0;
+}
+
+function serializeOutcome(outcome) {
+  if (
+    !outcome ||
+    typeof outcome !== "object" ||
+    Array.isArray(outcome) ||
+    typeof outcome.status !== "string" ||
+    outcome.status.trim().length === 0 ||
+    outcome.status.length > 64
+  ) {
+    throw new DatabaseShardMigrationExecutionCoordinatorError(
+      "A structured completion outcome with a valid status is required.",
+      "INVALID_COMPLETION_OUTCOME"
+    );
+  }
+
+  let serialized;
+
+  try {
+    serialized = JSON.stringify(outcome);
+  } catch {
+    throw new DatabaseShardMigrationExecutionCoordinatorError(
+      "The completion outcome must be JSON serializable.",
+      "INVALID_COMPLETION_OUTCOME"
+    );
+  }
+
+  if (
+    typeof serialized !== "string" ||
+    serialized.length > 65536
+  ) {
+    throw new DatabaseShardMigrationExecutionCoordinatorError(
+      "The completion outcome is too large.",
+      "COMPLETION_OUTCOME_TOO_LARGE"
+    );
+  }
+
+  return serialized;
 }
 
 export class DatabaseShardMigrationExecutionCoordinator {
@@ -80,6 +119,21 @@ export class DatabaseShardMigrationExecutionCoordinator {
       CREATE INDEX IF NOT EXISTS
       idx_shard_execution_claims_owner
       ON shard_migration_execution_claims(owner_id);
+
+      CREATE TABLE IF NOT EXISTS
+      shard_migration_execution_completions (
+        plan_id TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        fencing_token INTEGER NOT NULL,
+        outcome_status TEXT NOT NULL,
+        outcome_json TEXT NOT NULL,
+        recorded_at TEXT NOT NULL,
+        PRIMARY KEY(plan_id, fencing_token)
+      );
+
+      CREATE INDEX IF NOT EXISTS
+      idx_shard_execution_completions_owner
+      ON shard_migration_execution_completions(owner_id);
     `);
   }
 
@@ -108,7 +162,7 @@ export class DatabaseShardMigrationExecutionCoordinator {
 
     try {
       const existing = this.database.prepare(`
-        SELECT plan_id, owner_id, fencing_token, state
+        SELECT plan_id
         FROM shard_migration_execution_claims
         WHERE plan_id = ?
       `).get(planId);
@@ -254,48 +308,157 @@ export class DatabaseShardMigrationExecutionCoordinator {
       : null;
   }
 
+  /*
+   * Writes the durable completion receipt and removes the active
+   * claim in one SQLite transaction.
+   *
+   * The old outcomePersisted boolean is deliberately not accepted.
+   * The receipt in this database is the coordinator's durable
+   * completion record.
+   */
   release({
     planId,
     ownerId,
     fencingToken,
-    outcomePersisted = false
+    outcome
   } = {}) {
     this.assertOpen();
 
-    if (outcomePersisted !== true) {
+    const outcomeJson = serializeOutcome(outcome);
+    const recordedAt = new Date().toISOString();
+
+    this.database.exec("BEGIN IMMEDIATE");
+
+    try {
+      this.assertOwnership({
+        planId,
+        ownerId,
+        fencingToken
+      });
+
+      this.database.prepare(`
+        INSERT INTO shard_migration_execution_completions (
+          plan_id,
+          owner_id,
+          fencing_token,
+          outcome_status,
+          outcome_json,
+          recorded_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        planId,
+        ownerId,
+        fencingToken,
+        outcome.status,
+        outcomeJson,
+        recordedAt
+      );
+
+      const result = this.database.prepare(`
+        DELETE FROM shard_migration_execution_claims
+        WHERE plan_id = ?
+          AND owner_id = ?
+          AND fencing_token = ?
+          AND state = 'ACTIVE'
+      `).run(planId, ownerId, fencingToken);
+
+      if (Number(result.changes) !== 1) {
+        throw new DatabaseShardMigrationExecutionCoordinatorError(
+          "Execution claim could not be safely released.",
+          "EXECUTION_RELEASE_FAILED"
+        );
+      }
+
+      this.database.exec("COMMIT");
+
+      return {
+        released: true,
+        planId,
+        ownerId,
+        fencingToken,
+        outcomeStatus: outcome.status,
+        recordedAt
+      };
+    } catch (error) {
+      try {
+        this.database.exec("ROLLBACK");
+      } catch {
+        // Preserve the original error.
+      }
+
+      if (
+        error instanceof
+        DatabaseShardMigrationExecutionCoordinatorError
+      ) {
+        throw error;
+      }
+
       throw new DatabaseShardMigrationExecutionCoordinatorError(
-        "Execution outcome must be persisted before releasing ownership.",
-        "OUTCOME_NOT_PERSISTED"
+        `Completion receipt could not be committed: ${error.message}`,
+        "COMPLETION_RECEIPT_FAILED"
+      );
+    }
+  }
+
+  getCompletion(planId, fencingToken) {
+    this.assertOpen();
+
+    if (!validId(planId) || !validToken(fencingToken)) {
+      throw new DatabaseShardMigrationExecutionCoordinatorError(
+        "Valid plan ID and fencing token are required.",
+        "INVALID_COMPLETION_IDENTITY"
       );
     }
 
-    this.assertOwnership({
-      planId,
-      ownerId,
-      fencingToken
-    });
-
-    const result = this.database.prepare(`
-      DELETE FROM shard_migration_execution_claims
+    const row = this.database.prepare(`
+      SELECT
+        plan_id AS planId,
+        owner_id AS ownerId,
+        fencing_token AS fencingToken,
+        outcome_status AS outcomeStatus,
+        outcome_json AS outcomeJson,
+        recorded_at AS recordedAt
+      FROM shard_migration_execution_completions
       WHERE plan_id = ?
-        AND owner_id = ?
         AND fencing_token = ?
-        AND state = 'ACTIVE'
-    `).run(planId, ownerId, fencingToken);
+    `).get(planId, fencingToken);
 
-    if (Number(result.changes) !== 1) {
-      throw new DatabaseShardMigrationExecutionCoordinatorError(
-        "Execution claim could not be safely released.",
-        "EXECUTION_RELEASE_FAILED"
-      );
+    if (!row) {
+      return null;
     }
 
     return {
-      released: true,
-      planId,
-      ownerId,
-      fencingToken
+      planId: row.planId,
+      ownerId: row.ownerId,
+      fencingToken: Number(row.fencingToken),
+      outcomeStatus: row.outcomeStatus,
+      outcome: JSON.parse(row.outcomeJson),
+      recordedAt: row.recordedAt
     };
+  }
+
+  listCompletions() {
+    this.assertOpen();
+
+    return this.database.prepare(`
+      SELECT
+        plan_id AS planId,
+        owner_id AS ownerId,
+        fencing_token AS fencingToken,
+        outcome_status AS outcomeStatus,
+        outcome_json AS outcomeJson,
+        recorded_at AS recordedAt
+      FROM shard_migration_execution_completions
+      ORDER BY recorded_at ASC, plan_id ASC
+    `).all().map(row => ({
+      planId: row.planId,
+      ownerId: row.ownerId,
+      fencingToken: Number(row.fencingToken),
+      outcomeStatus: row.outcomeStatus,
+      outcome: JSON.parse(row.outcomeJson),
+      recordedAt: row.recordedAt
+    }));
   }
 
   listClaims() {
