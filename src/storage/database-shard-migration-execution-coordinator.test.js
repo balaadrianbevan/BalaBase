@@ -1,14 +1,19 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTION COORDINATOR TESTS
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
+import {
+  mkdtempSync,
+  rmSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
   DatabaseShardMigrationExecutionCoordinator,
@@ -16,9 +21,6 @@ import {
 } from "./database-shard-migration-execution-coordinator.js";
 
 function createCoordinator() {
-  const database = new DatabaseSync(":memory:");
-  database.close();
-
   return new DatabaseShardMigrationExecutionCoordinator();
 }
 
@@ -86,10 +88,7 @@ test("validates current ownership", () => {
     ownerId: "server-1"
   });
 
-  assert.equal(
-    coordinator.assertOwnership(claim),
-    true
-  );
+  assert.equal(coordinator.assertOwnership(claim), true);
 
   coordinator.close();
 });
@@ -192,31 +191,52 @@ test("increments fencing tokens after safe release", () => {
   coordinator.close();
 });
 
-test("retains claims across coordinator restarts", () => {
-  const database = new DatabaseSync(":memory:");
-  database.close();
+test("retains active claims across coordinator restarts", () => {
+  const directory = mkdtempSync(
+    join(tmpdir(), "balabase-execution-")
+  );
 
-  const databasePath = ":memory:";
-  const first = new DatabaseShardMigrationExecutionCoordinator({
-    databasePath
-  });
+  const databasePath = join(directory, "execution.sqlite");
 
-  first.acquire({
-    planId: "plan-1",
-    ownerId: "server-1"
-  });
+  try {
+    const first = new DatabaseShardMigrationExecutionCoordinator({
+      databasePath
+    });
 
-  first.close();
+    first.acquire({
+      planId: "plan-persistent",
+      ownerId: "server-1"
+    });
 
-  // A fresh in-memory database is intentionally independent.
-  // Persistence across restarts is tested using a shared file below.
-  const second = new DatabaseShardMigrationExecutionCoordinator({
-    databasePath
-  });
+    first.close();
 
-  assert.equal(second.getClaim("plan-1"), null);
+    const second = new DatabaseShardMigrationExecutionCoordinator({
+      databasePath
+    });
 
-  second.close();
+    try {
+      const claim = second.getClaim("plan-persistent");
+
+      assert.ok(claim);
+      assert.equal(claim.ownerId, "server-1");
+      assert.equal(claim.fencingToken, 1);
+
+      expectCode(
+        () => second.acquire({
+          planId: "plan-persistent",
+          ownerId: "server-2"
+        }),
+        "EXECUTION_ALREADY_CLAIMED"
+      );
+    } finally {
+      second.close();
+    }
+  } finally {
+    rmSync(directory, {
+      recursive: true,
+      force: true
+    });
+  }
 });
 
 test("lists current execution claims", () => {
