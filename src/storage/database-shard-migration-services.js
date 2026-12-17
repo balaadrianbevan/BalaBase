@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION SERVICES
  * Module: Safe Migration Services and Monitoring
- * Version: 1.1.0
+ * Version: 1.2.0
  * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -14,7 +14,7 @@
  * - Initialize migration planning and execution.
  * - Initialize persistent migration history.
  * - Initialize authenticated migration API.
- * - Initialize read-only migration monitoring.
+ * - Connect authenticated read-only monitoring endpoints.
  *
  * SAFETY:
  * - Existing database remains the pinned source.
@@ -304,13 +304,15 @@ export function createDatabaseShardMigrationServices(
     /*
      * Authenticated HTTP API.
      *
-     * The caller must supply trusted authentication,
-     * project authorization and audit writer interfaces.
+     * Monitoring is connected through the monitor option.
+     * All monitoring access remains authenticated,
+     * project-authorized and audit-logged.
      */
 
     const migrationHandler =
       createDatabaseShardMigrationApi({
         migrationIntegration: historyIntegration,
+        monitor: migrationMonitor,
         securityContext,
         projectAuthorization,
         auditWriter,
