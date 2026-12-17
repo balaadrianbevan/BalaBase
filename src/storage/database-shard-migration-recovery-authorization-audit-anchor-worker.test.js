@@ -1,7 +1,8 @@
 
 /*
  * BALABASE RECOVERY AUDIT ANCHOR WORKER TESTS
- * Version: 1.6.0
+ * Version: 1.6.1
+ * FOR THE GLORY OF YAHUAH
  */
 
 import test from "node:test";
