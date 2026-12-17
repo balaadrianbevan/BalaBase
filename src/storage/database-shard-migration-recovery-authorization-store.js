@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION RECOVERY AUTHORIZATION STORE
  * Module: Persistent Two-Person Recovery Authorization
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -344,6 +344,7 @@ export class DatabaseShardMigrationRecoveryAuthorizationStore {
 
     const planId = validateText(input.planId, "plan ID");
     const userId = validateText(input.userId, "user ID");
+
     const projectId = validateText(
       input.projectId,
       "project ID"
@@ -386,6 +387,7 @@ export class DatabaseShardMigrationRecoveryAuthorizationStore {
 
     const requestId = randomUUID();
     const createdAt = new Date();
+
     const expiresAt = new Date(
       createdAt.getTime() + expiresInMs
     );
@@ -582,7 +584,7 @@ export class DatabaseShardMigrationRecoveryAuthorizationStore {
 
         const approvedAt = new Date().toISOString();
 
-        this.database.prepare(`
+        const update = this.database.prepare(`
           UPDATE shard_recovery_authorization_requests
           SET
             status = 'APPROVED',
@@ -597,6 +599,13 @@ export class DatabaseShardMigrationRecoveryAuthorizationStore {
           approvedAt,
           requestId
         );
+
+        if (Number(update.changes) !== 1) {
+          fail(
+            "Authorization request could not be approved.",
+            "AUTHORIZATION_APPROVAL_FAILED"
+          );
+        }
 
         this.insertEvent(
           mapRequest(row),
@@ -801,7 +810,7 @@ export class DatabaseShardMigrationRecoveryAuthorizationStore {
       WHERE request_id = ?
         AND user_id = ?
         AND project_id = ?
-      ORDER BY created_at ASC, event_id ASC
+      ORDER BY rowid ASC
     `).all(id, owner, project);
 
     return rows.map(mapEvent);
