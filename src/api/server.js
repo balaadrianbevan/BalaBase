@@ -9,7 +9,7 @@
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
- * Runtime: Node.js 22.13+
+ * Runtime: Node.js 22+
  *
  * SECURITY:
  * - Trusted session authentication.
@@ -114,41 +114,6 @@ const MIGRATION_RECOVERY_AUDIT_PATH =
   process.env.BALABASE_MIGRATION_RECOVERY_AUDIT_PATH ||
   "./data/balabase-migration-recovery-audit.sqlite";
 
-/*
- * OPTIONAL DATABASE SHARD MIGRATION CONFIGURATION
- *
- * Migration remains disabled unless both:
- * - BALABASE_MIGRATION_SHARDS
- * - BALABASE_MIGRATION_SOURCE_SHARD_ID
- *
- * are explicitly configured.
- *
- * BALABASE_MIGRATION_SHARDS must be a JSON array:
- *
- * [
- *   {
- *     "id": "legacy-source",
- *     "databasePath": "./data/balabase-database.sqlite",
- *     "enabled": true,
- *     "weight": 1
- *   },
- *   {
- *     "id": "destination-one",
- *     "databasePath": "./data/balabase-shard-one.sqlite",
- *     "enabled": true,
- *     "weight": 1
- *   }
- * ]
- *
- * The source shard path MUST resolve to DATABASE_PATH.
- *
- * Destination paths MUST be unique and must not point
- * to the existing source database.
- *
- * The migration service does not enable application
- * routing to destination shards.
- */
-
 const MIGRATION_SHARDS_JSON =
   process.env.BALABASE_MIGRATION_SHARDS;
 
@@ -187,11 +152,10 @@ if (!secureCookies && !ALLOWED_ORIGIN) {
 }
 
 /*
- * VALIDATE OPTIONAL MIGRATION CONFIGURATION
+ * VALIDATE MIGRATION CONFIGURATION
  *
- * Partial configuration is rejected.
- * Invalid configuration must never silently enable
- * a partially initialized migration service.
+ * Migration services remain disabled unless
+ * explicitly configured.
  */
 
 let migrationShards = null;
@@ -204,7 +168,7 @@ if (migrationConfigurationRequested) {
     MIGRATION_SOURCE_SHARD_ID.trim() === ""
   ) {
     throw new Error(
-      "Migration configuration is incomplete. Configure both BALABASE_MIGRATION_SHARDS and BALABASE_MIGRATION_SOURCE_SHARD_ID."
+      "Migration configuration is incomplete. Configure BALABASE_MIGRATION_SHARDS and BALABASE_MIGRATION_SOURCE_SHARD_ID."
     );
   }
 
@@ -248,7 +212,7 @@ const storageAdapter =
 const database =
   new BalaBaseDatabase(storageAdapter);
 
-// ORIGINAL FILE STORAGE ENGINE
+// FILE STORAGE
 
 const rawFileStorage =
   new BalaBaseFileStorage({
@@ -256,14 +220,12 @@ const rawFileStorage =
     storagePath: FILES_STORAGE_PATH
   });
 
-// INDEPENDENT FILE STORAGE QUOTA ENGINE
+// FILE STORAGE QUOTAS
 
 const fileStorageQuota =
   new BalaBaseFileStorageQuota({
     databasePath: FILE_QUOTAS_DATABASE_PATH
   });
-
-// CONNECT QUOTAS TO FILE STORAGE
 
 const fileStorage =
   createQuotaEnforcedFileStorage({
@@ -335,21 +297,17 @@ const fileStorageHandler =
     projectAuthorization
   });
 
-// APPLY FILE STORAGE RATE LIMITING
-
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
 
 /*
  * DATABASE SHARD MIGRATION SERVICES
  *
- * These services use a separate set of SQLite
- * connections. They are initialized only when
- * explicit migration configuration is supplied.
+ * Initialized only when explicitly configured.
  *
- * The existing database remains the pinned source.
- * The main database API continues using its existing
- * database handler.
+ * The original database remains the source.
+ * Automatic routing cutover remains disabled.
+ * Source deletion remains disabled.
  */
 
 let migrationServices = null;
@@ -409,8 +367,6 @@ function sendJSON(
   response.end(JSON.stringify(data));
 }
 
-// NORMALIZE AUDIT STORE HEALTH RESULT
-
 function isAuditStoreHealthy(result) {
   return (
     result === true ||
@@ -418,8 +374,6 @@ function isAuditStoreHealthy(result) {
     result?.success === true
   );
 }
-
-// IDENTIFY MIGRATION API ROUTES
 
 function isMigrationApiRoute(pathname) {
   return /^\/api\/database\/projects\/[^/]+\/migrations(?:\/|$)/.test(
@@ -463,6 +417,456 @@ const server = createServer(
         );
       } catch {
         sendJSON(response, 400, {
+          success: false,
+          error: "Invalid request URL."
+        });
+
+        return;
+      }
+
+      const pathname = requestURL.pathname;
+
+      // HEALTH CHECK
+
+      if (pathname === "/health") {
+        if (request.method !== "GET") {
+          sendJSON(
+            response,
+            405,
+            {
+              success: false,
+              error: "Method not allowed."
+            },
+            {
+              Allow: "GET"
+            }
+          );
+
+          return;
+        }
+
+        try {
+          const [
+            authenticationStatus,
+            databaseStatus,
+            auditStatus,
+            migrationConnectionStatus
+          ] = await Promise.all([
+            authenticationSystem.checkConnection(),
+            database.checkConnection(),
+            migrationRecoveryAuditStore.checkConnection(),
+
+            migrationServices
+              ? migrationServices.checkConnection()
+              : Promise.resolve(null)
+          ]);
+
+          const fileStatus =
+            fileStorage.checkConnection();
+
+          const quotaStatus =
+            fileStorageQuota.checkConnection();
+
+          const auditConnected =
+            isAuditStoreHealthy(auditStatus);
+
+          const migrationConnected =
+            migrationServices === null ||
+            migrationConnectionStatus?.connected === true;
+
+          const migrationStatus =
+            migrationServices
+              ? migrationServices.getStatus()
+              : null;
+
+          const healthy =
+            authenticationStatus.success === true &&
+            databaseStatus.connected === true &&
+            fileStatus.connected === true &&
+            quotaStatus === true &&
+            auditConnected &&
+            migrationConnected;
+
+          sendJSON(
+            response,
+            healthy ? 200 : 503,
+            {
+              success: healthy,
+              service: "BalaBase",
+
+              status: healthy
+                ? "operational"
+                : "degraded",
+
+              databases: {
+                users: authenticationStatus.users,
+                sessions: authenticationStatus.sessions,
+
+                projects:
+                  authenticationStatus.projects.success,
+
+                database: databaseStatus,
+                files: fileStatus,
+
+                fileQuotas: {
+                  connected: quotaStatus,
+                  provider: "BalaBase File Storage Quotas"
+                },
+
+                migrationRecoveryAudit: {
+                  connected: auditConnected,
+                  provider:
+                    "BalaBase Migration Recovery Audit Store"
+                },
+
+                databaseShardMigrations: {
+                  enabled: migrationServices !== null,
+                  connected: migrationConnected,
+
+                  provider:
+                    "BalaBase Database Shard Migration Services",
+
+                  ...(migrationStatus
+                    ? {
+                        mode: migrationStatus.mode,
+
+                        sourceShardId:
+                          migrationStatus.sourceShardId,
+
+                        destinationShardIds:
+                          migrationStatus.destinationShardIds,
+
+                        migrationHistoryEnabled:
+                          migrationStatus.migrationHistoryEnabled,
+
+                        migrationExecutionEnabled:
+                          migrationStatus.migrationExecutionEnabled,
+
+                        automaticRoutingEnabled:
+                          migrationStatus.automaticRoutingEnabled,
+
+                        sourceDeletionEnabled:
+                          migrationStatus.sourceDeletionEnabled,
+
+                        activeExecutions:
+                          migrationStatus.activeExecutions
+                      }
+                    : {})
+                }
+              }
+            }
+          );
+        } catch {
+          sendJSON(response, 503, {
+            success: false,
+            service: "BalaBase",
+            status: "unavailable"
+          });
+        }
+
+        return;
+      }
+
+      // AUTHENTICATION API
+
+      if (pathname.startsWith("/api/auth/")) {
+        let rateLimitResult;
+
+        try {
+          rateLimitResult =
+            authenticationRateLimit.check({
+              url: pathname,
+              method: request.method,
+              socket: request.socket
+            });
+        } catch {
+          sendJSON(response, 503, {
+            success: false,
+            error: "Request protection is unavailable.",
+            code: "RATE_LIMIT_UNAVAILABLE"
+          });
+
+          return;
+        }
+
+        if (rateLimitResult.limited) {
+          const headers = {};
+
+          if (rateLimitResult.status === 429) {
+            headers["Retry-After"] = String(
+              Math.max(
+                1,
+                Math.ceil(
+                  rateLimitResult.retryAfterMs / 1000
+                )
+              )
+            );
+          }
+
+          sendJSON(
+            response,
+            rateLimitResult.status,
+            {
+              success: false,
+              error: rateLimitResult.message,
+
+              code:
+                rateLimitResult.status === 429
+                  ? "RATE_LIMIT_EXCEEDED"
+                  : "RATE_LIMIT_UNAVAILABLE"
+            },
+            headers
+          );
+
+          return;
+        }
+
+        await authenticationHandler(
+          request,
+          response
+        );
+
+        return;
+      }
+
+      // PROJECT API
+
+      if (
+        pathname === "/api/projects" ||
+        pathname.startsWith("/api/projects/")
+      ) {
+        await projectHandler(request, response);
+
+        return;
+      }
+
+      /*
+       * MIGRATION API
+       *
+       * Must be checked before the general
+       * database API route.
+       */
+
+      if (isMigrationApiRoute(pathname)) {
+        if (!migrationServices) {
+          sendJSON(response, 503, {
+            success: false,
+            error:
+              "Database shard migration services are not enabled.",
+            code: "MIGRATION_SERVICES_DISABLED"
+          });
+
+          return;
+        }
+
+        await migrationServices.handler(
+          request,
+          response
+        );
+
+        return;
+      }
+
+      // GENERAL DATABASE API
+
+      if (pathname.startsWith("/api/database/")) {
+        await databaseHandler(request, response);
+
+        return;
+      }
+
+      // FILE STORAGE API
+
+      if (pathname.startsWith("/api/storage/")) {
+        await protectedFileStorageHandler(
+          request,
+          response
+        );
+
+        return;
+      }
+
+      // UNKNOWN ENDPOINT
+
+      sendJSON(response, 404, {
+        success: false,
+        error: "Endpoint not found."
+      });
+
+    } catch (error) {
+      console.error(
+        "BALABASE REQUEST ERROR:",
+        error.message
+      );
+
+      if (!response.headersSent) {
+        sendJSON(response, 500, {
+          success: false,
+          error: "An internal server error occurred."
+        });
+      } else {
+        response.destroy();
+      }
+    }
+  }
+);
+
+// SERVER ERROR HANDLING
+
+server.on("error", error => {
+  console.error(
+    "BALABASE SERVER ERROR:",
+    error.message
+  );
+});
+
+// GRACEFUL SHUTDOWN
+
+async function shutdown(signal) {
+  if (shuttingDown) return;
+
+  shuttingDown = true;
+
+  console.log(
+    `Received ${signal}. Shutting down BalaBase...`
+  );
+
+  server.close(async () => {
+    let failed = false;
+
+    /*
+     * Migration services must close before
+     * the main database connection.
+     *
+     * Audit storage stays available until
+     * migration services have closed.
+     */
+
+    const services = [
+      [
+        "Database shard migration services",
+        () => migrationServices?.close()
+      ],
+
+      [
+        "Authentication",
+        () => authenticationSystem.close()
+      ],
+
+      [
+        "Database",
+        () => storageAdapter.close()
+      ],
+
+      [
+        "File storage",
+        () => rawFileStorage.close()
+      ],
+
+      [
+        "File storage quotas",
+        () => fileStorageQuota.close()
+      ],
+
+      [
+        "Migration recovery audit",
+        () => migrationRecoveryAuditStore.close()
+      ]
+    ];
+
+    for (const [name, close] of services) {
+      try {
+        await close();
+
+        console.log(`${name}: closed`);
+
+      } catch (error) {
+        failed = true;
+
+        console.error(
+          `${name} shutdown error:`,
+          error.message
+        );
+      }
+    }
+
+    process.exit(failed ? 1 : 0);
+  });
+
+  server.closeIdleConnections();
+}
+
+// PROCESS SIGNAL HANDLING
+
+process.on(
+  "SIGTERM",
+  () => shutdown("SIGTERM")
+);
+
+process.on(
+  "SIGINT",
+  () => shutdown("SIGINT")
+);
+
+// START SERVER
+
+server.listen(PORT, HOST, () => {
+  console.log("------------------------------------");
+  console.log("          BALABASE BACKEND");
+  console.log("------------------------------------");
+
+  console.log(`Host: ${HOST}`);
+  console.log(`Port: ${PORT}`);
+
+  console.log("Authentication: Independent SQLite");
+  console.log("Sessions: Independent SQLite");
+  console.log("Projects: Independent SQLite");
+
+  console.log("Database: BalaBase Core + SQLite");
+
+  console.log(
+    "File storage: Independent filesystem + SQLite"
+  );
+
+  console.log(
+    "File storage quotas: Independent SQLite"
+  );
+
+  console.log(
+    "Migration recovery audit: Independent SQLite"
+  );
+
+  console.log("Project API: Active");
+  console.log("Database API: Active");
+  console.log("File storage API: Active");
+
+  console.log("Project authorization: Active");
+
+  console.log(
+    "Authentication rate limiting: Active"
+  );
+
+  console.log(
+    "File storage rate limiting: Active"
+  );
+
+  console.log(
+    "File storage quota enforcement: Active"
+  );
+
+  console.log(
+    "Migration recovery audit monitoring: Active"
+  );
+
+  console.log(
+    migrationServices
+      ? "Database shard migration API: Active"
+      : "Database shard migration API: Disabled"
+  );
+
+  console.log("------------------------------------");
+});
+400, {
           success: false,
           error: "Invalid request URL."
         });
