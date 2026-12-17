@@ -58,10 +58,6 @@ try {
     "Automatically configure the SQLite write coordinator",
     async () => {
       assert.ok(database.writeCoordinator);
-      assert.equal(
-        typeof database.getWriteTransactionStats,
-        "function"
-      );
 
       const stats = database.getWriteTransactionStats();
 
@@ -70,6 +66,8 @@ try {
         stats.maxPendingTransactions,
         100
       );
+
+      assert.ok(stats.transactionManager);
     }
   );
 
@@ -103,7 +101,11 @@ try {
 
       const stats = database.getWriteTransactionStats();
 
-      assert.equal(stats.rolledBack, 1);
+      assert.equal(
+        stats.transactionManager.rolledBack,
+        1
+      );
+
       assert.equal(stats.pending, 0);
     }
   );
@@ -225,7 +227,12 @@ try {
               "parallel-project",
               {
                 name: `collection_${index}`,
-                fields: []
+                fields: [
+                  {
+                    name: "value",
+                    type: "text"
+                  }
+                ]
               }
             )
         )
@@ -246,16 +253,29 @@ try {
     "Report accurate committed and rollback statistics",
     async () => {
       const stats = database.getWriteTransactionStats();
+      const transactionStats = stats.transactionManager;
 
       assert.equal(stats.pending, 0);
-      assert.equal(stats.rolledBack, 1);
 
       assert.equal(
-        stats.committed,
-        9
+        transactionStats.pending,
+        0
       );
 
-      assert.ok(stats.started >= 10);
+      assert.equal(
+        transactionStats.rolledBack,
+        1
+      );
+
+      assert.equal(
+        transactionStats.committed,
+        10
+      );
+
+      assert.equal(
+        transactionStats.started,
+        11
+      );
     }
   );
 
