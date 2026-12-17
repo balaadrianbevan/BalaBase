@@ -1,9 +1,12 @@
 
 /*
- * BALABASE RECOVERY AUDIT EXTERNAL ANCHOR COORDINATOR
- * Version: 1.5.0
+ * BALABASE RECOVERY AUDIT ANCHOR COORDINATOR
+ * Durable Worker Claim Integration
+ * Version: 1.6.0
  * FOR THE GLORY OF YAHUAH
  */
+
+import { randomUUID } from "node:crypto";
 
 export class RecoveryAuditAnchorCoordinatorError extends Error {
   constructor(message, code = "ANCHOR_COORDINATOR_ERROR") {
@@ -17,10 +20,6 @@ function fail(message, code) {
   throw new RecoveryAuditAnchorCoordinatorError(message, code);
 }
 
-function validHash(value) {
-  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-}
-
 function required(value, label) {
   if (typeof value !== "string" || !value.trim()) {
     fail(`Invalid ${label}.`, "INVALID_INPUT");
@@ -32,14 +31,20 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
   constructor(options = {}) {
     const { outbox, provider } = options;
 
-    if (
-      !outbox ||
-      typeof outbox.enqueue !== "function" ||
-      typeof outbox.listPending !== "function" ||
-      typeof outbox.markAnchored !== "function" ||
-      typeof outbox.recordAttempt !== "function"
-    ) {
-      fail("A compatible anchor outbox is required.", "INVALID_OUTBOX");
+    const requiredOutboxMethods = [
+      "enqueue",
+      "claimPending",
+      "renewClaim",
+      "releaseClaim",
+      "markAnchoredWithClaim",
+      "recordAttemptWithClaim",
+      "get"
+    ];
+
+    if (!outbox || requiredOutboxMethods.some(
+      method => typeof outbox[method] !== "function"
+    )) {
+      fail("A claim-capable anchor outbox is required.", "INVALID_OUTBOX");
     }
 
     if (
@@ -48,19 +53,33 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
       typeof provider.getCheckpoint !== "function" ||
       typeof provider.verifyReceipt !== "function"
     ) {
-      fail(
-        "An external anchor provider with publish, retrieve, and verification methods is required.",
-        "INVALID_PROVIDER"
-      );
+      fail("A compatible external anchor provider is required.",
+        "INVALID_PROVIDER");
     }
 
     this.outbox = outbox;
     this.provider = provider;
+    this.workerId = required(
+      options.workerId ?? `anchor-worker-${randomUUID()}`,
+      "worker ID"
+    );
+    this.leaseMs = options.leaseMs ?? 30000;
+
+    if (
+      !Number.isSafeInteger(this.leaseMs) ||
+      this.leaseMs < 1000 ||
+      this.leaseMs > 3600000
+    ) {
+      fail("Invalid worker lease duration.", "INVALID_LEASE");
+    }
+
     this.closed = false;
   }
 
   ensureOpen() {
-    if (this.closed) fail("Coordinator is closed.", "COORDINATOR_CLOSED");
+    if (this.closed) {
+      fail("Coordinator is closed.", "COORDINATOR_CLOSED");
+    }
   }
 
   enqueue(checkpoint) {
@@ -76,7 +95,7 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
     });
   }
 
-  validateReceipt(receipt, item) {
+  async validateReceipt(receipt, item) {
     if (
       !receipt ||
       receipt.requestId !== item.requestId ||
@@ -86,28 +105,15 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
       typeof receipt.anchorId !== "string" ||
       !receipt.anchorId.trim() ||
       typeof receipt.anchoredAt !== "string" ||
-      !Number.isFinite(Date.parse(receipt.anchoredAt))
-    ) {
-      fail("External provider returned a mismatched receipt.", "RECEIPT_MISMATCH");
-    }
-
-    if (
+      !Number.isFinite(Date.parse(receipt.anchoredAt)) ||
       typeof receipt.proof !== "string" ||
       !receipt.proof.trim()
     ) {
-      fail("The provider receipt has no proof.", "PROOF_MISSING");
+      fail("External provider returned a mismatched receipt.",
+        "RECEIPT_MISMATCH");
     }
 
-    const verified = this.provider.verifyReceipt(receipt);
-
-    if (verified && typeof verified.then === "function") {
-      return verified.then(value => {
-        if (value !== true) {
-          fail("External receipt verification failed.", "PROOF_INVALID");
-        }
-        return true;
-      });
-    }
+    const verified = await this.provider.verifyReceipt(receipt);
 
     if (verified !== true) {
       fail("External receipt verification failed.", "PROOF_INVALID");
@@ -120,10 +126,18 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
     this.ensureOpen();
 
     const limit = options.limit ?? 25;
-    const pending = this.outbox.listPending(limit);
+
+    const claimed = this.outbox.claimPending(
+      this.workerId,
+      limit,
+      this.leaseMs
+    );
+
     const results = [];
 
-    for (const item of pending) {
+    for (const item of claimed) {
+      const token = item.claimToken;
+
       try {
         const receipt = await this.provider.publishCheckpoint({
           requestId: item.requestId,
@@ -136,9 +150,11 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
 
         await this.validateReceipt(receipt, item);
 
-        const saved = this.outbox.markAnchored(
+        const saved = this.outbox.markAnchoredWithClaim(
           item.requestId,
           item.revision,
+          this.workerId,
+          token,
           receipt
         );
 
@@ -149,24 +165,33 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
           anchorId: saved.anchorId
         }));
       } catch (error) {
+        let released = false;
+
         try {
-          this.outbox.recordAttempt(
+          this.outbox.recordAttemptWithClaim(
             item.requestId,
             item.revision,
+            this.workerId,
+            token,
             error?.message ?? "Unknown provider error"
           );
-        } catch {}
+          released = true;
+        } catch {
+          // A lost or expired claim must not be modified by this worker.
+        }
 
         results.push(Object.freeze({
           requestId: item.requestId,
           revision: item.revision,
           anchored: false,
+          claimReleased: released,
           errorCode: error?.code ?? "ANCHOR_FAILED"
         }));
       }
     }
 
     return Object.freeze({
+      workerId: this.workerId,
       processed: results.length,
       anchored: results.filter(item => item.anchored).length,
       failed: results.filter(item => !item.anchored).length,
@@ -174,11 +199,22 @@ export class DatabaseShardMigrationRecoveryAuthorizationAuditAnchorCoordinator {
     });
   }
 
+  renew(requestId, revision, claimToken) {
+    this.ensureOpen();
+
+    return this.outbox.renewClaim(
+      requestId,
+      revision,
+      this.workerId,
+      claimToken,
+      this.leaseMs
+    );
+  }
+
   async verifyAnchor(requestId, revision) {
     this.ensureOpen();
 
     const id = required(requestId, "request ID");
-
     const item = this.outbox.get(id, revision);
 
     if (!item) {
