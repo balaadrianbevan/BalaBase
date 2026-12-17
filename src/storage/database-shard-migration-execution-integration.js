@@ -1,8 +1,8 @@
 
 /*
  * BALABASE DATABASE SHARD MIGRATION EXECUTION INTEGRATION
- * Module: Coordinated Execution and Durable Outcome Handling
- * Version: 1.0.0
+ * Module: Coordinated Execution and Durable Outcome Receipts
+ * Version: 1.1.0
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -10,8 +10,9 @@
  * SECURITY:
  * - Persistent execution claim required.
  * - Fencing ownership exposed to executor.
- * - Outcome persistence required before release.
- * - Failed outcome persistence leaves claim active.
+ * - External outcome persistence required.
+ * - Coordinator completion receipt required.
+ * - Failed persistence leaves claim active.
  * - No automatic takeover or migration replay.
  */
 
@@ -45,10 +46,11 @@ export class DatabaseShardMigrationExecutionIntegration {
       !coordinator ||
       typeof coordinator.acquire !== "function" ||
       typeof coordinator.assertOwnership !== "function" ||
-      typeof coordinator.release !== "function"
+      typeof coordinator.release !== "function" ||
+      typeof coordinator.getCompletion !== "function"
     ) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "A valid execution coordinator is required.",
+        "A valid durable execution coordinator is required.",
         "INVALID_COORDINATOR"
       );
     }
@@ -62,7 +64,7 @@ export class DatabaseShardMigrationExecutionIntegration {
 
     if (typeof persistOutcome !== "function") {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "A durable outcome persistence callback is required.",
+        "A durable external outcome persistence callback is required.",
         "INVALID_OUTCOME_PERSISTENCE"
       );
     }
@@ -152,26 +154,50 @@ export class DatabaseShardMigrationExecutionIntegration {
           recordedAt: new Date().toISOString()
         };
 
+    /*
+     * Persist the external history record while ownership is
+     * still active. A failure leaves the claim untouched.
+     */
     try {
       await this.persistOutcome(outcome);
     } catch (error) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "Execution outcome persistence failed. The persistent claim remains active.",
+        "External outcome persistence failed. The execution claim remains active.",
         "OUTCOME_PERSISTENCE_FAILED",
         error
       );
     }
 
+    /*
+     * The coordinator stores its own durable completion receipt
+     * and deletes the claim atomically.
+     */
     try {
       this.coordinator.release({
         ...ownership,
-        outcomePersisted: true
+        outcome
       });
     } catch (error) {
       throw new DatabaseShardMigrationExecutionIntegrationError(
-        "Outcome was persisted, but execution ownership could not be released.",
-        "CLAIM_RELEASE_FAILED",
+        "External outcome was persisted, but the coordinator receipt could not be committed. The claim remains active.",
+        "COMPLETION_RECEIPT_FAILED",
         error
+      );
+    }
+
+    const receipt = this.coordinator.getCompletion(
+      planId,
+      claim.fencingToken
+    );
+
+    if (
+      !receipt ||
+      receipt.ownerId !== ownerId ||
+      receipt.outcomeStatus !== outcome.status
+    ) {
+      throw new DatabaseShardMigrationExecutionIntegrationError(
+        "The durable completion receipt could not be verified.",
+        "COMPLETION_RECEIPT_VERIFICATION_FAILED"
       );
     }
 
@@ -185,6 +211,7 @@ export class DatabaseShardMigrationExecutionIntegration {
       fencingToken: claim.fencingToken,
       result,
       outcomePersisted: true,
+      completionReceiptVerified: true,
       claimReleased: true
     };
   }
