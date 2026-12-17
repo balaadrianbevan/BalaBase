@@ -1,10 +1,10 @@
 
 /*
  * BALABASE TARGETED AUDIT ANCHOR COORDINATOR
- * Version: 2.3.0
+ * Version: 2.4.0
  * FOR THE GLORY OF YAHUAH
  *
- * Anchors only the requested checkpoint revision.
+ * Performs provider-side reconciliation before publication.
  */
 
 import {
@@ -25,9 +25,7 @@ export class DatabaseShardMigrationRecoveryAuditAnchorTargetedCoordinator
   constructor(options = {}) {
     super(options);
 
-    if (
-      typeof this.outbox.claimSpecific !== "function"
-    ) {
+    if (typeof this.outbox.claimSpecific !== "function") {
       throw new TargetedAuditAnchorCoordinatorError(
         "An outbox supporting specific claims is required.",
         "TARGETED_CLAIM_UNAVAILABLE"
@@ -91,16 +89,37 @@ export class DatabaseShardMigrationRecoveryAuditAnchorTargetedCoordinator
     const token = item.claimToken;
 
     try {
-      const receipt = await this.provider.publishCheckpoint({
+      /*
+       * First check whether the provider already has
+       * this exact checkpoint.
+       *
+       * If the provider cannot be checked, fail safely.
+       * Do not blindly publish another checkpoint.
+       */
+      const existingReceipt = await this.provider.getCheckpoint({
         requestId: item.requestId,
-        revision: item.revision,
-        eventCount: item.eventCount,
-        headHash: item.headHash,
-        snapshotHash: item.snapshotHash,
-        checkpointHash: item.checkpointHash
+        revision: item.revision
       });
 
-      await this.validateReceipt(receipt, item);
+      let receipt;
+      let reconciled = false;
+
+      if (existingReceipt) {
+        await this.validateReceipt(existingReceipt, item);
+        receipt = existingReceipt;
+        reconciled = true;
+      } else {
+        receipt = await this.provider.publishCheckpoint({
+          requestId: item.requestId,
+          revision: item.revision,
+          eventCount: item.eventCount,
+          headHash: item.headHash,
+          snapshotHash: item.snapshotHash,
+          checkpointHash: item.checkpointHash
+        });
+
+        await this.validateReceipt(receipt, item);
+      }
 
       const saved = this.outbox.markAnchoredWithClaim(
         item.requestId,
@@ -114,6 +133,7 @@ export class DatabaseShardMigrationRecoveryAuditAnchorTargetedCoordinator
         requestId: id,
         revision,
         anchored: true,
+        reconciled,
         skipped: false,
         anchorId: saved.anchorId
       });
@@ -132,13 +152,14 @@ export class DatabaseShardMigrationRecoveryAuditAnchorTargetedCoordinator
 
         claimReleased = true;
       } catch {
-        // An expired or lost claim cannot be modified.
+        // Never modify a claim that has expired or been lost.
       }
 
       return Object.freeze({
         requestId: id,
         revision,
         anchored: false,
+        reconciled: false,
         skipped: false,
         claimReleased,
         errorCode: error?.code ?? "ANCHOR_FAILED"
