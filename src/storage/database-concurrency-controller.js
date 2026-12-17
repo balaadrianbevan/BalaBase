@@ -1,17 +1,19 @@
 
 /*
  * BALABASE DATABASE CONCURRENCY CONTROLLER
- * Version: 2.0.0
+ * Version: 2.2.0
  *
- * Bounds the number of pending transactions and
- * delegates atomic execution to the transaction manager.
+ * Bounds pending transactions and prevents new
+ * writes when the transaction manager quarantines
+ * an unsafe database connection.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import {
-  DatabaseTransactionManager
+  DatabaseTransactionManager,
+  DatabaseTransactionUnavailableError
 } from "./database-transaction-manager.js";
 
 export class DatabaseConcurrencyController {
@@ -66,6 +68,11 @@ export class DatabaseConcurrencyController {
       );
     }
 
+    if (!this.transactionManager.isAvailable()) {
+      this.rejected++;
+      throw new DatabaseTransactionUnavailableError();
+    }
+
     if (
       this.pending >= this.maxPendingTransactions
     ) {
@@ -87,6 +94,7 @@ export class DatabaseConcurrencyController {
         );
 
       this.completed++;
+
       return result;
     } finally {
       this.pending--;
@@ -94,6 +102,9 @@ export class DatabaseConcurrencyController {
   }
 
   getStats() {
+    const transactionManager =
+      this.transactionManager.getStats();
+
     return {
       pending: this.pending,
       accepted: this.accepted,
@@ -101,8 +112,8 @@ export class DatabaseConcurrencyController {
       completed: this.completed,
       maxPendingTransactions:
         this.maxPendingTransactions,
-      transactionManager:
-        this.transactionManager.getStats()
+      available: !transactionManager.unavailable,
+      transactionManager
     };
   }
 }
