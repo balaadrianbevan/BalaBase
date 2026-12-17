@@ -2,7 +2,7 @@
 /*
  * BALABASE DATABASE SHARD MIGRATION API
  * Module: Secure Authenticated Migration HTTP Routes
- * Version: 1.0.0
+ * Version: 1.1.0
  * Updated: 17 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -13,9 +13,10 @@
  * - Project permission verification.
  * - Deny-by-default authorization.
  * - User and project isolation.
- * - Trusted user identity only.
- * - Persistent migration history.
- * - No user-controlled ownership identifiers.
+ * - Ownership verification BEFORE execution or cancellation.
+ * - Strict Origin validation for cookie-authenticated POST.
+ * - Persistent audit logging.
+ * - Bounded JSON request bodies.
  * - No automatic shard rerouting.
  * - No source data deletion.
  */
@@ -27,11 +28,7 @@ const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;
 
 export class DatabaseShardMigrationApiError extends Error {
-  constructor(
-    message,
-    code = "MIGRATION_API_ERROR",
-    status = 500
-  ) {
+  constructor(message, code = "MIGRATION_API_ERROR", status = 500) {
     super(message);
     this.name = "DatabaseShardMigrationApiError";
     this.code = code;
@@ -40,11 +37,16 @@ export class DatabaseShardMigrationApiError extends Error {
 }
 
 function sendJSON(response, status, body) {
+  if (response.headersSent || response.writableEnded) {
+    return;
+  }
+
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "Pragma": "no-cache",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer"
   });
 
   response.end(JSON.stringify(body));
@@ -68,10 +70,7 @@ function validateId(value, label) {
 
 function decodePathValue(value, label) {
   try {
-    return validateId(
-      decodeURIComponent(value),
-      label
-    );
+    return validateId(decodeURIComponent(value), label);
   } catch (error) {
     if (error instanceof DatabaseShardMigrationApiError) {
       throw error;
@@ -130,14 +129,11 @@ function readCookie(header, cookieName) {
 }
 
 async function readJSON(request) {
-  const contentType =
-    request.headers?.["content-type"];
+  const contentType = request.headers?.["content-type"];
 
   if (
     typeof contentType !== "string" ||
-    !contentType.toLowerCase().startsWith(
-      "application/json"
-    )
+    !contentType.toLowerCase().startsWith("application/json")
   ) {
     throw new DatabaseShardMigrationApiError(
       "Content-Type must be application/json.",
@@ -262,7 +258,8 @@ function mapError(error) {
     [
       "PROJECT_ACCESS_DENIED",
       "PERMISSION_DENIED",
-      "MIGRATION_NOT_AUTHORIZED"
+      "MIGRATION_NOT_AUTHORIZED",
+      "ORIGIN_NOT_ALLOWED"
     ].includes(code)
   ) {
     return {
@@ -299,8 +296,10 @@ function mapError(error) {
       "INVALID_MIGRATION_STATE",
       "MIGRATION_ALREADY_RUNNING",
       "DESTINATION_COMMIT_UNCERTAIN",
+      "DESTINATION_COMMITTED_SOURCE_TRANSACTION_UNCERTAIN",
       "MIGRATION_EXECUTION_FAILED",
-      "PLAN_CANCELLATION_FAILED"
+      "PLAN_CANCELLATION_FAILED",
+      "PROJECT_MISMATCH"
     ].includes(code)
   ) {
     return {
@@ -357,15 +356,14 @@ function mapError(error) {
   };
 }
 
-export function createDatabaseShardMigrationApi(
-  options = {}
-) {
+export function createDatabaseShardMigrationApi(options = {}) {
   const {
     migrationIntegration,
     securityContext,
     projectAuthorization,
     auditWriter,
-    cookieName = "balabase_session"
+    cookieName = "balabase_session",
+    allowedOrigin
   } = options;
 
   if (
@@ -423,6 +421,48 @@ export function createDatabaseShardMigrationApi(
     );
   }
 
+  if (typeof allowedOrigin !== "string") {
+    throw new DatabaseShardMigrationApiError(
+      "An allowed application Origin is required.",
+      "ALLOWED_ORIGIN_REQUIRED"
+    );
+  }
+
+  let configuredOrigin;
+
+  try {
+    const parsed = new URL(allowedOrigin);
+
+    if (
+      !["http:", "https:"].includes(parsed.protocol) ||
+      parsed.origin !== allowedOrigin.replace(/\/$/, "")
+    ) {
+      throw new Error("Invalid origin.");
+    }
+
+    configuredOrigin = parsed.origin;
+  } catch {
+    throw new DatabaseShardMigrationApiError(
+      "The configured application Origin is invalid.",
+      "INVALID_ALLOWED_ORIGIN"
+    );
+  }
+
+  function validateOrigin(request) {
+    const origin = request.headers?.origin;
+
+    if (
+      typeof origin !== "string" ||
+      origin !== configuredOrigin
+    ) {
+      throw new DatabaseShardMigrationApiError(
+        "Request Origin is not permitted.",
+        "ORIGIN_NOT_ALLOWED",
+        403
+      );
+    }
+  }
+
   async function authenticate(request) {
     const token = readCookie(
       request.headers?.cookie,
@@ -451,9 +491,7 @@ export function createDatabaseShardMigrationApi(
 
       return context;
     } catch (error) {
-      if (
-        error instanceof DatabaseShardMigrationApiError
-      ) {
+      if (error instanceof DatabaseShardMigrationApiError) {
         throw error;
       }
 
@@ -473,20 +511,15 @@ export function createDatabaseShardMigrationApi(
     }
   }
 
-  async function authorize(
-    context,
-    projectId,
-    permission
-  ) {
+  async function authorize(context, projectId, permission) {
     let result;
 
     try {
-      result =
-        await projectAuthorization.requireAccess({
-          securityContext: context,
-          projectId,
-          permission
-        });
+      result = await projectAuthorization.requireAccess({
+        securityContext: context,
+        projectId,
+        permission
+      });
     } catch (error) {
       if (error?.code === "PROJECT_NOT_FOUND") {
         throw new DatabaseShardMigrationApiError(
@@ -533,13 +566,20 @@ export function createDatabaseShardMigrationApi(
     };
   }
 
+  /*
+   * The project ID is used as the resource ID for
+   * project-level events. Plan IDs are used when known.
+   *
+   * These values match the audit store's exact contract.
+   */
+
   async function writeAudit({
     eventType,
     access,
-    planId = null,
+    planId,
     permission,
-    decision,
-    outcome,
+    decision = "AUTHORIZED",
+    outcome = "REQUESTED",
     errorCode = null
   }) {
     try {
@@ -547,7 +587,7 @@ export function createDatabaseShardMigrationApi(
         eventType,
         actorUserId: access.userId,
         projectId: access.projectId,
-        resourceId: planId,
+        resourceId: planId || access.projectId,
         permission,
         decision,
         outcome,
@@ -566,6 +606,30 @@ export function createDatabaseShardMigrationApi(
     }
   }
 
+  async function verifyOwnedHistory(planId, access) {
+    const history = await migrationIntegration.getMigrationHistory(
+      planId,
+      access.userId
+    );
+
+    if (
+      !history ||
+      history.projectId !== access.projectId ||
+      (
+        history.userId !== undefined &&
+        history.userId !== access.userId
+      )
+    ) {
+      throw new DatabaseShardMigrationApiError(
+        "Migration history was not found.",
+        "HISTORY_NOT_FOUND",
+        404
+      );
+    }
+
+    return history;
+  }
+
   async function handle(request, response) {
     try {
       if (!["GET", "POST"].includes(request.method)) {
@@ -581,10 +645,7 @@ export function createDatabaseShardMigrationApi(
       let url;
 
       try {
-        url = new URL(
-          request.url,
-          "http://balabase.local"
-        );
+        url = new URL(request.url, "http://balabase.local");
       } catch {
         throw new DatabaseShardMigrationApiError(
           "Invalid request URL.",
@@ -616,6 +677,12 @@ export function createDatabaseShardMigrationApi(
 
       const action = match[3] || null;
 
+      // Cookie-authenticated state-changing requests
+      // must have the exact configured Origin.
+      if (request.method === "POST") {
+        validateOrigin(request);
+      }
+
       const context = await authenticate(request);
 
       // LIST PROJECT MIGRATION HISTORY
@@ -630,30 +697,32 @@ export function createDatabaseShardMigrationApi(
           PERMISSIONS.PROJECT_READ
         );
 
-        const pagination = readPagination(
-          url.searchParams
-        );
+        const pagination = readPagination(url.searchParams);
 
         await writeAudit({
           eventType: "DATABASE_SHARD_MIGRATION_HISTORY_LIST",
           access,
           permission: PERMISSIONS.PROJECT_READ,
-          decision: "ALLOW",
           outcome: "REQUESTED"
         });
 
-        const records =
-          await migrationIntegration.listProjectHistory(
-            access.userId,
-            projectId,
-            pagination
-          );
+        const records = await migrationIntegration.listProjectHistory(
+          access.userId,
+          projectId,
+          pagination
+        );
 
-        const total =
-          migrationIntegration.countProjectHistory(
-            access.userId,
-            projectId
+        const total = await migrationIntegration.countProjectHistory(
+          access.userId,
+          projectId
+        );
+
+        if (!Array.isArray(records) || !Number.isSafeInteger(total)) {
+          throw new DatabaseShardMigrationApiError(
+            "Migration history service returned invalid data.",
+            "INVALID_HISTORY_RESULT"
           );
+        }
 
         return sendJSON(response, 200, {
           success: true,
@@ -679,12 +748,8 @@ export function createDatabaseShardMigrationApi(
 
         const body = await readJSON(request);
 
-        const allowedFields = new Set([
-          "destinationShardId"
-        ]);
-
         for (const key of Object.keys(body)) {
-          if (!allowedFields.has(key)) {
+          if (key !== "destinationShardId") {
             throw new DatabaseShardMigrationApiError(
               `Unsupported migration field: ${key}`,
               "INVALID_INPUT",
@@ -702,24 +767,52 @@ export function createDatabaseShardMigrationApi(
           eventType: "DATABASE_SHARD_MIGRATION_PLAN",
           access,
           permission: PERMISSIONS.PROJECT_UPDATE,
-          decision: "ALLOW",
           outcome: "REQUESTED"
         });
 
-        const result =
-          await migrationIntegration.planMigration({
+        let result;
+
+        try {
+          result = await migrationIntegration.planMigration({
             userId: access.userId,
             projectId,
             destinationShardId
           });
+
+          if (
+            !result ||
+            !result.plan ||
+            !result.history ||
+            typeof result.plan.planId !== "string" ||
+            result.history.projectId !== projectId ||
+            (
+              result.history.userId !== undefined &&
+              result.history.userId !== access.userId
+            )
+          ) {
+            throw new DatabaseShardMigrationApiError(
+              "Migration planner returned invalid ownership data.",
+              "INVALID_MIGRATION_RESULT"
+            );
+          }
+        } catch (error) {
+          await writeAudit({
+            eventType: "DATABASE_SHARD_MIGRATION_PLAN",
+            access,
+            permission: PERMISSIONS.PROJECT_UPDATE,
+            outcome: "FAILED",
+            errorCode: error.code || "MIGRATION_PLAN_FAILED"
+          });
+
+          throw error;
+        }
 
         await writeAudit({
           eventType: "DATABASE_SHARD_MIGRATION_PLAN",
           access,
           planId: result.plan.planId,
           permission: PERMISSIONS.PROJECT_UPDATE,
-          decision: "ALLOW",
-          outcome: "SUCCESS"
+          outcome: "SUCCEEDED"
         });
 
         return sendJSON(response, 201, {
@@ -741,27 +834,14 @@ export function createDatabaseShardMigrationApi(
           PERMISSIONS.PROJECT_READ
         );
 
-        const history =
-          migrationIntegration.getMigrationHistory(
-            planId,
-            access.userId
-          );
-
-        if (history.projectId !== projectId) {
-          throw new DatabaseShardMigrationApiError(
-            "Migration history was not found.",
-            "HISTORY_NOT_FOUND",
-            404
-          );
-        }
+        const history = await verifyOwnedHistory(planId, access);
 
         await writeAudit({
           eventType: "DATABASE_SHARD_MIGRATION_HISTORY_READ",
           access,
           planId,
           permission: PERMISSIONS.PROJECT_READ,
-          decision: "ALLOW",
-          outcome: "SUCCESS"
+          outcome: "SUCCEEDED"
         });
 
         return sendJSON(response, 200, {
@@ -782,57 +862,65 @@ export function createDatabaseShardMigrationApi(
           PERMISSIONS.PROJECT_UPDATE
         );
 
+        // CRITICAL: Verify project and ownership BEFORE execution.
+        await verifyOwnedHistory(planId, access);
+
         await writeAudit({
           eventType: "DATABASE_SHARD_MIGRATION_EXECUTE",
           access,
           planId,
           permission: PERMISSIONS.PROJECT_UPDATE,
-          decision: "ALLOW",
           outcome: "REQUESTED"
         });
 
-        try {
-          const result =
-            await migrationIntegration.executeMigration(
-              planId,
-              access.userId
-            );
+        let result;
 
-          if (result.history.projectId !== projectId) {
+        try {
+          result = await migrationIntegration.executeMigration(
+            planId,
+            access.userId
+          );
+
+          if (
+            !result ||
+            !result.history ||
+            result.history.projectId !== projectId ||
+            (
+              result.history.userId !== undefined &&
+              result.history.userId !== access.userId
+            )
+          ) {
             throw new DatabaseShardMigrationApiError(
-              "Migration project ownership mismatch.",
-              "PROJECT_MISMATCH",
-              403
+              "Migration executor returned invalid ownership data.",
+              "INVALID_MIGRATION_RESULT"
             );
           }
-
-          await writeAudit({
-            eventType: "DATABASE_SHARD_MIGRATION_EXECUTE",
-            access,
-            planId,
-            permission: PERMISSIONS.PROJECT_UPDATE,
-            decision: "ALLOW",
-            outcome: "SUCCESS"
-          });
-
-          return sendJSON(response, 200, {
-            success: true,
-            result: result.result,
-            history: result.history
-          });
         } catch (error) {
           await writeAudit({
             eventType: "DATABASE_SHARD_MIGRATION_EXECUTE",
             access,
             planId,
             permission: PERMISSIONS.PROJECT_UPDATE,
-            decision: "ALLOW",
             outcome: "FAILED",
             errorCode: error.code || "MIGRATION_EXECUTION_FAILED"
           });
 
           throw error;
         }
+
+        await writeAudit({
+          eventType: "DATABASE_SHARD_MIGRATION_EXECUTE",
+          access,
+          planId,
+          permission: PERMISSIONS.PROJECT_UPDATE,
+          outcome: "SUCCEEDED"
+        });
+
+        return sendJSON(response, 200, {
+          success: true,
+          result: result.result,
+          history: result.history
+        });
       }
 
       // CANCEL A MIGRATION THAT HAS NOT STARTED
@@ -847,27 +935,50 @@ export function createDatabaseShardMigrationApi(
           PERMISSIONS.PROJECT_UPDATE
         );
 
+        // CRITICAL: Verify project and ownership BEFORE cancellation.
+        await verifyOwnedHistory(planId, access);
+
         await writeAudit({
           eventType: "DATABASE_SHARD_MIGRATION_CANCEL",
           access,
           planId,
           permission: PERMISSIONS.PROJECT_UPDATE,
-          decision: "ALLOW",
           outcome: "REQUESTED"
         });
 
-        const result =
-          migrationIntegration.cancelMigration(
+        let result;
+
+        try {
+          result = await migrationIntegration.cancelMigration(
             planId,
             access.userId
           );
 
-        if (result.history.projectId !== projectId) {
-          throw new DatabaseShardMigrationApiError(
-            "Migration project ownership mismatch.",
-            "PROJECT_MISMATCH",
-            403
-          );
+          if (
+            !result ||
+            !result.history ||
+            result.history.projectId !== projectId ||
+            (
+              result.history.userId !== undefined &&
+              result.history.userId !== access.userId
+            )
+          ) {
+            throw new DatabaseShardMigrationApiError(
+              "Migration cancellation returned invalid ownership data.",
+              "INVALID_MIGRATION_RESULT"
+            );
+          }
+        } catch (error) {
+          await writeAudit({
+            eventType: "DATABASE_SHARD_MIGRATION_CANCEL",
+            access,
+            planId,
+            permission: PERMISSIONS.PROJECT_UPDATE,
+            outcome: "FAILED",
+            errorCode: error.code || "PLAN_CANCELLATION_FAILED"
+          });
+
+          throw error;
         }
 
         await writeAudit({
@@ -875,8 +986,7 @@ export function createDatabaseShardMigrationApi(
           access,
           planId,
           permission: PERMISSIONS.PROJECT_UPDATE,
-          decision: "ALLOW",
-          outcome: "SUCCESS"
+          outcome: "SUCCEEDED"
         });
 
         return sendJSON(response, 200, {
