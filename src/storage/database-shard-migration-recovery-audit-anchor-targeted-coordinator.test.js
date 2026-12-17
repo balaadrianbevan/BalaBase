@@ -41,21 +41,33 @@ function createFixture(options = {}) {
   };
 
   const outbox = {
-    claimSpecific() {
+    // Required by the parent coordinator.
+    enqueue() {
       return item;
     },
+
+    // Required claim-management interface.
     claimPending() {
       return [];
     },
+
     renewClaim() {
       return true;
     },
+
     releaseClaim() {
       return true;
     },
+
+    // Targeted claim operation.
+    claimSpecific() {
+      return item;
+    },
+
     get() {
       return null;
     },
+
     markAnchoredWithClaim(
       requestId,
       revision,
@@ -70,8 +82,11 @@ function createFixture(options = {}) {
       state.saved += 1;
       state.lastReceipt = savedReceipt;
 
-      return { anchorId: savedReceipt.anchorId };
+      return {
+        anchorId: savedReceipt.anchorId
+      };
     },
+
     recordAttemptWithClaim() {
       state.failed += 1;
       return true;
@@ -110,100 +125,119 @@ function createFixture(options = {}) {
       leaseMs: 30000
     });
 
-  return { coordinator, state, receipt };
+  return {
+    coordinator,
+    state,
+    receipt
+  };
 }
 
-test("reconciles an existing valid checkpoint without republishing", async () => {
-  const fixture = createFixture({
-    existingReceipt: {
-      requestId: "request-001",
-      revision: 1,
-      snapshotHash: "snapshot-hash",
-      checkpointHash: "checkpoint-hash",
-      anchorId: "anchor-existing",
-      anchoredAt: "2026-12-17T10:00:00.000Z",
-      proof: "valid-proof"
-    }
-  });
+test(
+  "reconciles an existing valid checkpoint without republishing",
+  async () => {
+    const fixture = createFixture({
+      existingReceipt: {
+        requestId: "request-001",
+        revision: 1,
+        snapshotHash: "snapshot-hash",
+        checkpointHash: "checkpoint-hash",
+        anchorId: "anchor-existing",
+        anchoredAt: "2026-12-17T10:00:00.000Z",
+        proof: "valid-proof"
+      }
+    });
 
-  const result = await fixture.coordinator.anchorSpecific(
-    "request-001",
-    1
-  );
+    const result = await fixture.coordinator.anchorSpecific(
+      "request-001",
+      1
+    );
 
-  assert.equal(result.anchored, true);
-  assert.equal(result.reconciled, true);
-  assert.equal(fixture.state.published, 0);
-  assert.equal(fixture.state.saved, 1);
-  assert.equal(fixture.state.failed, 0);
-});
+    assert.equal(result.anchored, true);
+    assert.equal(result.reconciled, true);
+    assert.equal(fixture.state.published, 0);
+    assert.equal(fixture.state.saved, 1);
+    assert.equal(fixture.state.failed, 0);
+  }
+);
 
-test("publishes when the provider has no existing checkpoint", async () => {
-  const fixture = createFixture();
+test(
+  "publishes when the provider has no existing checkpoint",
+  async () => {
+    const fixture = createFixture();
 
-  const result = await fixture.coordinator.anchorSpecific(
-    "request-001",
-    1
-  );
+    const result = await fixture.coordinator.anchorSpecific(
+      "request-001",
+      1
+    );
 
-  assert.equal(result.anchored, true);
-  assert.equal(result.reconciled, false);
-  assert.equal(fixture.state.published, 1);
-  assert.equal(fixture.state.saved, 1);
-  assert.equal(fixture.state.failed, 0);
-});
+    assert.equal(result.anchored, true);
+    assert.equal(result.reconciled, false);
+    assert.equal(fixture.state.published, 1);
+    assert.equal(fixture.state.saved, 1);
+    assert.equal(fixture.state.failed, 0);
+  }
+);
 
-test("does not publish when provider lookup fails", async () => {
-  const fixture = createFixture({
-    lookupError: true
-  });
+test(
+  "does not publish when provider lookup fails",
+  async () => {
+    const fixture = createFixture({
+      lookupError: true
+    });
 
-  const result = await fixture.coordinator.anchorSpecific(
-    "request-001",
-    1
-  );
+    const result = await fixture.coordinator.anchorSpecific(
+      "request-001",
+      1
+    );
 
-  assert.equal(result.anchored, false);
-  assert.equal(fixture.state.published, 0);
-  assert.equal(fixture.state.saved, 0);
-  assert.equal(fixture.state.failed, 1);
-});
+    assert.equal(result.anchored, false);
+    assert.equal(fixture.state.published, 0);
+    assert.equal(fixture.state.saved, 0);
+    assert.equal(fixture.state.failed, 1);
+  }
+);
 
-test("rejects an existing checkpoint with an invalid proof", async () => {
-  const fixture = createFixture({
-    existingReceipt: {
-      requestId: "request-001",
-      revision: 1,
-      snapshotHash: "snapshot-hash",
-      checkpointHash: "checkpoint-hash",
-      anchorId: "anchor-existing",
-      anchoredAt: "2026-12-17T10:00:00.000Z",
-      proof: "invalid-proof"
-    },
-    invalidProof: true
-  });
+test(
+  "rejects an existing checkpoint with an invalid proof",
+  async () => {
+    const fixture = createFixture({
+      existingReceipt: {
+        requestId: "request-001",
+        revision: 1,
+        snapshotHash: "snapshot-hash",
+        checkpointHash: "checkpoint-hash",
+        anchorId: "anchor-existing",
+        anchoredAt: "2026-12-17T10:00:00.000Z",
+        proof: "invalid-proof"
+      },
+      invalidProof: true
+    });
 
-  const result = await fixture.coordinator.anchorSpecific(
-    "request-001",
-    1
-  );
+    const result = await fixture.coordinator.anchorSpecific(
+      "request-001",
+      1
+    );
 
-  assert.equal(result.anchored, false);
-  assert.equal(fixture.state.published, 0);
-  assert.equal(fixture.state.saved, 0);
-  assert.equal(fixture.state.failed, 1);
-});
+    assert.equal(result.anchored, false);
+    assert.equal(fixture.state.published, 0);
+    assert.equal(fixture.state.saved, 0);
+    assert.equal(fixture.state.failed, 1);
+  }
+);
 
-test("rejects invalid request IDs and revisions", async () => {
-  const fixture = createFixture();
+test(
+  "rejects invalid request IDs and revisions",
+  async () => {
+    const fixture = createFixture();
 
-  await assert.rejects(
-    fixture.coordinator.anchorSpecific("", 1),
-    { code: "INVALID_REQUEST_ID" }
-  );
+    await assert.rejects(
+      fixture.coordinator.anchorSpecific("", 1),
+      { code: "INVALID_REQUEST_ID" }
+    );
 
-  await assert.rejects(
-    fixture.coordinator.anchorSpecific("request-001", 0),
-    { code: "INVALID_REVISION" }
-  );
-});
+    await assert.rejects(
+      fixture.coordinator.anchorSpecific("request-001", 0),
+      { code: "INVALID_REVISION" }
+    );
+  }
+);
