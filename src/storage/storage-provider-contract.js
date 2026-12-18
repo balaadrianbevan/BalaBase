@@ -1,12 +1,17 @@
+
 /*
  * BALABASE STORAGE PROVIDER CONTRACT
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Defines the standard requirements and declared
  * capabilities for independent storage providers.
  *
  * FOR THE GLORY OF YAHUAH
  */
+
+import {
+  validateStorageTransactionProvider
+} from "./storage-transaction-contract.js";
 
 const REQUIRED_METHODS = Object.freeze([
   "listCollections",
@@ -32,7 +37,10 @@ const CAPABILITY_NAMES = Object.freeze([
 ]);
 
 export class StorageProviderContractError extends Error {
-  constructor(message, code = "INVALID_STORAGE_PROVIDER") {
+  constructor(
+    message,
+    code = "INVALID_STORAGE_PROVIDER"
+  ) {
     super(message);
     this.name = "StorageProviderContractError";
     this.code = code;
@@ -82,7 +90,8 @@ export function validateStorageProvider(
 ) {
   if (
     !provider ||
-    typeof provider !== "object"
+    typeof provider !== "object" ||
+    Array.isArray(provider)
   ) {
     throw new StorageProviderContractError(
       "A storage provider object is required."
@@ -144,13 +153,26 @@ export function validateStorageProvider(
     provider.capabilities ??
     {};
 
+  const capabilities =
+    normalizeStorageCapabilities(
+      declaredCapabilities
+    );
+
+  if (capabilities.transactions) {
+    try {
+      validateStorageTransactionProvider(provider);
+    } catch (error) {
+      throw new StorageProviderContractError(
+        error.message,
+        "INVALID_TRANSACTION_PROVIDER"
+      );
+    }
+  }
+
   return Object.freeze({
     name: name.trim(),
     version,
-    capabilities:
-      normalizeStorageCapabilities(
-        declaredCapabilities
-      )
+    capabilities
   });
 }
 
@@ -160,4 +182,4 @@ export function getRequiredStorageMethods() {
 
 export function getStorageCapabilityNames() {
   return [...CAPABILITY_NAMES];
-    }
+}
