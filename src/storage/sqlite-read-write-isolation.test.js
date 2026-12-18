@@ -1,14 +1,27 @@
 
 /*
- * BALABASE SQLITE READ WRITE ISOLATION TESTS
- * Version: 1.0.0
+ * BALABASE SQLITE READ-WRITE ISOLATION TESTS
+ * Version: 1.1.0
+ *
+ * Tests:
+ * - Read-operation statistics
+ * - Transaction read-your-own-writes
+ * - Rollback before queued reads
+ * - Reads waiting for queued transactions
+ * - Reads after writes
+ * - Nested read operations
+ * - Failed read queue recovery
+ * - Zero pending operations after completion
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import assert from "node:assert/strict";
-import { SQLiteStorageAdapter } from "./sqlite-adapter.js";
+
+import {
+  SQLiteStorageAdapter
+} from "./sqlite-adapter.js";
 
 let passed = 0;
 let failed = 0;
@@ -16,19 +29,50 @@ let failed = 0;
 async function test(name, callback) {
   try {
     await callback();
+
     passed++;
+
     console.log(`PASS: ${name}`);
   } catch (error) {
     failed++;
+
     console.error(`FAIL: ${name}`);
     console.error(error);
   }
 }
 
-function delay(milliseconds) {
-  return new Promise(resolve =>
-    setTimeout(resolve, milliseconds)
-  );
+function createGate() {
+  let release;
+
+  const promise = new Promise(resolve => {
+    release = resolve;
+  });
+
+  return {
+    promise,
+    release
+  };
+}
+
+function createSignal() {
+  let signal;
+
+  const promise = new Promise(resolve => {
+    signal = resolve;
+  });
+
+  return {
+    promise,
+    signal
+  };
+}
+
+function assertNoPendingOperations(storage) {
+  const stats = storage.getTransactionStats();
+
+  assert.equal(stats.pending, 0);
+  assert.equal(stats.pendingReads, 0);
+  assert.equal(stats.pendingOperations, 0);
 }
 
 const storage = new SQLiteStorageAdapter({
@@ -68,11 +112,7 @@ try {
   await test(
     "Read operations expose their pending-operation statistics",
     async () => {
-      const stats = storage.getTransactionStats();
-
-      assert.equal(stats.pending, 0);
-      assert.equal(stats.pendingReads, 0);
-      assert.equal(stats.pendingOperations, 0);
+      assertNoPendingOperations(storage);
     }
   );
 
@@ -114,6 +154,8 @@ try {
         committed.value,
         "transaction-value"
       );
+
+      assertNoPendingOperations(storage);
     }
   );
 
@@ -127,14 +169,11 @@ try {
         record.id
       );
 
-      let releaseTransaction;
+      const gate = createGate();
+      const ready = createSignal();
 
-      const gate = new Promise(resolve => {
-        releaseTransaction = resolve;
-      });
-
-      const transactionTask = storage.runInTransaction(
-        async () => {
+      const transactionTask =
+        storage.runInTransaction(async () => {
           await storage.updateRecord(
             userId,
             projectId,
@@ -145,26 +184,39 @@ try {
             }
           );
 
-          await gate;
+          ready.signal();
+
+          await gate.promise;
 
           throw new Error("Intentional rollback.");
-        }
-      );
+        });
 
-      while (
-        storage.getTransactionStats().started === 1
-      ) {
-        await delay(1);
+      let readTask;
+
+      try {
+        await ready.promise;
+
+        readTask = storage.getRecord(
+          userId,
+          projectId,
+          collection.id,
+          record.id
+        );
+
+        const waitingStats =
+          storage.getTransactionStats();
+
+        assert.equal(
+          waitingStats.pendingReads,
+          1
+        );
+
+        assert.ok(
+          waitingStats.pending >= 1
+        );
+      } finally {
+        gate.release();
       }
-
-      const readTask = storage.getRecord(
-        userId,
-        projectId,
-        collection.id,
-        record.id
-      );
-
-      releaseTransaction();
 
       await assert.rejects(
         transactionTask,
@@ -173,23 +225,23 @@ try {
 
       const after = await readTask;
 
-      assert.equal(after.value, before.value);
+      assert.equal(
+        after.value,
+        before.value
+      );
+
+      assertNoPendingOperations(storage);
     }
   );
 
   await test(
     "Standalone reads wait for earlier queued transactions",
     async () => {
-      let releaseTransaction;
+      const gate = createGate();
+      const ready = createSignal();
 
-      const gate = new Promise(resolve => {
-        releaseTransaction = resolve;
-      });
-
-      let transactionReady = false;
-
-      const transactionTask = storage.runInTransaction(
-        async () => {
+      const transactionTask =
+        storage.runInTransaction(async () => {
           await storage.updateRecord(
             userId,
             projectId,
@@ -200,28 +252,34 @@ try {
             }
           );
 
-          transactionReady = true;
-          await gate;
-        }
-      );
+          ready.signal();
 
-      while (!transactionReady) {
-        await delay(1);
+          await gate.promise;
+        });
+
+      let readTask;
+
+      try {
+        await ready.promise;
+
+        readTask = storage.getRecord(
+          userId,
+          projectId,
+          collection.id,
+          record.id
+        );
+
+        const stats = storage.getTransactionStats();
+
+        assert.equal(
+          stats.pendingReads,
+          1
+        );
+
+        assert.ok(stats.pending >= 1);
+      } finally {
+        gate.release();
       }
-
-      const readTask = storage.getRecord(
-        userId,
-        projectId,
-        collection.id,
-        record.id
-      );
-
-      assert.equal(
-        storage.getTransactionStats().pendingReads,
-        1
-      );
-
-      releaseTransaction();
 
       await transactionTask;
 
@@ -231,6 +289,8 @@ try {
         result.value,
         "queued-transaction-value"
       );
+
+      assertNoPendingOperations(storage);
     }
   );
 
@@ -247,7 +307,10 @@ try {
         }
       );
 
-      assert.equal(update.value, "latest-value");
+      assert.equal(
+        update.value,
+        "latest-value"
+      );
 
       const result = await storage.getRecord(
         userId,
@@ -256,7 +319,12 @@ try {
         record.id
       );
 
-      assert.equal(result.value, "latest-value");
+      assert.equal(
+        result.value,
+        "latest-value"
+      );
+
+      assertNoPendingOperations(storage);
     }
   );
 
@@ -277,6 +345,8 @@ try {
       );
 
       assert.equal(records.length, 1);
+
+      assertNoPendingOperations(storage);
     }
   );
 
@@ -285,7 +355,9 @@ try {
     async () => {
       await assert.rejects(
         storage.runReadOperation(async () => {
-          throw new Error("Intentional read failure.");
+          throw new Error(
+            "Intentional read failure."
+          );
         }),
         /Intentional read failure/
       );
@@ -297,33 +369,55 @@ try {
         record.id
       );
 
-      assert.equal(result.value, "latest-value");
+      assert.equal(
+        result.value,
+        "latest-value"
+      );
+
+      assertNoPendingOperations(storage);
     }
   );
 
   await test(
     "All read and write operations finish with zero pending work",
     async () => {
-      const stats = storage.getTransactionStats();
-
-      assert.equal(stats.pending, 0);
-      assert.equal(stats.pendingReads, 0);
-      assert.equal(stats.pendingOperations, 0);
+      assertNoPendingOperations(storage);
     }
   );
 
 } finally {
-  storage.close();
+  const finalStats = storage.getTransactionStats();
 
-  console.log("\nBALABASE READ WRITE ISOLATION RESULTS");
-  console.log(`Passed: ${passed}`);
-  console.log(`Failed: ${failed}`);
+  console.log(
+    "\nFINAL SQLITE READ-WRITE STATISTICS:"
+  );
+
+  console.log(finalStats);
+
+  if (finalStats.pendingOperations === 0) {
+    storage.close();
+
+    console.log("SQLite connection closed successfully.");
+  } else {
+    console.error(
+      "SQLite connection was not closed because operations remain pending."
+    );
+
+    failed++;
+  }
+
+  console.log("\n--------------------------------");
+  console.log("BALABASE READ-WRITE ISOLATION RESULTS");
+  console.log("--------------------------------");
+  console.log(`PASSED: ${passed}`);
+  console.log(`FAILED: ${failed}`);
+  console.log("--------------------------------");
 
   if (failed > 0) {
     process.exitCode = 1;
   } else {
     console.log(
-      "ALL READ WRITE ISOLATION TESTS PASSED."
+      "ALL READ-WRITE ISOLATION TESTS PASSED."
     );
   }
 }
