@@ -1,6 +1,7 @@
+
 /*
  * BALABASE STORAGE PROVIDER REGISTRY TESTS
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * FOR THE GLORY OF YAHUAH
  */
@@ -34,6 +35,19 @@ function createProvider() {
     provider[method] = async () => null;
   }
 
+  // Required transaction capability.
+  provider.runInTransaction = async callback => {
+    if (typeof callback !== "function") {
+      throw new TypeError(
+        "Transaction callback must be a function."
+      );
+    }
+
+    return callback({
+      adapter: provider
+    });
+  };
+
   return provider;
 }
 
@@ -50,11 +64,7 @@ test("registers a valid storage provider", () => {
     }
   );
 
-  assert.equal(
-    descriptor.name,
-    "Test SQLite"
-  );
-
+  assert.equal(descriptor.name, "Test SQLite");
   assert.equal(registry.size, 1);
 });
 
@@ -64,47 +74,28 @@ test("retrieves a registered provider", () => {
 
   registry.register("primary", provider);
 
-  assert.equal(
-    registry.get("primary"),
-    provider
-  );
+  assert.equal(registry.get("primary"), provider);
 });
 
 test("returns null for an unknown provider", () => {
   const registry = new StorageProviderRegistry();
 
-  assert.equal(
-    registry.get("missing"),
-    null
-  );
+  assert.equal(registry.get("missing"), null);
 });
 
 test("detects registered providers", () => {
   const registry = new StorageProviderRegistry();
 
-  registry.register(
-    "primary",
-    createProvider()
-  );
+  registry.register("primary", createProvider());
 
-  assert.equal(
-    registry.has("primary"),
-    true
-  );
-
-  assert.equal(
-    registry.has("secondary"),
-    false
-  );
+  assert.equal(registry.has("primary"), true);
+  assert.equal(registry.has("secondary"), false);
 });
 
 test("rejects duplicate provider IDs", () => {
   const registry = new StorageProviderRegistry();
 
-  registry.register(
-    "primary",
-    createProvider()
-  );
+  registry.register("primary", createProvider());
 
   assert.throws(
     () => registry.register(
@@ -172,10 +163,7 @@ test("returns provider descriptors", () => {
   const descriptor =
     registry.getDescriptor("primary");
 
-  assert.equal(
-    descriptor.name,
-    "Object"
-  );
+  assert.equal(descriptor.name, "Object");
 });
 
 test("unregisters a provider", () => {
@@ -191,10 +179,7 @@ test("unregisters a provider", () => {
     true
   );
 
-  assert.equal(
-    registry.has("primary"),
-    false
-  );
+  assert.equal(registry.has("primary"), false);
 
   assert.equal(
     registry.unregister("primary"),
