@@ -1,10 +1,13 @@
 
 /*
  * BALABASE DATABASE WRITE COORDINATOR
- * Version: 2.1.0
+ * Version: 2.2.0
  *
  * Connects core database writes to the bounded
  * SQLite transaction and concurrency systems.
+ *
+ * Preserves the complete transaction context and
+ * transaction result returned by the manager.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -48,12 +51,26 @@ export class DatabaseWriteCoordinator {
       );
     }
 
+    /*
+     * Forward the complete context supplied by
+     * DatabaseTransactionManager.
+     *
+     * This includes:
+     * - adapter
+     * - database
+     * - transactionAdapter
+     * - transactionId
+     *
+     * Preserve the manager's result envelope:
+     * { success, transactionId, result }
+     */
     return this.controller.runTransaction(
-      async ({ transactionId }) => {
-        return callback({
-          transactionId
-        });
-      },
+      context => callback({
+        adapter: context.adapter,
+        database: context.database,
+        transactionAdapter: context.transactionAdapter,
+        transactionId: context.transactionId
+      }),
       options
     );
   }
