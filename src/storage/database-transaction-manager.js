@@ -1,17 +1,18 @@
 
 /*
  * BALABASE DATABASE TRANSACTION MANAGER
- * Version: 3.1.0
+ * Version: 3.2.0
  *
  * Features:
  * - Serialized transactions
- * - SQLite transaction adapter integration
- * - Legacy SQLite adapter compatibility
+ * - Serialized read operations
+ * - Shared read/write operation queue
+ * - Active transaction context detection
+ * - Active read context detection
  * - Bounded busy retries
  * - Rollback failure containment
  * - Connection quarantine
- * - Accurate pending transaction accounting
- * - Active transaction context detection
+ * - Pending operation accounting
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -22,6 +23,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 const databaseStates = new WeakMap();
 const transactionContext = new AsyncLocalStorage();
+const readContext = new AsyncLocalStorage();
 
 function sleep(milliseconds) {
   return new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -66,6 +68,7 @@ function getState(connection) {
     state = {
       tail: Promise.resolve(),
       pending: 0,
+      pendingReads: 0,
       started: 0,
       committed: 0,
       rolledBack: 0,
@@ -86,7 +89,7 @@ function getState(connection) {
 export class DatabaseTransactionUnavailableError extends Error {
   constructor() {
     super(
-      "Database transactions are unavailable after a rollback failure. Close and reopen the database connection before accepting writes."
+      "Database transactions are unavailable after a rollback failure. Close and reopen the database connection before accepting operations."
     );
 
     this.name = "DatabaseTransactionUnavailableError";
@@ -154,14 +157,16 @@ export class DatabaseTransactionManager {
     return !this.state.unavailable;
   }
 
-  /*
-   * Returns true only when the current asynchronous
-   * execution is already inside a transaction using
-   * this manager's exact database connection.
-   */
   isInTransaction() {
     return (
       transactionContext.getStore()?.connection ===
+      this.connection
+    );
+  }
+
+  isInReadOperation() {
+    return (
+      readContext.getStore()?.connection ===
       this.connection
     );
   }
@@ -205,6 +210,73 @@ export class DatabaseTransactionManager {
     }
   }
 
+  /*
+   * READ OPERATIONS
+   *
+   * Reads outside a transaction enter the same queue
+   * used by transactions.
+   *
+   * Reads inside an active transaction reuse that
+   * transaction and can see its uncommitted changes.
+   *
+   * Nested reads reuse the current read operation.
+   */
+
+  async runReadOperation(callback) {
+    if (typeof callback !== "function") {
+      throw new TypeError(
+        "A read operation callback is required."
+      );
+    }
+
+    this.assertAvailable();
+
+    if (
+      this.isInTransaction() ||
+      this.isInReadOperation()
+    ) {
+      return callback();
+    }
+
+    this.state.pendingReads++;
+
+    const execute = async () => {
+      try {
+        this.assertAvailable();
+
+        return await readContext.run(
+          {
+            connection: this.connection
+          },
+          callback
+        );
+      } finally {
+        this.state.pendingReads--;
+
+        if (this.state.pendingReads < 0) {
+          this.state.pendingReads = 0;
+          this.state.unavailable = true;
+
+          this.state.unavailableReason =
+            "Read operation accounting invariant violated.";
+        }
+      }
+    };
+
+    const task = this.state.tail.then(execute);
+
+    this.state.tail = task.then(
+      () => undefined,
+      () => undefined
+    );
+
+    return task;
+  }
+
+  /*
+   * WRITE TRANSACTIONS
+   */
+
   async runTransaction(callback, options = {}) {
     if (typeof callback !== "function") {
       throw new Error(
@@ -215,6 +287,12 @@ export class DatabaseTransactionManager {
     if (this.isInTransaction()) {
       throw new Error(
         "Nested transactions on the same database are not supported."
+      );
+    }
+
+    if (this.isInReadOperation()) {
+      throw new Error(
+        "A write transaction cannot start inside a queued read operation."
       );
     }
 
@@ -304,7 +382,7 @@ export class DatabaseTransactionManager {
               this.state.unavailable = true;
 
               this.state.unavailableReason =
-                "A transaction rollback failed. The connection must be closed and reopened before further writes.";
+                "A transaction rollback failed. The connection must be closed and reopened before further operations.";
 
               if (error && typeof error === "object") {
                 error.rollbackError = rollbackError;
@@ -340,6 +418,9 @@ export class DatabaseTransactionManager {
   getStats() {
     return {
       pending: this.state.pending,
+      pendingReads: this.state.pendingReads,
+      pendingOperations:
+        this.state.pending + this.state.pendingReads,
       started: this.state.started,
       committed: this.state.committed,
       rolledBack: this.state.rolledBack,
