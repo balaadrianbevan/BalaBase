@@ -2,20 +2,18 @@
 /*
  * BALABASE SQLITE STORAGE ADAPTER
  * Module: Independent Database Storage
- * Version: 1.2.0
+ * Version: 1.3.0
  *
  * Features:
  * - Independent SQLite storage
  * - Coordinated standalone writes
+ * - Serialized standalone reads
  * - Reuse of active transaction contexts
- * - Shared transaction queue
+ * - Shared read/write operation queue
  * - Connection lifecycle protection
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
- *
- * Storage provider: SQLite
- * Architecture: Independent local storage
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -146,9 +144,6 @@ export class SQLiteStorageAdapter extends StorageInterface {
 
   /*
    * WRITE COORDINATION
-   *
-   * Writes outside a transaction enter the shared queue.
-   * Writes inside the current transaction reuse it.
    */
 
   async runWriteOperation(callback) {
@@ -172,6 +167,24 @@ export class SQLiteStorageAdapter extends StorageInterface {
       );
 
     return transaction.result;
+  }
+
+  /*
+   * READ COORDINATION
+   */
+
+  async runReadOperation(callback) {
+    this.assertOpen();
+
+    if (typeof callback !== "function") {
+      throw new TypeError(
+        "A read operation callback is required."
+      );
+    }
+
+    return this.transactionManager.runReadOperation(
+      callback
+    );
   }
 
   /*
@@ -261,38 +274,38 @@ export class SQLiteStorageAdapter extends StorageInterface {
    */
 
   async listCollections(userId, projectId) {
-    this.assertOpen();
+    return this.runReadOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
 
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
+      const rows = this.database.prepare(`
+        SELECT *
+        FROM database_collections
+        WHERE user_id = ?
+          AND project_id = ?
+        ORDER BY created_at ASC
+      `).all(userId, projectId);
 
-    const rows = this.database.prepare(`
-      SELECT *
-      FROM database_collections
-      WHERE user_id = ?
-        AND project_id = ?
-      ORDER BY created_at ASC
-    `).all(userId, projectId);
-
-    return rows.map(row => this.mapCollection(row));
+      return rows.map(row => this.mapCollection(row));
+    });
   }
 
   async getCollection(userId, projectId, collectionId) {
-    this.assertOpen();
+    return this.runReadOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
 
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
+      const row = this.database.prepare(`
+        SELECT *
+        FROM database_collections
+        WHERE id = ?
+          AND user_id = ?
+          AND project_id = ?
+      `).get(collectionId, userId, projectId);
 
-    const row = this.database.prepare(`
-      SELECT *
-      FROM database_collections
-      WHERE id = ?
-        AND user_id = ?
-        AND project_id = ?
-    `).get(collectionId, userId, projectId);
-
-    return this.mapCollection(row);
+      return this.mapCollection(row);
+    });
   }
 
   /*
@@ -483,36 +496,36 @@ export class SQLiteStorageAdapter extends StorageInterface {
     collectionId,
     options = {}
   ) {
-    this.assertOpen();
+    return this.runReadOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
 
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
+      const collection = await this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
 
-    const collection = await this.getCollection(
-      userId,
-      projectId,
-      collectionId
-    );
+      if (!collection) {
+        throw new Error("Collection does not exist.");
+      }
 
-    if (!collection) {
-      throw new Error("Collection does not exist.");
-    }
+      const rows = this.database.prepare(`
+        SELECT *
+        FROM database_records
+        WHERE user_id = ?
+          AND project_id = ?
+          AND collection_id = ?
+        ORDER BY created_at ASC
+      `).all(
+        userId,
+        projectId,
+        collectionId
+      );
 
-    const rows = this.database.prepare(`
-      SELECT *
-      FROM database_records
-      WHERE user_id = ?
-        AND project_id = ?
-        AND collection_id = ?
-      ORDER BY created_at ASC
-    `).all(
-      userId,
-      projectId,
-      collectionId
-    );
-
-    return rows.map(row => this.mapRecord(row));
+      return rows.map(row => this.mapRecord(row));
+    });
   }
 
   async getRecord(
@@ -521,28 +534,28 @@ export class SQLiteStorageAdapter extends StorageInterface {
     collectionId,
     recordId
   ) {
-    this.assertOpen();
+    return this.runReadOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
+      this.validateId(recordId, "Record ID");
 
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
-    this.validateId(recordId, "Record ID");
+      const row = this.database.prepare(`
+        SELECT *
+        FROM database_records
+        WHERE id = ?
+          AND user_id = ?
+          AND project_id = ?
+          AND collection_id = ?
+      `).get(
+        recordId,
+        userId,
+        projectId,
+        collectionId
+      );
 
-    const row = this.database.prepare(`
-      SELECT *
-      FROM database_records
-      WHERE id = ?
-        AND user_id = ?
-        AND project_id = ?
-        AND collection_id = ?
-    `).get(
-      recordId,
-      userId,
-      projectId,
-      collectionId
-    );
-
-    return this.mapRecord(row);
+      return this.mapRecord(row);
+    });
   }
 
   /*
@@ -697,7 +710,7 @@ export class SQLiteStorageAdapter extends StorageInterface {
       return {
         connected: false,
         provider: "BalaBase SQLite",
-        version: "1.2.0",
+        version: "1.3.0",
         transactionReady: false
       };
     }
@@ -712,7 +725,7 @@ export class SQLiteStorageAdapter extends StorageInterface {
         return {
           connected: false,
           provider: "BalaBase SQLite",
-          version: "1.2.0",
+          version: "1.3.0",
           transactionReady: false
         };
       }
@@ -720,7 +733,7 @@ export class SQLiteStorageAdapter extends StorageInterface {
       return {
         connected: true,
         provider: "BalaBase SQLite",
-        version: "1.2.0",
+        version: "1.3.0",
         transactionReady:
           this.transactionManager.isAvailable()
       };
@@ -728,7 +741,7 @@ export class SQLiteStorageAdapter extends StorageInterface {
       return {
         connected: false,
         provider: "BalaBase SQLite",
-        version: "1.2.0",
+        version: "1.3.0",
         transactionReady: false
       };
     }
@@ -745,9 +758,9 @@ export class SQLiteStorageAdapter extends StorageInterface {
 
     const stats = this.transactionManager.getStats();
 
-    if (stats.pending > 0) {
+    if (stats.pendingOperations > 0) {
       throw new Error(
-        "Cannot close SQLite while transactions are pending."
+        "Cannot close SQLite while database operations are pending."
       );
     }
 
