@@ -1,0 +1,210 @@
+
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { verifySQLiteBackup } from "./database-backup-integrity.js";
+
+const MANIFEST_VERSION = 1;
+
+function validDate(value) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime());
+}
+
+function readJson(path) {
+  let parsed;
+
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`Unable to read backup manifest: ${error.message}`);
+  }
+
+  if (
+    !parsed ||
+    parsed.version !== MANIFEST_VERSION ||
+    !Array.isArray(parsed.backups)
+  ) {
+    throw new Error("Backup manifest has an unsupported or invalid format.");
+  }
+
+  return parsed;
+}
+
+function writeJsonAtomically(path, value) {
+  const directory = dirname(path);
+  mkdirSync(directory, { recursive: true });
+
+  const temporaryPath = `${path}.${randomUUID()}.tmp`;
+  let descriptor;
+
+  try {
+    descriptor = openSync(temporaryPath, "wx", 0o600);
+    writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+    fsyncSync(descriptor);
+    closeSync(descriptor);
+    descriptor = undefined;
+
+    renameSync(temporaryPath, path);
+  } catch (error) {
+    if (descriptor !== undefined) {
+      try {
+        closeSync(descriptor);
+      } catch {}
+    }
+
+    try {
+      unlinkSync(temporaryPath);
+    } catch {}
+
+    throw new Error(`Unable to write backup manifest: ${error.message}`);
+  }
+}
+
+export class DatabaseBackupManifest {
+  constructor(options = {}) {
+    if (
+      typeof options.manifestPath !== "string" ||
+      options.manifestPath.trim() === ""
+    ) {
+      throw new TypeError("manifestPath must be a non-empty string.");
+    }
+
+    this.manifestPath = resolve(options.manifestPath);
+  }
+
+  readManifest() {
+    if (!existsSync(this.manifestPath)) {
+      return {
+        version: MANIFEST_VERSION,
+        backups: []
+      };
+    }
+
+    return readJson(this.manifestPath);
+  }
+
+  listBackups() {
+    const manifest = this.readManifest();
+
+    return [...manifest.backups].sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+  }
+
+  recordBackup(options = {}) {
+    if (
+      typeof options.backupPath !== "string" ||
+      options.backupPath.trim() === ""
+    ) {
+      throw new TypeError("backupPath must be a non-empty string.");
+    }
+
+    const backupPath = resolve(options.backupPath);
+    const createdAt = options.createdAt ?? new Date().toISOString();
+
+    if (!validDate(createdAt)) {
+      throw new TypeError("createdAt must be a valid date.");
+    }
+
+    let fileInfo;
+
+    try {
+      fileInfo = lstatSync(backupPath);
+    } catch {
+      throw new Error("Backup file does not exist.");
+    }
+
+    if (fileInfo.isSymbolicLink() || !fileInfo.isFile()) {
+      throw new Error("Backup path must be a regular, non-symbolic-link file.");
+    }
+
+    const verification = verifySQLiteBackup(backupPath);
+
+    if (!verification.valid) {
+      throw new Error("Backup integrity verification failed.");
+    }
+
+    const manifest = this.readManifest();
+
+    if (manifest.backups.some((entry) => entry.backupPath === backupPath)) {
+      throw new Error("This backup is already recorded in the manifest.");
+    }
+
+    const entry = {
+      id: randomUUID(),
+      backupPath,
+      createdAt: new Date(createdAt).toISOString(),
+      recordedAt: new Date().toISOString(),
+      sizeBytes: verification.sizeBytes,
+      sha256: verification.sha256,
+      integrityCheck: verification.integrityCheck,
+      sourcePath:
+        typeof options.sourcePath === "string"
+          ? resolve(options.sourcePath)
+          : null
+    };
+
+    manifest.backups.push(entry);
+    writeJsonAtomically(this.manifestPath, manifest);
+
+    return { ...entry };
+  }
+
+  removeBackups(ids) {
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
+      throw new TypeError("ids must be an array of string IDs.");
+    }
+
+    const idSet = new Set(ids);
+    const manifest = this.readManifest();
+    const before = manifest.backups.length;
+
+    manifest.backups = manifest.backups.filter(
+      (entry) => !idSet.has(entry.id)
+    );
+
+    const removedCount = before - manifest.backups.length;
+
+    if (removedCount > 0) {
+      writeJsonAtomically(this.manifestPath, manifest);
+    }
+
+    return { removedCount };
+  }
+
+  verifyEntry(id) {
+    if (typeof id !== "string" || id.trim() === "") {
+      throw new TypeError("A backup ID is required.");
+    }
+
+    const entry = this.readManifest().backups.find(
+      (backup) => backup.id === id
+    );
+
+    if (!entry) {
+      throw new Error("Backup entry was not found.");
+    }
+
+    const verification = verifySQLiteBackup(entry.backupPath);
+
+    return {
+      id: entry.id,
+      backupPath: entry.backupPath,
+      recordedSHA256: entry.sha256,
+      ...verification,
+      hashMatches: verification.sha256 === entry.sha256
+    };
+  }
+}
