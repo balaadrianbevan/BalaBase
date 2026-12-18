@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   rmSync
 } from "node:fs";
@@ -50,7 +51,6 @@ test.beforeEach(() => {
   );
 
   backupDirectory = join(temporaryDirectory, "backups");
-  const { mkdirSync } = requireFs();
   mkdirSync(backupDirectory);
 
   manifest = new DatabaseBackupManifest({
@@ -61,21 +61,6 @@ test.beforeEach(() => {
 test.afterEach(() => {
   rmSync(temporaryDirectory, { recursive: true, force: true });
 });
-
-function requireFs() {
-  return {
-    mkdirSync: (path) => {
-      const fs = globalThis.__balabaseFs;
-      if (fs) return fs.mkdirSync(path);
-      return importMkdir(path);
-    }
-  };
-}
-
-function importMkdir(path) {
-  // The backup directory is created by the test setup below.
-  return undefined;
-}
 
 test("retains the newest configured number of backups", () => {
   const now = new Date("2026-12-18T12:00:00.000Z");
