@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE TRANSACTION MANAGER
- * Version: 3.0.2
+ * Version: 3.1.0
  *
  * Features:
  * - Serialized transactions
@@ -11,6 +11,7 @@
  * - Rollback failure containment
  * - Connection quarantine
  * - Accurate pending transaction accounting
+ * - Active transaction context detection
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -153,6 +154,18 @@ export class DatabaseTransactionManager {
     return !this.state.unavailable;
   }
 
+  /*
+   * Returns true only when the current asynchronous
+   * execution is already inside a transaction using
+   * this manager's exact database connection.
+   */
+  isInTransaction() {
+    return (
+      transactionContext.getStore()?.connection ===
+      this.connection
+    );
+  }
+
   assertAvailable() {
     if (this.state.unavailable) {
       throw new DatabaseTransactionUnavailableError();
@@ -199,10 +212,7 @@ export class DatabaseTransactionManager {
       );
     }
 
-    if (
-      transactionContext.getStore()?.connection ===
-      this.connection
-    ) {
+    if (this.isInTransaction()) {
       throw new Error(
         "Nested transactions on the same database are not supported."
       );
@@ -240,20 +250,10 @@ export class DatabaseTransactionManager {
 
     const transactionId = randomUUID();
 
-    /*
-     * Count the transaction when it is accepted.
-     * The outer finally block decrements it exactly once,
-     * regardless of success, failure or quarantine.
-     */
     this.state.pending++;
 
     const execute = async () => {
       try {
-        /*
-         * A transaction can be queued while another
-         * transaction is running. Recheck quarantine
-         * immediately before beginning.
-         */
         this.assertAvailable();
 
         let began = false;
@@ -315,17 +315,12 @@ export class DatabaseTransactionManager {
           throw error;
         }
       } finally {
-        /*
-         * THE SINGLE PENDING-COUNT CLEANUP POINT.
-         *
-         * This also runs when assertAvailable() rejects
-         * a queued transaction after connection quarantine.
-         */
         this.state.pending--;
 
         if (this.state.pending < 0) {
           this.state.pending = 0;
           this.state.unavailable = true;
+
           this.state.unavailableReason =
             "Transaction accounting invariant violated.";
         }
@@ -334,10 +329,6 @@ export class DatabaseTransactionManager {
 
     const task = this.state.tail.then(execute);
 
-    /*
-     * Keep the queue operational after a rejected task.
-     * The caller still receives the original task rejection.
-     */
     this.state.tail = task.then(
       () => undefined,
       () => undefined
