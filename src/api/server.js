@@ -1,9 +1,10 @@
+
 /*
  * BALABASE HTTP SERVER
  * Module: Independent Backend, Project, File Storage
  * and Database Shard Migration APIs
- * Version: 2.0.1
- * Updated: 17 December 2026
+ * Version: 2.1.0
+ * Updated: 18 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -37,8 +38,8 @@ import {
 } from "../security/file-storage-rate-limit.js";
 
 import {
-  SQLiteStorageAdapter
-} from "../storage/sqlite-adapter.js";
+  createDatabaseStorageRuntime
+} from "./database-storage-runtime.js";
 
 import {
   BalaBaseFileStorage
@@ -59,10 +60,6 @@ import {
 import {
   createDatabaseShardMigrationServices
 } from "../storage/database-shard-migration-services.js";
-
-import {
-  BalaBaseDatabase
-} from "../core/database.js";
 
 import {
   createAuthenticationRoutes
@@ -201,15 +198,27 @@ const authenticationSystem =
     projectDatabase: PROJECTS_PATH
   });
 
-// DATABASE ENGINE
+/*
+ * DATABASE ENGINE
+ *
+ * The storage provider is created through
+ * the provider factory.
+ *
+ * SQLite remains the initial supported provider.
+ */
 
-const storageAdapter =
-  new SQLiteStorageAdapter({
+const databaseRuntime =
+  createDatabaseStorageRuntime({
+    providerType:
+      process.env.BALABASE_STORAGE_PROVIDER,
+
+    providerId:
+      process.env.BALABASE_STORAGE_PROVIDER_ID,
+
     databasePath: DATABASE_PATH
   });
 
-const database =
-  new BalaBaseDatabase(storageAdapter);
+const database = databaseRuntime.database;
 
 // FILE STORAGE
 
@@ -492,7 +501,6 @@ const server = createServer(
             {
               success: healthy,
               service: "BalaBase",
-
               status: healthy
                 ? "operational"
                 : "degraded",
@@ -504,7 +512,16 @@ const server = createServer(
                 projects:
                   authenticationStatus.projects.success,
 
-                database: databaseStatus,
+                database: {
+                  ...databaseStatus,
+
+                  providerType:
+                    databaseRuntime.providerType,
+
+                  providerId:
+                    databaseRuntime.providerId
+                },
+
                 files: fileStatus,
 
                 fileQuotas: {
@@ -521,7 +538,6 @@ const server = createServer(
                 databaseShardMigrations: {
                   enabled: migrationServices !== null,
                   connected: migrationConnected,
-
                   provider:
                     "BalaBase Database Shard Migration Services",
 
@@ -754,7 +770,7 @@ async function shutdown(signal) {
 
       [
         "Database",
-        () => storageAdapter.close()
+        () => databaseRuntime.close()
       ],
 
       [
@@ -821,7 +837,13 @@ server.listen(PORT, HOST, () => {
   console.log("Sessions: Independent SQLite");
   console.log("Projects: Independent SQLite");
 
-  console.log("Database: BalaBase Core + SQLite");
+  console.log(
+    `Database: BalaBase Core + ${databaseRuntime.providerType}`
+  );
+
+  console.log(
+    `Database provider ID: ${databaseRuntime.providerId}`
+  );
 
   console.log(
     "File storage: Independent filesystem + SQLite"
