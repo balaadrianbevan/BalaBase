@@ -1,6 +1,7 @@
+
 /*
  * BALABASE STORAGE PROVIDER CONTRACT TESTS
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * FOR THE GLORY OF YAHUAH
  */
@@ -9,17 +10,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  StorageInterface
+} from "./storage-interface.js";
+
+import {
   validateStorageProvider,
   normalizeStorageCapabilities,
   StorageProviderContractError,
   getRequiredStorageMethods
 } from "./storage-provider-contract.js";
 
-function createProvider() {
+function createProvider(options = {}) {
   const provider = {};
 
   for (const method of getRequiredStorageMethods()) {
     provider[method] = async () => null;
+  }
+
+  if (options.transactions === true) {
+    provider.runInTransaction = async callback => {
+      return callback({
+        transactionId: "test-provider-transaction"
+      });
+    };
   }
 
   return provider;
@@ -31,15 +44,8 @@ test("accepts a complete storage provider", () => {
   const descriptor =
     validateStorageProvider(provider);
 
-  assert.equal(
-    descriptor.name,
-    "Object"
-  );
-
-  assert.equal(
-    descriptor.version,
-    "1.0.0"
-  );
+  assert.equal(descriptor.name, "Object");
+  assert.equal(descriptor.version, "1.0.0");
 });
 
 test("rejects a missing storage provider", () => {
@@ -87,7 +93,9 @@ test("defaults undeclared capabilities to false", () => {
 });
 
 test("accepts explicitly declared capabilities", () => {
-  const provider = createProvider();
+  const provider = createProvider({
+    transactions: true
+  });
 
   const descriptor =
     validateStorageProvider(provider, {
@@ -112,6 +120,39 @@ test("accepts explicitly declared capabilities", () => {
   assert.equal(
     descriptor.capabilities.replication,
     false
+  );
+});
+
+test("rejects transaction capability without implementation", () => {
+  const provider = createProvider();
+
+  assert.throws(
+    () => validateStorageProvider(provider, {
+      capabilities: {
+        transactions: true
+      }
+    }),
+    {
+      code: "INVALID_TRANSACTION_PROVIDER"
+    }
+  );
+});
+
+test("accepts a provider with transaction implementation", () => {
+  const provider = createProvider({
+    transactions: true
+  });
+
+  const descriptor =
+    validateStorageProvider(provider, {
+      capabilities: {
+        transactions: true
+      }
+    });
+
+  assert.equal(
+    descriptor.capabilities.transactions,
+    true
   );
 });
 
@@ -162,5 +203,34 @@ test("freezes returned capability metadata", () => {
   assert.equal(
     Object.isFrozen(descriptor.capabilities),
     true
+  );
+});
+
+test("rejects the inherited abstract transaction method", () => {
+  class IncompleteProvider extends StorageInterface {
+    async listCollections() {}
+    async createCollection() {}
+    async getCollection() {}
+    async updateCollection() {}
+    async deleteCollection() {}
+    async listRecords() {}
+    async createRecord() {}
+    async getRecord() {}
+    async updateRecord() {}
+    async deleteRecord() {}
+    async checkConnection() {}
+  }
+
+  const provider = new IncompleteProvider();
+
+  assert.throws(
+    () => validateStorageProvider(provider, {
+      capabilities: {
+        transactions: true
+      }
+    }),
+    {
+      code: "INVALID_TRANSACTION_PROVIDER"
+    }
   );
 });
