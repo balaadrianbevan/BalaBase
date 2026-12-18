@@ -3,17 +3,14 @@
  * BALABASE SQLITE STORAGE ADAPTER
  * Module: Independent Database Storage
  * Version: 1.1.0
- * Created: 18 December 2026
+ * Created: 16 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Storage provider: SQLite
  * Architecture: Independent local storage
- *
- * Transaction integration:
- * - SQLiteTransactionAdapter
- * - DatabaseTransactionManager
+ * Transaction integration: SQLiteTransactionAdapter
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -22,14 +19,8 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { StorageInterface } from "./storage-interface.js";
-
-import {
-  SQLiteTransactionAdapter
-} from "./sqlite-transaction-adapter.js";
-
-import {
-  DatabaseTransactionManager
-} from "./database-transaction-manager.js";
+import { SQLiteTransactionAdapter } from "./sqlite-transaction-adapter.js";
+import { DatabaseTransactionManager } from "./database-transaction-manager.js";
 
 export class SQLiteStorageAdapter extends StorageInterface {
   constructor(options = {}) {
@@ -55,13 +46,17 @@ export class SQLiteStorageAdapter extends StorageInterface {
 
     this.initialize();
 
-    // TRANSACTION ADAPTER
-
+    /*
+     * SQLite-specific transaction commands are isolated
+     * behind the transaction adapter.
+     */
     this.transactionAdapter =
       new SQLiteTransactionAdapter(this.database);
 
-    // TRANSACTION MANAGER
-
+    /*
+     * The transaction manager controls serialization,
+     * bounded lock retries, rollback and connection safety.
+     */
     this.transactionManager =
       new DatabaseTransactionManager(this, {
         maxBeginRetries: options.maxBeginRetries ?? 3,
@@ -82,7 +77,6 @@ export class SQLiteStorageAdapter extends StorageInterface {
         database_version TEXT NOT NULL DEFAULT '1.0.0',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-
         UNIQUE(user_id, project_id, name)
       );
 
@@ -98,7 +92,6 @@ export class SQLiteStorageAdapter extends StorageInterface {
         data_json TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-
         FOREIGN KEY(collection_id)
           REFERENCES database_collections(id)
           ON DELETE CASCADE
@@ -112,6 +105,27 @@ export class SQLiteStorageAdapter extends StorageInterface {
         collection_id
       );
     `);
+  }
+
+  /*
+   * TRANSACTION OPERATIONS
+   */
+
+  async runInTransaction(callback, options = {}) {
+    if (typeof callback !== "function") {
+      throw new Error(
+        "Transaction callback must be a function."
+      );
+    }
+
+    return this.transactionManager.runTransaction(
+      callback,
+      options
+    );
+  }
+
+  getTransactionStats() {
+    return this.transactionManager.getStats();
   }
 
   validateId(value, label) {
@@ -531,40 +545,36 @@ export class SQLiteStorageAdapter extends StorageInterface {
     };
   }
 
-  // TRANSACTION OPERATIONS
-
-  async runInTransaction(callback, options = {}) {
-    if (typeof callback !== "function") {
-      throw new TypeError(
-        "Transaction callback must be a function."
-      );
-    }
-
-    return this.transactionManager.runTransaction(
-      callback,
-      options
-    );
-  }
-
-  getTransactionStats() {
-    return this.transactionManager.getStats();
-  }
-
   // CONNECTION
 
   async checkConnection() {
     try {
       this.database.prepare("SELECT 1").get();
 
+      const transactionConnection =
+        this.transactionAdapter.checkConnection();
+
+      if (!transactionConnection.connected) {
+        return {
+          connected: false,
+          provider: "BalaBase SQLite",
+          version: "1.1.0",
+          transactionReady: false
+        };
+      }
+
       return {
         connected: true,
         provider: "BalaBase SQLite",
-        version: "1.1.0"
+        version: "1.1.0",
+        transactionReady: true
       };
     } catch {
       return {
         connected: false,
-        provider: "BalaBase SQLite"
+        provider: "BalaBase SQLite",
+        version: "1.1.0",
+        transactionReady: false
       };
     }
   }
