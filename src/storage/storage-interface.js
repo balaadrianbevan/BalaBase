@@ -2,8 +2,8 @@
 /*
  * BALABASE STORAGE INTERFACE
  * Module: Storage Provider Contract
- * Version: 1.0.0
- * Created: 15 December 2026
+ * Version: 1.1.0
+ * Updated: 18 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -35,7 +35,12 @@ export class StorageInterface {
     throw new Error("getCollection() must be implemented.");
   }
 
-  async updateCollection(userId, projectId, collectionId, updates) {
+  async updateCollection(
+    userId,
+    projectId,
+    collectionId,
+    updates
+  ) {
     throw new Error("updateCollection() must be implemented.");
   }
 
@@ -45,24 +50,58 @@ export class StorageInterface {
 
   // RECORD OPERATIONS
 
-  async listRecords(userId, projectId, collectionId, options = {}) {
+  async listRecords(
+    userId,
+    projectId,
+    collectionId,
+    options = {}
+  ) {
     throw new Error("listRecords() must be implemented.");
   }
 
-  async createRecord(userId, projectId, collectionId, record) {
+  async createRecord(
+    userId,
+    projectId,
+    collectionId,
+    record
+  ) {
     throw new Error("createRecord() must be implemented.");
   }
 
-  async getRecord(userId, projectId, collectionId, recordId) {
+  async getRecord(
+    userId,
+    projectId,
+    collectionId,
+    recordId
+  ) {
     throw new Error("getRecord() must be implemented.");
   }
 
-  async updateRecord(userId, projectId, collectionId, recordId, updates) {
+  async updateRecord(
+    userId,
+    projectId,
+    collectionId,
+    recordId,
+    updates
+  ) {
     throw new Error("updateRecord() must be implemented.");
   }
 
-  async deleteRecord(userId, projectId, collectionId, recordId) {
+  async deleteRecord(
+    userId,
+    projectId,
+    collectionId,
+    recordId
+  ) {
     throw new Error("deleteRecord() must be implemented.");
+  }
+
+  // TRANSACTION OPERATIONS
+
+  async runInTransaction(callback, options = {}) {
+    throw new Error(
+      "runInTransaction() must be implemented by transaction-capable providers."
+    );
   }
 
   // CONNECTION
