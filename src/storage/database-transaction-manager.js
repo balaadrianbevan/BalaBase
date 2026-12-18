@@ -1,11 +1,11 @@
 
 /*
  * BALABASE DATABASE TRANSACTION MANAGER
- * Version: 2.2.0
+ * Version: 3.0.0
  *
- * Provides serialized SQLite transactions,
- * bounded lock retries, rollback protection
- * and connection quarantine after rollback failure.
+ * Provider-independent transaction orchestration.
+ * Preserves serialized execution, bounded retries,
+ * rollback protection, quarantine and statistics.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -14,27 +14,17 @@
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 
-const databaseStates = new WeakMap();
+const transactionStates = new WeakMap();
 const transactionContext = new AsyncLocalStorage();
 
 function sleep(milliseconds) {
   return new Promise(resolve => setTimeout(resolve, milliseconds));
 }
 
-function isBusyError(error) {
-  return (
-    String(error?.code || "").includes("SQLITE_BUSY") ||
-    String(error?.code || "").includes("SQLITE_LOCKED") ||
-    /database is locked|database table is locked/i.test(
-      String(error?.message || "")
-    )
-  );
-}
-
 export class DatabaseTransactionUnavailableError extends Error {
   constructor() {
     super(
-      "Database transactions are unavailable after a rollback failure. Close and reopen the database connection before accepting writes."
+      "Database transactions are unavailable after a rollback failure. Close and reopen the storage connection before accepting writes."
     );
 
     this.name = "DatabaseTransactionUnavailableError";
@@ -42,8 +32,8 @@ export class DatabaseTransactionUnavailableError extends Error {
   }
 }
 
-function getState(database) {
-  let state = databaseStates.get(database);
+function getState(transactionAdapter) {
+  let state = transactionStates.get(transactionAdapter);
 
   if (!state) {
     state = {
@@ -60,7 +50,7 @@ function getState(database) {
       lastFailureTransactionId: null
     };
 
-    databaseStates.set(database, state);
+    transactionStates.set(transactionAdapter, state);
   }
 
   return state;
@@ -68,19 +58,25 @@ function getState(database) {
 
 export class DatabaseTransactionManager {
   constructor(adapter, options = {}) {
+    const transactionAdapter = adapter?.transactionAdapter;
+
     if (
       !adapter ||
-      !adapter.database ||
-      typeof adapter.database.exec !== "function"
+      !transactionAdapter ||
+      typeof transactionAdapter.begin !== "function" ||
+      typeof transactionAdapter.commit !== "function" ||
+      typeof transactionAdapter.rollback !== "function" ||
+      typeof transactionAdapter.isBusyError !== "function"
     ) {
       throw new Error(
-        "A connected SQLite storage adapter is required."
+        "A storage adapter with a valid transaction adapter is required."
       );
     }
 
     this.adapter = adapter;
-    this.database = adapter.database;
-    this.state = getState(this.database);
+    this.database = adapter.database ?? null;
+    this.transactionAdapter = transactionAdapter;
+    this.state = getState(transactionAdapter);
 
     this.defaultMaxBeginRetries =
       options.maxBeginRetries ?? 3;
@@ -124,11 +120,11 @@ export class DatabaseTransactionManager {
 
     while (true) {
       try {
-        this.database.exec("BEGIN IMMEDIATE;");
+        await this.transactionAdapter.begin();
         return;
       } catch (error) {
         if (
-          !isBusyError(error) ||
+          !this.transactionAdapter.isBusyError(error) ||
           attempt >= maxRetries
         ) {
           throw error;
@@ -150,8 +146,8 @@ export class DatabaseTransactionManager {
     }
 
     if (
-      transactionContext.getStore()?.database ===
-      this.database
+      transactionContext.getStore()?.transactionAdapter ===
+      this.transactionAdapter
     ) {
       throw new Error(
         "Nested transactions on the same database are not supported."
@@ -193,10 +189,6 @@ export class DatabaseTransactionManager {
     this.state.pending++;
 
     const execute = async () => {
-      /*
-       * A transaction may have been queued before
-       * another transaction made this connection unsafe.
-       */
       if (this.state.unavailable) {
         this.state.pending--;
         throw new DatabaseTransactionUnavailableError();
@@ -215,7 +207,7 @@ export class DatabaseTransactionManager {
 
         const result = await transactionContext.run(
           {
-            database: this.database,
+            transactionAdapter: this.transactionAdapter,
             transactionId
           },
           () => callback({
@@ -225,7 +217,7 @@ export class DatabaseTransactionManager {
           })
         );
 
-        this.database.exec("COMMIT;");
+        await this.transactionAdapter.commit();
 
         began = false;
         this.state.committed++;
@@ -241,15 +233,14 @@ export class DatabaseTransactionManager {
 
         if (began) {
           try {
-            this.database.exec("ROLLBACK;");
+            await this.transactionAdapter.rollback();
             this.state.rolledBack++;
           } catch (rollbackError) {
             this.state.rollbackFailed++;
-
             this.state.unavailable = true;
 
             this.state.unavailableReason =
-              "A SQLite rollback failed. The connection must be closed and reopened before further writes.";
+              "A transaction rollback failed. The storage connection must be closed and reopened before further writes.";
 
             error.rollbackError = rollbackError;
           }
