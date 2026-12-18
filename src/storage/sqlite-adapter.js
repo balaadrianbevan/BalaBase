@@ -2,14 +2,18 @@
 /*
  * BALABASE SQLITE STORAGE ADAPTER
  * Module: Independent Database Storage
- * Version: 1.0.0
- * Created: 16 December 2026
+ * Version: 1.1.0
+ * Created: 18 December 2026
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Storage provider: SQLite
  * Architecture: Independent local storage
+ *
+ * Transaction integration:
+ * - SQLiteTransactionAdapter
+ * - DatabaseTransactionManager
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +22,14 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { StorageInterface } from "./storage-interface.js";
+
+import {
+  SQLiteTransactionAdapter
+} from "./sqlite-transaction-adapter.js";
+
+import {
+  DatabaseTransactionManager
+} from "./database-transaction-manager.js";
 
 export class SQLiteStorageAdapter extends StorageInterface {
   constructor(options = {}) {
@@ -42,6 +54,19 @@ export class SQLiteStorageAdapter extends StorageInterface {
     this.database.exec("PRAGMA busy_timeout = 5000;");
 
     this.initialize();
+
+    // TRANSACTION ADAPTER
+
+    this.transactionAdapter =
+      new SQLiteTransactionAdapter(this.database);
+
+    // TRANSACTION MANAGER
+
+    this.transactionManager =
+      new DatabaseTransactionManager(this, {
+        maxBeginRetries: options.maxBeginRetries ?? 3,
+        retryDelayMs: options.retryDelayMs ?? 100
+      });
   }
 
   initialize() {
@@ -506,6 +531,25 @@ export class SQLiteStorageAdapter extends StorageInterface {
     };
   }
 
+  // TRANSACTION OPERATIONS
+
+  async runInTransaction(callback, options = {}) {
+    if (typeof callback !== "function") {
+      throw new TypeError(
+        "Transaction callback must be a function."
+      );
+    }
+
+    return this.transactionManager.runTransaction(
+      callback,
+      options
+    );
+  }
+
+  getTransactionStats() {
+    return this.transactionManager.getStats();
+  }
+
   // CONNECTION
 
   async checkConnection() {
@@ -515,7 +559,7 @@ export class SQLiteStorageAdapter extends StorageInterface {
       return {
         connected: true,
         provider: "BalaBase SQLite",
-        version: "1.0.0"
+        version: "1.1.0"
       };
     } catch {
       return {
