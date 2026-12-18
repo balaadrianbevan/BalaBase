@@ -1,7 +1,7 @@
 
 /*
  * BALABASE SQLITE WRITE ISOLATION TESTS
- * Version: 1.0.0
+ * Version: 1.2.0
  *
  * Tests:
  * - Standalone write coordination
@@ -9,6 +9,7 @@
  * - Concurrent write serialization
  * - Rollback behaviour
  * - Connection lifecycle protection
+ * - Safe transaction cleanup
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -77,12 +78,9 @@ try {
 
       const stats = storage.getTransactionStats();
 
-      assert.equal(
-        stats.started,
-        before + 1
-      );
-
+      assert.equal(stats.started, before + 1);
       assert.equal(stats.pending, 0);
+      assert.equal(stats.pendingOperations, 0);
     }
   );
 
@@ -140,10 +138,12 @@ try {
           );
         });
 
+      let outsideWrite;
+
       try {
         await started;
 
-        const outsideWrite = storage.createRecord(
+        outsideWrite = storage.createRecord(
           "isolation-user",
           "isolation-project",
           collection.id,
@@ -157,13 +157,12 @@ try {
           2
         );
 
-        release();
-
-        await transaction;
-        await outsideWrite;
       } finally {
         release();
       }
+
+      await transaction;
+      await outsideWrite;
 
       const records = await storage.listRecords(
         "isolation-user",
@@ -183,10 +182,11 @@ try {
         )
       );
 
-      assert.equal(
-        storage.getTransactionStats().pending,
-        0
-      );
+      const stats = storage.getTransactionStats();
+
+      assert.equal(stats.pending, 0);
+      assert.equal(stats.pendingReads, 0);
+      assert.equal(stats.pendingOperations, 0);
     }
   );
 
@@ -224,10 +224,11 @@ try {
         false
       );
 
-      assert.equal(
-        storage.getTransactionStats().pending,
-        0
-      );
+      const stats = storage.getTransactionStats();
+
+      assert.equal(stats.pending, 0);
+      assert.equal(stats.pendingReads, 0);
+      assert.equal(stats.pendingOperations, 0);
     }
   );
 
@@ -251,23 +252,42 @@ try {
           await gate;
         });
 
+      let closeError;
+
       try {
         await started;
 
-        assert.throws(
-          () => storage.close(),
-          /transactions are pending/
-        );
+        try {
+          storage.close();
+        } catch (error) {
+          closeError = error;
+        }
+
       } finally {
         release();
       }
 
+      /*
+       * Always wait for transaction completion
+       * before making further assertions.
+       */
       await transaction;
 
-      assert.equal(
-        storage.getTransactionStats().pending,
-        0
+      assert.ok(
+        closeError instanceof Error,
+        "Closing during a pending transaction must fail."
       );
+
+      assert.match(
+        closeError.message,
+        /database operations are pending/i
+      );
+
+      const finalStats = storage.getTransactionStats();
+
+      assert.equal(finalStats.pending, 0);
+      assert.equal(finalStats.pendingReads, 0);
+      assert.equal(finalStats.pendingOperations, 0);
 
       assert.equal(storage.closed, false);
     }
@@ -276,6 +296,12 @@ try {
   await test(
     "Closed connections reject new writes",
     async () => {
+      const stats = storage.getTransactionStats();
+
+      assert.equal(stats.pending, 0);
+      assert.equal(stats.pendingReads, 0);
+      assert.equal(stats.pendingOperations, 0);
+
       storage.close();
 
       assert.equal(storage.closed, true);
@@ -289,14 +315,29 @@ try {
             value: "after-close"
           }
         ),
-        /connection is closed/
+        /connection is closed/i
       );
     }
   );
 
 } finally {
   if (!storage.closed) {
-    storage.close();
+    const finalStats = storage.getTransactionStats();
+
+    console.log(
+      "SQLITE FINAL CLEANUP STATS:",
+      finalStats
+    );
+
+    if (finalStats.pendingOperations === 0) {
+      storage.close();
+    } else {
+      console.error(
+        "SQLite connection was not closed because operations remain pending."
+      );
+
+      failed++;
+    }
   }
 
   console.log("\n--------------------------------");
