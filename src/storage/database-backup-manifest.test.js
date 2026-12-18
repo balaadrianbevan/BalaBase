@@ -3,8 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
-  mkdirSync,
-  rmSync
+  rmSync,
+  writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -88,8 +88,6 @@ test("rejects an invalid SQLite backup", () => {
   const manifest = createManifest();
   const invalidPath = join(temporaryDirectory, "invalid.sqlite");
 
-  mkdirSync(temporaryDirectory, { recursive: true });
-  const { writeFileSync } = await import("node:fs");
   writeFileSync(invalidPath, "not a SQLite database");
 
   assert.throws(
