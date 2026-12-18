@@ -1,7 +1,7 @@
 
 /*
  * BALABASE STORAGE TRANSACTION CONTRACT TESTS
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * FOR THE GLORY OF YAHUAH
  */
@@ -14,7 +14,6 @@ import {
 } from "./storage-interface.js";
 
 import {
-  StorageTransactionContractError,
   validateStorageTransactionProvider,
   runStorageTransaction
 } from "./storage-transaction-contract.js";
@@ -36,11 +35,7 @@ test("accepts a provider implementing transactions", () => {
       createProvider()
     );
 
-  assert.equal(
-    result.method,
-    "runInTransaction"
-  );
-
+  assert.equal(result.method, "runInTransaction");
   assert.equal(result.asynchronous, true);
   assert.equal(result.callbackRequired, true);
   assert.equal(Object.isFrozen(result), true);
@@ -65,7 +60,9 @@ test("rejects a provider without transaction support", () => {
 });
 
 test("rejects the unimplemented abstract interface method", () => {
-  const provider = new StorageInterface();
+  class IncompleteProvider extends StorageInterface {}
+
+  const provider = new IncompleteProvider();
 
   assert.throws(
     () => validateStorageTransactionProvider(provider),
@@ -87,10 +84,8 @@ test("rejects a non-function transaction method", () => {
 });
 
 test("executes a provider transaction", async () => {
-  const provider = createProvider();
-
   const result = await runStorageTransaction(
-    provider,
+    createProvider(),
     async transaction => ({
       success: true,
       transactionId: transaction.transactionId
@@ -128,10 +123,7 @@ test("passes frozen options to the provider", async () => {
     isolation: "serializable"
   });
 
-  assert.equal(
-    Object.isFrozen(receivedOptions),
-    true
-  );
+  assert.equal(Object.isFrozen(receivedOptions), true);
 });
 
 test("rejects a missing callback", async () => {
