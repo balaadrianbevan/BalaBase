@@ -2,15 +2,20 @@
 /*
  * BALABASE SQLITE STORAGE ADAPTER
  * Module: Independent Database Storage
- * Version: 1.1.0
- * Created: 16 December 2026
+ * Version: 1.2.0
+ *
+ * Features:
+ * - Independent SQLite storage
+ * - Coordinated standalone writes
+ * - Reuse of active transaction contexts
+ * - Shared transaction queue
+ * - Connection lifecycle protection
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  *
  * Storage provider: SQLite
  * Architecture: Independent local storage
- * Transaction integration: SQLiteTransactionAdapter
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -26,10 +31,15 @@ export class SQLiteStorageAdapter extends StorageInterface {
   constructor(options = {}) {
     super();
 
+    this.closed = false;
+
     const databasePath =
       options.databasePath || "./data/balabase-database.sqlite";
 
-    if (typeof databasePath !== "string" || !databasePath.trim()) {
+    if (
+      typeof databasePath !== "string" ||
+      !databasePath.trim()
+    ) {
       throw new Error("A valid database path is required.");
     }
 
@@ -46,17 +56,9 @@ export class SQLiteStorageAdapter extends StorageInterface {
 
     this.initialize();
 
-    /*
-     * SQLite-specific transaction commands are isolated
-     * behind the transaction adapter.
-     */
     this.transactionAdapter =
       new SQLiteTransactionAdapter(this.database);
 
-    /*
-     * The transaction manager controls serialization,
-     * bounded lock retries, rollback and connection safety.
-     */
     this.transactionManager =
       new DatabaseTransactionManager(this, {
         maxBeginRetries: options.maxBeginRetries ?? 3,
@@ -112,6 +114,8 @@ export class SQLiteStorageAdapter extends StorageInterface {
    */
 
   async runInTransaction(callback, options = {}) {
+    this.assertOpen();
+
     if (typeof callback !== "function") {
       throw new Error(
         "Transaction callback must be a function."
@@ -127,6 +131,52 @@ export class SQLiteStorageAdapter extends StorageInterface {
   getTransactionStats() {
     return this.transactionManager.getStats();
   }
+
+  /*
+   * CONNECTION LIFECYCLE
+   */
+
+  assertOpen() {
+    if (this.closed) {
+      throw new Error(
+        "The SQLite database connection is closed."
+      );
+    }
+  }
+
+  /*
+   * WRITE COORDINATION
+   *
+   * Writes outside a transaction enter the shared queue.
+   * Writes inside the current transaction reuse it.
+   */
+
+  async runWriteOperation(callback) {
+    this.assertOpen();
+
+    if (typeof callback !== "function") {
+      throw new TypeError(
+        "A write operation callback is required."
+      );
+    }
+
+    this.transactionManager.assertAvailable();
+
+    if (this.transactionManager.isInTransaction()) {
+      return callback();
+    }
+
+    const transaction =
+      await this.transactionManager.runTransaction(
+        callback
+      );
+
+    return transaction.result;
+  }
+
+  /*
+   * VALIDATION
+   */
 
   validateId(value, label) {
     if (
@@ -172,7 +222,9 @@ export class SQLiteStorageAdapter extends StorageInterface {
     try {
       return JSON.parse(value);
     } catch {
-      throw new Error(`Stored ${label} data is corrupted.`);
+      throw new Error(
+        `Stored ${label} data is corrupted.`
+      );
     }
   }
 
@@ -204,9 +256,13 @@ export class SQLiteStorageAdapter extends StorageInterface {
     };
   }
 
-  // COLLECTION OPERATIONS
+  /*
+   * COLLECTION READ OPERATIONS
+   */
 
   async listCollections(userId, projectId) {
+    this.assertOpen();
+
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
 
@@ -221,63 +277,9 @@ export class SQLiteStorageAdapter extends StorageInterface {
     return rows.map(row => this.mapCollection(row));
   }
 
-  async createCollection(userId, projectId, collection) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-
-    if (
-      !collection ||
-      typeof collection !== "object" ||
-      Array.isArray(collection)
-    ) {
-      throw new Error("Collection data is required.");
-    }
-
-    if (
-      typeof collection.name !== "string" ||
-      !collection.name.trim()
-    ) {
-      throw new Error("Collection name is required.");
-    }
-
-    const id = randomUUID();
-    const now = new Date().toISOString();
-
-    const fields = Array.isArray(collection.fields)
-      ? collection.fields
-      : [];
-
-    this.database.prepare(`
-      INSERT INTO database_collections (
-        id,
-        user_id,
-        project_id,
-        name,
-        description,
-        fields_json,
-        schema_version,
-        database_version,
-        created_at,
-        updated_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      userId,
-      projectId,
-      collection.name.trim(),
-      collection.description || "",
-      JSON.stringify(fields),
-      collection.schemaVersion || 1,
-      collection.databaseVersion || "1.0.0",
-      now,
-      now
-    );
-
-    return this.getCollection(userId, projectId, id);
-  }
-
   async getCollection(userId, projectId, collectionId) {
+    this.assertOpen();
+
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
@@ -293,92 +295,187 @@ export class SQLiteStorageAdapter extends StorageInterface {
     return this.mapCollection(row);
   }
 
+  /*
+   * COLLECTION WRITE OPERATIONS
+   */
+
+  async createCollection(userId, projectId, collection) {
+    return this.runWriteOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+
+      if (
+        !collection ||
+        typeof collection !== "object" ||
+        Array.isArray(collection)
+      ) {
+        throw new Error("Collection data is required.");
+      }
+
+      if (
+        typeof collection.name !== "string" ||
+        !collection.name.trim()
+      ) {
+        throw new Error("Collection name is required.");
+      }
+
+      const id = randomUUID();
+      const now = new Date().toISOString();
+
+      const fields = Array.isArray(collection.fields)
+        ? collection.fields
+        : [];
+
+      this.database.prepare(`
+        INSERT INTO database_collections (
+          id,
+          user_id,
+          project_id,
+          name,
+          description,
+          fields_json,
+          schema_version,
+          database_version,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        userId,
+        projectId,
+        collection.name.trim(),
+        collection.description || "",
+        JSON.stringify(fields),
+        collection.schemaVersion || 1,
+        collection.databaseVersion || "1.0.0",
+        now,
+        now
+      );
+
+      return this.getCollection(
+        userId,
+        projectId,
+        id
+      );
+    });
+  }
+
   async updateCollection(
     userId,
     projectId,
     collectionId,
     updates
   ) {
-    const existing = await this.getCollection(
-      userId,
-      projectId,
-      collectionId
-    );
+    return this.runWriteOperation(async () => {
+      const existing = await this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
 
-    if (!existing) {
-      throw new Error("Collection does not exist.");
-    }
+      if (!existing) {
+        throw new Error("Collection does not exist.");
+      }
 
-    if (
-      !updates ||
-      typeof updates !== "object" ||
-      Array.isArray(updates)
-    ) {
-      throw new Error("Invalid collection updates.");
-    }
+      if (
+        !updates ||
+        typeof updates !== "object" ||
+        Array.isArray(updates)
+      ) {
+        throw new Error("Invalid collection updates.");
+      }
 
-    const name = updates.name === undefined
-      ? existing.name
-      : updates.name;
+      const name = updates.name === undefined
+        ? existing.name
+        : updates.name;
 
-    const description = updates.description === undefined
-      ? existing.description
-      : updates.description;
+      const description = updates.description === undefined
+        ? existing.description
+        : updates.description;
 
-    const fields = updates.fields === undefined
-      ? existing.fields
-      : updates.fields;
+      const fields = updates.fields === undefined
+        ? existing.fields
+        : updates.fields;
 
-    if (typeof name !== "string" || !name.trim()) {
-      throw new Error("Invalid collection name.");
-    }
+      if (
+        typeof name !== "string" ||
+        !name.trim()
+      ) {
+        throw new Error("Invalid collection name.");
+      }
 
-    if (typeof description !== "string") {
-      throw new Error("Invalid collection description.");
-    }
+      if (typeof description !== "string") {
+        throw new Error(
+          "Invalid collection description."
+        );
+      }
 
-    if (!Array.isArray(fields)) {
-      throw new Error("Collection fields must be an array.");
-    }
+      if (!Array.isArray(fields)) {
+        throw new Error(
+          "Collection fields must be an array."
+        );
+      }
 
-    const now = new Date().toISOString();
+      const now = new Date().toISOString();
 
-    this.database.prepare(`
-      UPDATE database_collections
-      SET name = ?,
-          description = ?,
-          fields_json = ?,
-          updated_at = ?
-      WHERE id = ?
-        AND user_id = ?
-        AND project_id = ?
-    `).run(
-      name.trim(),
-      description,
-      JSON.stringify(fields),
-      now,
-      collectionId,
-      userId,
-      projectId
-    );
+      this.database.prepare(`
+        UPDATE database_collections
+        SET name = ?,
+            description = ?,
+            fields_json = ?,
+            updated_at = ?
+        WHERE id = ?
+          AND user_id = ?
+          AND project_id = ?
+      `).run(
+        name.trim(),
+        description,
+        JSON.stringify(fields),
+        now,
+        collectionId,
+        userId,
+        projectId
+      );
 
-    return this.getCollection(userId, projectId, collectionId);
+      return this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
+    });
   }
 
-  async deleteCollection(userId, projectId, collectionId) {
-    const result = this.database.prepare(`
-      DELETE FROM database_collections
-      WHERE id = ?
-        AND user_id = ?
-        AND project_id = ?
-    `).run(collectionId, userId, projectId);
+  async deleteCollection(
+    userId,
+    projectId,
+    collectionId
+  ) {
+    return this.runWriteOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
 
-    return {
-      success: Number(result.changes) > 0
-    };
+      const result = this.database.prepare(`
+        DELETE FROM database_collections
+        WHERE id = ?
+          AND user_id = ?
+          AND project_id = ?
+      `).run(
+        collectionId,
+        userId,
+        projectId
+      );
+
+      return {
+        success: Number(result.changes) > 0
+      };
+    });
   }
 
-  // RECORD OPERATIONS
+  /*
+   * RECORD READ OPERATIONS
+   */
 
   async listRecords(
     userId,
@@ -386,6 +483,8 @@ export class SQLiteStorageAdapter extends StorageInterface {
     collectionId,
     options = {}
   ) {
+    this.assertOpen();
+
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
@@ -407,60 +506,23 @@ export class SQLiteStorageAdapter extends StorageInterface {
         AND project_id = ?
         AND collection_id = ?
       ORDER BY created_at ASC
-    `).all(userId, projectId, collectionId);
-
-    return rows.map(row => this.mapRecord(row));
-  }
-
-  async createRecord(userId, projectId, collectionId, record) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
-
-    const collection = await this.getCollection(
+    `).all(
       userId,
       projectId,
       collectionId
     );
 
-    if (!collection) {
-      throw new Error("Collection does not exist.");
-    }
-
-    const dataJSON = this.validateData(record);
-    const id = randomUUID();
-    const now = new Date().toISOString();
-
-    this.database.prepare(`
-      INSERT INTO database_records (
-        id,
-        collection_id,
-        user_id,
-        project_id,
-        data_json,
-        created_at,
-        updated_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      id,
-      collectionId,
-      userId,
-      projectId,
-      dataJSON,
-      now,
-      now
-    );
-
-    return this.getRecord(
-      userId,
-      projectId,
-      collectionId,
-      id
-    );
+    return rows.map(row => this.mapRecord(row));
   }
 
-  async getRecord(userId, projectId, collectionId, recordId) {
+  async getRecord(
+    userId,
+    projectId,
+    collectionId,
+    recordId
+  ) {
+    this.assertOpen();
+
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
@@ -473,9 +535,73 @@ export class SQLiteStorageAdapter extends StorageInterface {
         AND user_id = ?
         AND project_id = ?
         AND collection_id = ?
-    `).get(recordId, userId, projectId, collectionId);
+    `).get(
+      recordId,
+      userId,
+      projectId,
+      collectionId
+    );
 
     return this.mapRecord(row);
+  }
+
+  /*
+   * RECORD WRITE OPERATIONS
+   */
+
+  async createRecord(
+    userId,
+    projectId,
+    collectionId,
+    record
+  ) {
+    return this.runWriteOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
+
+      const collection = await this.getCollection(
+        userId,
+        projectId,
+        collectionId
+      );
+
+      if (!collection) {
+        throw new Error("Collection does not exist.");
+      }
+
+      const dataJSON = this.validateData(record);
+      const id = randomUUID();
+      const now = new Date().toISOString();
+
+      this.database.prepare(`
+        INSERT INTO database_records (
+          id,
+          collection_id,
+          user_id,
+          project_id,
+          data_json,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        id,
+        collectionId,
+        userId,
+        projectId,
+        dataJSON,
+        now,
+        now
+      );
+
+      return this.getRecord(
+        userId,
+        projectId,
+        collectionId,
+        id
+      );
+    });
   }
 
   async updateRecord(
@@ -485,69 +611,97 @@ export class SQLiteStorageAdapter extends StorageInterface {
     recordId,
     updates
   ) {
-    this.validateId(recordId, "Record ID");
+    return this.runWriteOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
+      this.validateId(recordId, "Record ID");
 
-    const existing = await this.getRecord(
-      userId,
-      projectId,
-      collectionId,
-      recordId
-    );
+      const existing = await this.getRecord(
+        userId,
+        projectId,
+        collectionId,
+        recordId
+      );
 
-    if (!existing) {
-      throw new Error("Record does not exist.");
-    }
+      if (!existing) {
+        throw new Error("Record does not exist.");
+      }
 
-    const dataJSON = this.validateData(updates);
-    const now = new Date().toISOString();
+      const dataJSON = this.validateData(updates);
+      const now = new Date().toISOString();
 
-    this.database.prepare(`
-      UPDATE database_records
-      SET data_json = ?,
-          updated_at = ?
-      WHERE id = ?
-        AND user_id = ?
-        AND project_id = ?
-        AND collection_id = ?
-    `).run(
-      dataJSON,
-      now,
-      recordId,
-      userId,
-      projectId,
-      collectionId
-    );
+      this.database.prepare(`
+        UPDATE database_records
+        SET data_json = ?,
+            updated_at = ?
+        WHERE id = ?
+          AND user_id = ?
+          AND project_id = ?
+          AND collection_id = ?
+      `).run(
+        dataJSON,
+        now,
+        recordId,
+        userId,
+        projectId,
+        collectionId
+      );
 
-    return this.getRecord(
-      userId,
-      projectId,
-      collectionId,
-      recordId
-    );
+      return this.getRecord(
+        userId,
+        projectId,
+        collectionId,
+        recordId
+      );
+    });
   }
 
-  async deleteRecord(userId, projectId, collectionId, recordId) {
-    this.validateId(userId, "User ID");
-    this.validateId(projectId, "Project ID");
-    this.validateId(collectionId, "Collection ID");
-    this.validateId(recordId, "Record ID");
+  async deleteRecord(
+    userId,
+    projectId,
+    collectionId,
+    recordId
+  ) {
+    return this.runWriteOperation(async () => {
+      this.validateId(userId, "User ID");
+      this.validateId(projectId, "Project ID");
+      this.validateId(collectionId, "Collection ID");
+      this.validateId(recordId, "Record ID");
 
-    const result = this.database.prepare(`
-      DELETE FROM database_records
-      WHERE id = ?
-        AND user_id = ?
-        AND project_id = ?
-        AND collection_id = ?
-    `).run(recordId, userId, projectId, collectionId);
+      const result = this.database.prepare(`
+        DELETE FROM database_records
+        WHERE id = ?
+          AND user_id = ?
+          AND project_id = ?
+          AND collection_id = ?
+      `).run(
+        recordId,
+        userId,
+        projectId,
+        collectionId
+      );
 
-    return {
-      success: Number(result.changes) > 0
-    };
+      return {
+        success: Number(result.changes) > 0
+      };
+    });
   }
 
-  // CONNECTION
+  /*
+   * CONNECTION HEALTH
+   */
 
   async checkConnection() {
+    if (this.closed) {
+      return {
+        connected: false,
+        provider: "BalaBase SQLite",
+        version: "1.2.0",
+        transactionReady: false
+      };
+    }
+
     try {
       this.database.prepare("SELECT 1").get();
 
@@ -558,7 +712,7 @@ export class SQLiteStorageAdapter extends StorageInterface {
         return {
           connected: false,
           provider: "BalaBase SQLite",
-          version: "1.1.0",
+          version: "1.2.0",
           transactionReady: false
         };
       }
@@ -566,20 +720,38 @@ export class SQLiteStorageAdapter extends StorageInterface {
       return {
         connected: true,
         provider: "BalaBase SQLite",
-        version: "1.1.0",
-        transactionReady: true
+        version: "1.2.0",
+        transactionReady:
+          this.transactionManager.isAvailable()
       };
     } catch {
       return {
         connected: false,
         provider: "BalaBase SQLite",
-        version: "1.1.0",
+        version: "1.2.0",
         transactionReady: false
       };
     }
   }
 
+  /*
+   * CONNECTION CLOSE
+   */
+
   close() {
+    if (this.closed) {
+      return;
+    }
+
+    const stats = this.transactionManager.getStats();
+
+    if (stats.pending > 0) {
+      throw new Error(
+        "Cannot close SQLite while transactions are pending."
+      );
+    }
+
     this.database.close();
+    this.closed = true;
   }
 }
