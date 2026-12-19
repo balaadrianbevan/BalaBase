@@ -1,11 +1,10 @@
 
 /*
  * BALABASE DATABASE BACKUP MANIFEST TESTS
- * Version: 1.9.0
+ * Version: 1.9.1
  *
  * Tests asynchronous integrity verification,
- * manifest persistence, duplicate protection
- * and backup entry management.
+ * manifest persistence and backup management.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -95,10 +94,7 @@ test(
       backupPath
     });
 
-    assert.equal(
-      entry.backupPath,
-      backupPath
-    );
+    assert.equal(entry.backupPath, backupPath);
 
     assert.match(
       entry.sha256,
@@ -189,10 +185,7 @@ test(
 
     assert.equal(result.valid, true);
     assert.equal(result.hashMatches, true);
-    assert.equal(
-      result.sha256,
-      entry.sha256
-    );
+    assert.equal(result.sha256, entry.sha256);
   }
 );
 
@@ -209,10 +202,7 @@ test(
       entry.id
     ]);
 
-    assert.equal(
-      result.removedCount,
-      1
-    );
+    assert.equal(result.removedCount, 1);
 
     assert.equal(
       manifest.listBackups().length,
