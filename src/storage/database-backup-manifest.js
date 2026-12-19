@@ -1,10 +1,10 @@
 
 /*
  * BALABASE DATABASE BACKUP MANIFEST
- * Version: 1.9.0
+ * Version: 1.9.1
  *
- * Records verified SQLite backups using atomic
- * manifest persistence and asynchronous integrity checks.
+ * Asynchronous SQLite integrity verification,
+ * atomic manifest persistence and backup tracking.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -30,8 +30,7 @@ import { verifySQLiteBackup } from "./database-backup-integrity.js";
 const MANIFEST_VERSION = 1;
 
 function validDate(value) {
-  const date = new Date(value);
-  return Number.isFinite(date.getTime());
+  return Number.isFinite(new Date(value).getTime());
 }
 
 function readJson(path) {
@@ -60,7 +59,6 @@ function readJson(path) {
 
 function writeJsonAtomically(path, value) {
   const directory = dirname(path);
-
   mkdirSync(directory, { recursive: true });
 
   const temporaryPath = `${path}.${randomUUID()}.tmp`;
@@ -123,11 +121,10 @@ export class DatabaseBackupManifest {
   }
 
   listBackups() {
-    const manifest = this.readManifest();
-
-    return [...manifest.backups].sort(
+    return [...this.readManifest().backups].sort(
       (a, b) =>
-        new Date(b.createdAt) - new Date(a.createdAt)
+        new Date(b.createdAt).getTime() -
+        new Date(a.createdAt).getTime()
     );
   }
 
@@ -168,7 +165,7 @@ export class DatabaseBackupManifest {
       );
     }
 
-    // IMPORTANT: integrity verification is asynchronous.
+    // The verifier returns a Promise. Always await it.
     const verification = await verifySQLiteBackup(
       backupPath
     );
@@ -266,7 +263,6 @@ export class DatabaseBackupManifest {
       );
     }
 
-    // IMPORTANT: await the asynchronous verifier.
     const verification = await verifySQLiteBackup(
       entry.backupPath
     );
