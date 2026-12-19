@@ -1,7 +1,7 @@
 
 /*
  * BALABASE BACKUP NOTIFICATION QUEUE TESTS
- * Version: 1.1.0
+ * Version: 1.1.1
  *
  * Tests persistence, validation, retry scheduling,
  * delivery, failure tracking and queue capacity.
@@ -45,6 +45,7 @@ const alert = {
 };
 
 try {
+  // Validate constructor and notification input.
   assert.throws(
     () => new DatabaseBackupNotificationQueue(),
     /filePath/
@@ -58,15 +59,17 @@ try {
     /severity/
   );
 
+  // Create the first notification.
   const first = queue.enqueue(alert, now);
 
   assert.equal(first.status, "pending");
   assert.equal(first.attempts, 0);
   assert.equal(queue.get(first.id).id, first.id);
 
-  // Verify persistence after reopening the queue.
+  // Reopen while preserving the configured queue capacity.
   const reopened = new DatabaseBackupNotificationQueue({
-    filePath
+    filePath,
+    maxEntries: 2
   });
 
   assert.equal(reopened.list().length, 1);
@@ -161,18 +164,30 @@ try {
     1
   );
 
-  // Verify that a completed entry can be removed
-  // when the queue reaches its configured capacity.
+  // Verify completed-entry eviction when capacity is reached.
   const fourth = reopened.enqueue(
     alert,
     now + 7000
   );
 
   assert.equal(reopened.list().length, 2);
-  assert.equal(reopened.get(second.id), null);
-  assert.equal(reopened.get(fourth.id).status, "pending");
+
+  // The failed third entry is the oldest completed entry.
+  assert.equal(reopened.get(third.id), null);
+
+  // Pending entries must be preserved.
+  assert.equal(
+    reopened.get(second.id).status,
+    "pending"
+  );
+
+  assert.equal(
+    reopened.get(fourth.id).status,
+    "pending"
+  );
 
   console.log("PASS: notification queue tests");
+
 } finally {
   rmSync(directory, {
     recursive: true,
