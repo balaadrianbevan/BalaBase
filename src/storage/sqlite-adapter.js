@@ -2,7 +2,7 @@
 /*
  * BALABASE SQLITE STORAGE ADAPTER
  * Module: Independent Database Storage
- * Version: 1.3.0
+ * Version: 1.4.0
  *
  * Features:
  * - Independent SQLite storage
@@ -11,6 +11,8 @@
  * - Reuse of active transaction contexts
  * - Shared read/write operation queue
  * - Connection lifecycle protection
+ * - Verified SQLite durability configuration
+ * - Safe initialization failure handling
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -24,6 +26,14 @@ import { dirname, resolve } from "node:path";
 import { StorageInterface } from "./storage-interface.js";
 import { SQLiteTransactionAdapter } from "./sqlite-transaction-adapter.js";
 import { DatabaseTransactionManager } from "./database-transaction-manager.js";
+
+import {
+  configureSQLiteDurability
+} from "./sqlite-durability-policy.js";
+
+import {
+  verifySQLiteDurability
+} from "./sqlite-durability-verifier.js";
 
 export class SQLiteStorageAdapter extends StorageInterface {
   constructor(options = {}) {
@@ -49,10 +59,47 @@ export class SQLiteStorageAdapter extends StorageInterface {
 
     this.database = new DatabaseSync(databasePath);
 
-    this.database.exec("PRAGMA foreign_keys = ON;");
-    this.database.exec("PRAGMA busy_timeout = 5000;");
+    const durabilityOptions = {
+      journalMode: options.journalMode ?? "DELETE",
+      synchronous: options.synchronous ?? "FULL",
+      busyTimeout: options.busyTimeout ?? 5000,
+      foreignKeys: options.foreignKeys ?? true
+    };
 
-    this.initialize();
+    try {
+      this.durabilityConfiguration =
+        configureSQLiteDurability(
+          this.database,
+          durabilityOptions
+        );
+
+      this.durabilityVerification =
+        verifySQLiteDurability(
+          this.database,
+          durabilityOptions
+        );
+
+      if (!this.durabilityVerification.valid) {
+        throw new Error(
+          "SQLite durability verification failed: " +
+          JSON.stringify(
+            this.durabilityVerification.failures
+          )
+        );
+      }
+
+      this.initialize();
+    } catch (error) {
+      try {
+        this.database.close();
+      } catch {
+        // Preserve the original initialization error.
+      }
+
+      this.closed = true;
+
+      throw error;
+    }
 
     this.transactionAdapter =
       new SQLiteTransactionAdapter(this.database);
@@ -127,6 +174,8 @@ export class SQLiteStorageAdapter extends StorageInterface {
   }
 
   getTransactionStats() {
+    this.assertOpen();
+
     return this.transactionManager.getStats();
   }
 
@@ -710,8 +759,9 @@ export class SQLiteStorageAdapter extends StorageInterface {
       return {
         connected: false,
         provider: "BalaBase SQLite",
-        version: "1.3.0",
-        transactionReady: false
+        version: "1.4.0",
+        transactionReady: false,
+        durabilityReady: false
       };
     }
 
@@ -725,24 +775,49 @@ export class SQLiteStorageAdapter extends StorageInterface {
         return {
           connected: false,
           provider: "BalaBase SQLite",
-          version: "1.3.0",
-          transactionReady: false
+          version: "1.4.0",
+          transactionReady: false,
+          durabilityReady: false
         };
       }
+
+      const durability =
+        verifySQLiteDurability(
+          this.database,
+          {
+            journalMode:
+              this.durabilityConfiguration.actual?.journalMode ??
+              this.durabilityConfiguration.journalMode ??
+              "DELETE",
+            synchronous:
+              this.durabilityConfiguration.actual?.synchronous ??
+              this.durabilityConfiguration.synchronous ??
+              "FULL",
+            busyTimeout:
+              this.durabilityConfiguration.actual?.busyTimeout ??
+              this.durabilityConfiguration.busyTimeout ??
+              5000,
+            foreignKeys: true
+          }
+        );
 
       return {
         connected: true,
         provider: "BalaBase SQLite",
-        version: "1.3.0",
+        version: "1.4.0",
         transactionReady:
-          this.transactionManager.isAvailable()
+          this.transactionManager.isAvailable(),
+        durabilityReady: durability.valid,
+        durability
       };
-    } catch {
+    } catch (error) {
       return {
         connected: false,
         provider: "BalaBase SQLite",
-        version: "1.3.0",
-        transactionReady: false
+        version: "1.4.0",
+        transactionReady: false,
+        durabilityReady: false,
+        error: error.message
       };
     }
   }
