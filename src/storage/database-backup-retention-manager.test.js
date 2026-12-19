@@ -1,47 +1,81 @@
 
+/*
+ * BALABASE DATABASE BACKUP RETENTION TESTS
+ * Version: 1.9.1
+ *
+ * Tests retention limits, age-based pruning,
+ * path protection and missing backup handling.
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
+
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync
 } from "node:fs";
+
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { DatabaseBackupManifest } from "./database-backup-manifest.js";
-import { DatabaseBackupRetentionManager } from "./database-backup-retention-manager.js";
+
+import {
+  DatabaseBackupManifest
+} from "./database-backup-manifest.js";
+
+import {
+  DatabaseBackupRetentionManager
+} from "./database-backup-retention-manager.js";
 
 let temporaryDirectory;
 let backupDirectory;
 let manifest;
 
 function createValidBackup(fileName) {
-  const backupPath = join(backupDirectory, fileName);
+  const backupPath = join(
+    backupDirectory,
+    fileName
+  );
+
   const database = new DatabaseSync(backupPath);
 
-  database.exec(`
-    CREATE TABLE database_collections (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL
-    );
+  try {
+    database.exec(`
+      CREATE TABLE database_collections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+      );
 
-    CREATE TABLE database_records (
-      id TEXT PRIMARY KEY,
-      collection_id TEXT NOT NULL,
-      data TEXT NOT NULL
-    );
-  `);
+      CREATE TABLE database_records (
+        id TEXT PRIMARY KEY,
+        collection_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+    `);
+  } finally {
+    database.close();
+  }
 
-  database.close();
   return backupPath;
 }
 
-function addBackup(fileName, createdAt) {
-  return manifest.recordBackup({
+// IMPORTANT: recordBackup is asynchronous.
+async function addBackup(fileName, createdAt) {
+  return await manifest.recordBackup({
     backupPath: createValidBackup(fileName),
     createdAt
+  });
+}
+
+function createManager() {
+  return new DatabaseBackupRetentionManager({
+    manifest,
+    backupDirectory
   });
 }
 
@@ -50,128 +84,210 @@ test.beforeEach(() => {
     join(tmpdir(), "balabase-retention-test-")
   );
 
-  backupDirectory = join(temporaryDirectory, "backups");
+  backupDirectory = join(
+    temporaryDirectory,
+    "backups"
+  );
+
   mkdirSync(backupDirectory);
 
   manifest = new DatabaseBackupManifest({
-    manifestPath: join(temporaryDirectory, "manifest.json")
+    manifestPath: join(
+      temporaryDirectory,
+      "manifest.json"
+    )
   });
 });
 
 test.afterEach(() => {
-  rmSync(temporaryDirectory, { recursive: true, force: true });
-});
-
-test("retains the newest configured number of backups", () => {
-  const now = new Date("2026-12-18T12:00:00.000Z");
-
-  const oldest = addBackup("oldest.sqlite", "2026-12-10T00:00:00.000Z");
-  const middle = addBackup("middle.sqlite", "2026-12-15T00:00:00.000Z");
-  const newest = addBackup("newest.sqlite", "2026-12-17T00:00:00.000Z");
-
-  const manager = new DatabaseBackupRetentionManager({
-    manifest,
-    backupDirectory
-  });
-
-  const result = manager.prune({
-    keepLast: 2,
-    maxAgeDays: 30,
-    now
-  });
-
-  assert.equal(result.retained, 2);
-  assert.equal(result.removed, 1);
-  assert.equal(existsSync(oldest.backupPath), false);
-  assert.equal(existsSync(middle.backupPath), true);
-  assert.equal(existsSync(newest.backupPath), true);
-});
-
-test("removes backups older than the maximum age", () => {
-  const oldEntry = addBackup(
-    "expired.sqlite",
-    "2026-10-01T00:00:00.000Z"
+  rmSync(
+    temporaryDirectory,
+    {
+      recursive: true,
+      force: true
+    }
   );
-
-  const recentEntry = addBackup(
-    "recent.sqlite",
-    "2026-12-17T00:00:00.000Z"
-  );
-
-  const manager = new DatabaseBackupRetentionManager({
-    manifest,
-    backupDirectory
-  });
-
-  const result = manager.prune({
-    keepLast: 10,
-    maxAgeDays: 30,
-    now: new Date("2026-12-18T12:00:00.000Z")
-  });
-
-  assert.equal(result.removed, 1);
-  assert.equal(existsSync(oldEntry.backupPath), false);
-  assert.equal(existsSync(recentEntry.backupPath), true);
 });
 
-test("does not delete files outside the backup directory", () => {
-  const outsidePath = join(temporaryDirectory, "outside.sqlite");
-  const database = new DatabaseSync(outsidePath);
+test(
+  "retains the newest configured number of backups",
+  async () => {
+    const now = new Date(
+      "2026-12-18T12:00:00.000Z"
+    );
 
-  database.exec(`
-    CREATE TABLE database_collections (id TEXT PRIMARY KEY, name TEXT);
-    CREATE TABLE database_records (id TEXT PRIMARY KEY, collection_id TEXT, data TEXT);
-  `);
+    const oldest = await addBackup(
+      "oldest.sqlite",
+      "2026-12-10T00:00:00.000Z"
+    );
 
-  database.close();
+    const middle = await addBackup(
+      "middle.sqlite",
+      "2026-12-15T00:00:00.000Z"
+    );
 
-  manifest.recordBackup({
-    backupPath: outsidePath,
-    createdAt: "2026-10-01T00:00:00.000Z"
-  });
+    const newest = await addBackup(
+      "newest.sqlite",
+      "2026-12-17T00:00:00.000Z"
+    );
 
-  const manager = new DatabaseBackupRetentionManager({
-    manifest,
-    backupDirectory
-  });
+    const result = createManager().prune({
+      keepLast: 2,
+      maxAgeDays: 30,
+      now
+    });
 
-  assert.throws(
-    () => manager.prune({
+    assert.equal(result.retained, 2);
+    assert.equal(result.removed, 1);
+
+    assert.equal(
+      existsSync(oldest.backupPath),
+      false
+    );
+
+    assert.equal(
+      existsSync(middle.backupPath),
+      true
+    );
+
+    assert.equal(
+      existsSync(newest.backupPath),
+      true
+    );
+  }
+);
+
+test(
+  "removes backups older than the maximum age",
+  async () => {
+    const oldEntry = await addBackup(
+      "expired.sqlite",
+      "2026-10-01T00:00:00.000Z"
+    );
+
+    const recentEntry = await addBackup(
+      "recent.sqlite",
+      "2026-12-17T00:00:00.000Z"
+    );
+
+    const result = createManager().prune({
+      keepLast: 10,
+      maxAgeDays: 30,
+      now: new Date(
+        "2026-12-18T12:00:00.000Z"
+      )
+    });
+
+    assert.equal(result.removed, 1);
+
+    assert.equal(
+      existsSync(oldEntry.backupPath),
+      false
+    );
+
+    assert.equal(
+      existsSync(recentEntry.backupPath),
+      true
+    );
+  }
+);
+
+test(
+  "does not delete files outside the backup directory",
+  async () => {
+    const outsidePath = join(
+      temporaryDirectory,
+      "outside.sqlite"
+    );
+
+    const database = new DatabaseSync(outsidePath);
+
+    try {
+      database.exec(`
+        CREATE TABLE database_collections (
+          id TEXT PRIMARY KEY,
+          name TEXT
+        );
+
+        CREATE TABLE database_records (
+          id TEXT PRIMARY KEY,
+          collection_id TEXT,
+          data TEXT
+        );
+      `);
+    } finally {
+      database.close();
+    }
+
+    await manifest.recordBackup({
+      backupPath: outsidePath,
+      createdAt: "2026-10-01T00:00:00.000Z"
+    });
+
+    const manager = createManager();
+
+    assert.throws(
+      () => manager.prune({
+        keepLast: 0,
+        maxAgeDays: 1,
+        now: new Date(
+          "2026-12-18T12:00:00.000Z"
+        )
+      }),
+      /outside the configured directory/
+    );
+
+    assert.equal(
+      existsSync(outsidePath),
+      true
+    );
+  }
+);
+
+test(
+  "rejects invalid retention settings",
+  () => {
+    const manager = createManager();
+
+    assert.throws(
+      () => manager.prune({
+        keepLast: -1
+      }),
+      /keepLast/
+    );
+
+    assert.throws(
+      () => manager.prune({
+        maxAgeDays: -1
+      }),
+      /maxAgeDays/
+    );
+  }
+);
+
+test(
+  "reports missing backup files and removes their manifest entries",
+  async () => {
+    const entry = await addBackup(
+      "missing.sqlite",
+      "2026-10-01T00:00:00.000Z"
+    );
+
+    rmSync(entry.backupPath);
+
+    const result = createManager().prune({
       keepLast: 0,
-      maxAgeDays: 1,
-      now: new Date("2026-12-18T12:00:00.000Z")
-    }),
-    /outside the configured directory/
-  );
+      maxAgeDays: 30,
+      now: new Date(
+        "2026-12-18T12:00:00.000Z"
+      )
+    });
 
-  assert.equal(existsSync(outsidePath), true);
-});
+    assert.equal(result.missingFiles.length, 1);
 
-test("rejects invalid retention settings", () => {
-  const manager = new DatabaseBackupRetentionManager({
-    manifest,
-    backupDirectory
-  });
-
-  assert.throws(() => manager.prune({ keepLast: -1 }), /keepLast/);
-  assert.throws(() => manager.prune({ maxAgeDays: -1 }), /maxAgeDays/);
-});
-
-test("reports missing backup files and removes their manifest entries", () => {
-  const entry = addBackup("missing.sqlite", "2026-10-01T00:00:00.000Z");
-  rmSync(entry.backupPath);
-
-  const manager = new DatabaseBackupRetentionManager({
-    manifest,
-    backupDirectory
-  });
-
-  const result = manager.prune({
-    keepLast: 0,
-    maxAgeDays: 30,
-    now: new Date("2026-12-18T12:00:00.000Z")
-  });
-
-  assert.equal(result.missingFiles.length, 1);
-  assert.equal(manifest.listBackups().length, 0);
-});
+    assert.equal(
+      manifest.listBackups().length,
+      0
+    );
+  }
+);
