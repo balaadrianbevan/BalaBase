@@ -1,10 +1,10 @@
 
 /*
  * BALABASE DATABASE BACKUP ALERT MANAGER
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Connects backup health inspection, health history,
- * alert policy and persistent alert history.
+ * Integrates health monitoring, alert policy,
+ * persistent alert history and deduplication.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -13,6 +13,10 @@
 import {
   DatabaseBackupAlertPolicy
 } from "./database-backup-alert-policy.js";
+
+import {
+  DatabaseBackupAlertDeduplicator
+} from "./database-backup-alert-deduplicator.js";
 
 export class DatabaseBackupAlertManager {
   constructor(options = {}) {
@@ -49,13 +53,27 @@ export class DatabaseBackupAlertManager {
     this.alertStore = options.alertStore;
 
     this.policy =
-      options.policy ?? new DatabaseBackupAlertPolicy();
+      options.policy ??
+      new DatabaseBackupAlertPolicy();
+
+    this.deduplicator =
+      options.deduplicator ??
+      new DatabaseBackupAlertDeduplicator();
 
     if (
       typeof this.policy.evaluate !== "function"
     ) {
       throw new TypeError(
         "A valid backup alert policy is required."
+      );
+    }
+
+    if (
+      typeof this.deduplicator.shouldSuppress !== "function" ||
+      typeof this.deduplicator.record !== "function"
+    ) {
+      throw new TypeError(
+        "A valid alert deduplicator is required."
       );
     }
 
@@ -97,17 +115,29 @@ export class DatabaseBackupAlertManager {
       );
 
       const storedAlerts = [];
+      let suppressedCount = 0;
 
       for (const decision of decisions) {
-        storedAlerts.push(
-          this.alertStore.append(decision)
-        );
+        if (
+          this.deduplicator.shouldSuppress(decision)
+        ) {
+          suppressedCount++;
+          continue;
+        }
+
+        const storedAlert =
+          this.alertStore.append(decision);
+
+        this.deduplicator.record(decision);
+
+        storedAlerts.push(storedAlert);
       }
 
       return {
         snapshot: storedSnapshot,
         alerts: storedAlerts,
-        alertCount: storedAlerts.length
+        alertCount: storedAlerts.length,
+        suppressedCount
       };
     } finally {
       this.running = false;
