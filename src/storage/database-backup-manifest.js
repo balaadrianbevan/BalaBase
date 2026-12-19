@@ -1,10 +1,10 @@
-
 /*
  * BALABASE DATABASE BACKUP MANIFEST
- * Version: 1.9.1
+ * Version: 1.9.3
  *
- * Asynchronous SQLite integrity verification,
- * atomic manifest persistence and backup tracking.
+ * Provides durable backup metadata,
+ * asynchronous SQLite integrity verification,
+ * and backup hash validation.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -25,12 +25,16 @@ import {
 
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { verifySQLiteBackup } from "./database-backup-integrity.js";
+
+import {
+  verifySQLiteBackup
+} from "./database-backup-integrity.js";
 
 const MANIFEST_VERSION = 1;
 
 function validDate(value) {
-  return Number.isFinite(new Date(value).getTime());
+  const date = new Date(value);
+  return Number.isFinite(date.getTime());
 }
 
 function readJson(path) {
@@ -59,13 +63,20 @@ function readJson(path) {
 
 function writeJsonAtomically(path, value) {
   const directory = dirname(path);
+
   mkdirSync(directory, { recursive: true });
 
-  const temporaryPath = `${path}.${randomUUID()}.tmp`;
+  const temporaryPath =
+    `${path}.${randomUUID()}.tmp`;
+
   let descriptor;
 
   try {
-    descriptor = openSync(temporaryPath, "wx", 0o600);
+    descriptor = openSync(
+      temporaryPath,
+      "wx",
+      0o600
+    );
 
     writeFileSync(
       descriptor,
@@ -75,6 +86,7 @@ function writeJsonAtomically(path, value) {
 
     fsyncSync(descriptor);
     closeSync(descriptor);
+
     descriptor = undefined;
 
     renameSync(temporaryPath, path);
@@ -121,10 +133,11 @@ export class DatabaseBackupManifest {
   }
 
   listBackups() {
-    return [...this.readManifest().backups].sort(
+    const manifest = this.readManifest();
+
+    return [...manifest.backups].sort(
       (a, b) =>
-        new Date(b.createdAt).getTime() -
-        new Date(a.createdAt).getTime()
+        new Date(b.createdAt) - new Date(a.createdAt)
     );
   }
 
@@ -139,6 +152,7 @@ export class DatabaseBackupManifest {
     }
 
     const backupPath = resolve(options.backupPath);
+
     const createdAt =
       options.createdAt ?? new Date().toISOString();
 
@@ -165,10 +179,9 @@ export class DatabaseBackupManifest {
       );
     }
 
-    // The verifier returns a Promise. Always await it.
-    const verification = await verifySQLiteBackup(
-      backupPath
-    );
+    // IMPORTANT: Wait for real SQLite verification.
+    const verification =
+      await verifySQLiteBackup(backupPath);
 
     if (!verification.valid) {
       throw new Error(
@@ -224,6 +237,7 @@ export class DatabaseBackupManifest {
 
     const idSet = new Set(ids);
     const manifest = this.readManifest();
+
     const before = manifest.backups.length;
 
     manifest.backups = manifest.backups.filter(
@@ -263,9 +277,9 @@ export class DatabaseBackupManifest {
       );
     }
 
-    const verification = await verifySQLiteBackup(
-      entry.backupPath
-    );
+    // IMPORTANT: Wait for real SQLite verification.
+    const verification =
+      await verifySQLiteBackup(entry.backupPath);
 
     return {
       id: entry.id,
