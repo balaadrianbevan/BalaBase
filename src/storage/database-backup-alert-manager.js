@@ -1,4 +1,3 @@
-
 /*
  * BALABASE DATABASE BACKUP ALERT MANAGER
  * Version: 1.2.0
@@ -6,8 +5,7 @@
  * Integrates health monitoring, alert policy,
  * persistent alert history and deduplication.
  *
- * Recovery clears previous failure cooldowns,
- * allowing a new failure episode to alert again.
+ * Resets alert cooldowns after successful recovery.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -94,7 +92,8 @@ export class DatabaseBackupAlertManager {
     this.running = true;
 
     try {
-      const snapshot = await this.monitor.inspect();
+      const snapshot =
+        await this.monitor.inspect();
 
       if (
         !snapshot ||
@@ -113,10 +112,11 @@ export class DatabaseBackupAlertManager {
       const storedSnapshot =
         this.healthStore.append(snapshot);
 
-      const decisions = this.policy.evaluate(
-        storedSnapshot,
-        previousSnapshot
-      );
+      const decisions =
+        this.policy.evaluate(
+          storedSnapshot,
+          previousSnapshot
+        );
 
       const recovered = decisions.some(
         decision =>
@@ -124,9 +124,9 @@ export class DatabaseBackupAlertManager {
       );
 
       /*
-       * A confirmed recovery ends the previous
-       * failure episode. Clear its cooldown keys
-       * before processing the new alert decisions.
+       * A confirmed recovery starts a new alert episode.
+       * Clear old critical and degraded cooldowns so
+       * future incidents can generate fresh alerts.
        */
       if (recovered) {
         this.deduplicator.clear({
