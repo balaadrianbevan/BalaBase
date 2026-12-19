@@ -1,10 +1,10 @@
-
 /*
  * BALABASE DATABASE BACKUP RETENTION TESTS
- * Version: 1.9.1
+ * Version: 1.9.3
  *
- * Tests retention limits, age-based pruning,
- * path protection and missing backup handling.
+ * Tests asynchronous backup creation,
+ * retention limits, age limits,
+ * directory protection and missing files.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -64,7 +64,6 @@ function createValidBackup(fileName) {
   return backupPath;
 }
 
-// IMPORTANT: recordBackup is asynchronous.
 async function addBackup(fileName, createdAt) {
   return await manifest.recordBackup({
     backupPath: createValidBackup(fileName),
@@ -224,10 +223,8 @@ test(
       createdAt: "2026-10-01T00:00:00.000Z"
     });
 
-    const manager = createManager();
-
     assert.throws(
-      () => manager.prune({
+      () => createManager().prune({
         keepLast: 0,
         maxAgeDays: 1,
         now: new Date(
@@ -283,7 +280,10 @@ test(
       )
     });
 
-    assert.equal(result.missingFiles.length, 1);
+    assert.equal(
+      result.missingFiles.length,
+      1
+    );
 
     assert.equal(
       manifest.listBackups().length,
