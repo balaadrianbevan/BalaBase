@@ -1,7 +1,7 @@
 
 /*
  * BALABASE AUDIT ANCHOR RETRY MANAGER TESTS
- * Version: 1.7.0
+ * Version: 1.7.1
  */
 
 import test from "node:test";
@@ -135,12 +135,16 @@ test("5. manager creates an initial retry schedule", t => {
 
 test("6. manager claims due retry items", t => {
   const { manager } = setup(t);
+
   schedule(manager);
 
   const claimed = manager.claimDue();
 
   assert.equal(claimed.length, 1);
-  assert.equal(claimed[0].workerId, "retry-manager-test-worker");
+  assert.equal(
+    claimed[0].workerId,
+    "retry-manager-test-worker"
+  );
   assert.ok(claimed[0].claimToken);
 });
 
@@ -180,11 +184,16 @@ test("8. manager increases delay on subsequent failures", t => {
 
   const [firstClaim] = manager.claimDue();
 
-  manager.recordFailure(firstClaim, new Error("First failure"));
+  manager.recordFailure(
+    firstClaim,
+    new Error("First failure")
+  );
 
   now += 1000;
 
   const [secondClaim] = manager.claimDue();
+
+  assert.ok(secondClaim);
 
   const second = manager.recordFailure(
     secondClaim,
@@ -197,6 +206,7 @@ test("8. manager increases delay on subsequent failures", t => {
 
 test("9. manager marks successful work as completed", t => {
   const { manager } = setup(t);
+
   schedule(manager);
 
   const [claim] = manager.claimDue();
@@ -208,6 +218,7 @@ test("9. manager marks successful work as completed", t => {
 
 test("10. manager cannot complete another worker's claim", t => {
   const { store, manager } = setup(t);
+
   schedule(manager);
 
   const [claim] = manager.claimDue();
@@ -245,13 +256,17 @@ test("11. exhausted retries are not scheduled again", t => {
 
 test("12. manager can renew an active claim", t => {
   const { manager } = setup(t);
+
   schedule(manager);
 
   const [claim] = manager.claimDue();
 
   const renewed = manager.renewClaim(claim);
 
-  assert.equal(renewed.workerId, "retry-manager-test-worker");
+  assert.equal(
+    renewed.workerId,
+    "retry-manager-test-worker"
+  );
   assert.equal(renewed.leaseUntil, now + 30000);
 });
 
@@ -296,3 +311,5 @@ test("14. manager refuses operations after closing", t => {
     error => error.code === "MANAGER_CLOSED"
   );
 });
+
+console.log("PASS: audit anchor retry manager tests");
