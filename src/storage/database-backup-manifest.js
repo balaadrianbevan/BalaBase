@@ -1,4 +1,15 @@
 
+/*
+ * BALABASE DATABASE BACKUP MANIFEST
+ * Version: 1.9.0
+ *
+ * Records verified SQLite backups using atomic
+ * manifest persistence and asynchronous integrity checks.
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
 import {
   closeSync,
   existsSync,
@@ -11,6 +22,7 @@ import {
   unlinkSync,
   writeFileSync
 } from "node:fs";
+
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { verifySQLiteBackup } from "./database-backup-integrity.js";
@@ -28,7 +40,9 @@ function readJson(path) {
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    throw new Error(`Unable to read backup manifest: ${error.message}`);
+    throw new Error(
+      `Unable to read backup manifest: ${error.message}`
+    );
   }
 
   if (
@@ -36,7 +50,9 @@ function readJson(path) {
     parsed.version !== MANIFEST_VERSION ||
     !Array.isArray(parsed.backups)
   ) {
-    throw new Error("Backup manifest has an unsupported or invalid format.");
+    throw new Error(
+      "Backup manifest has an unsupported or invalid format."
+    );
   }
 
   return parsed;
@@ -44,6 +60,7 @@ function readJson(path) {
 
 function writeJsonAtomically(path, value) {
   const directory = dirname(path);
+
   mkdirSync(directory, { recursive: true });
 
   const temporaryPath = `${path}.${randomUUID()}.tmp`;
@@ -51,7 +68,13 @@ function writeJsonAtomically(path, value) {
 
   try {
     descriptor = openSync(temporaryPath, "wx", 0o600);
-    writeFileSync(descriptor, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+
+    writeFileSync(
+      descriptor,
+      `${JSON.stringify(value, null, 2)}\n`,
+      "utf8"
+    );
+
     fsyncSync(descriptor);
     closeSync(descriptor);
     descriptor = undefined;
@@ -68,7 +91,9 @@ function writeJsonAtomically(path, value) {
       unlinkSync(temporaryPath);
     } catch {}
 
-    throw new Error(`Unable to write backup manifest: ${error.message}`);
+    throw new Error(
+      `Unable to write backup manifest: ${error.message}`
+    );
   }
 }
 
@@ -78,7 +103,9 @@ export class DatabaseBackupManifest {
       typeof options.manifestPath !== "string" ||
       options.manifestPath.trim() === ""
     ) {
-      throw new TypeError("manifestPath must be a non-empty string.");
+      throw new TypeError(
+        "manifestPath must be a non-empty string."
+      );
     }
 
     this.manifestPath = resolve(options.manifestPath);
@@ -99,23 +126,29 @@ export class DatabaseBackupManifest {
     const manifest = this.readManifest();
 
     return [...manifest.backups].sort(
-      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+      (a, b) =>
+        new Date(b.createdAt) - new Date(a.createdAt)
     );
   }
 
-  recordBackup(options = {}) {
+  async recordBackup(options = {}) {
     if (
       typeof options.backupPath !== "string" ||
       options.backupPath.trim() === ""
     ) {
-      throw new TypeError("backupPath must be a non-empty string.");
+      throw new TypeError(
+        "backupPath must be a non-empty string."
+      );
     }
 
     const backupPath = resolve(options.backupPath);
-    const createdAt = options.createdAt ?? new Date().toISOString();
+    const createdAt =
+      options.createdAt ?? new Date().toISOString();
 
     if (!validDate(createdAt)) {
-      throw new TypeError("createdAt must be a valid date.");
+      throw new TypeError(
+        "createdAt must be a valid date."
+      );
     }
 
     let fileInfo;
@@ -126,20 +159,36 @@ export class DatabaseBackupManifest {
       throw new Error("Backup file does not exist.");
     }
 
-    if (fileInfo.isSymbolicLink() || !fileInfo.isFile()) {
-      throw new Error("Backup path must be a regular, non-symbolic-link file.");
+    if (
+      fileInfo.isSymbolicLink() ||
+      !fileInfo.isFile()
+    ) {
+      throw new Error(
+        "Backup path must be a regular, non-symbolic-link file."
+      );
     }
 
-    const verification = verifySQLiteBackup(backupPath);
+    // IMPORTANT: integrity verification is asynchronous.
+    const verification = await verifySQLiteBackup(
+      backupPath
+    );
 
     if (!verification.valid) {
-      throw new Error("Backup integrity verification failed.");
+      throw new Error(
+        "Backup integrity verification failed."
+      );
     }
 
     const manifest = this.readManifest();
 
-    if (manifest.backups.some((entry) => entry.backupPath === backupPath)) {
-      throw new Error("This backup is already recorded in the manifest.");
+    if (
+      manifest.backups.some(
+        entry => entry.backupPath === backupPath
+      )
+    ) {
+      throw new Error(
+        "This backup is already recorded in the manifest."
+      );
     }
 
     const entry = {
@@ -157,14 +206,23 @@ export class DatabaseBackupManifest {
     };
 
     manifest.backups.push(entry);
-    writeJsonAtomically(this.manifestPath, manifest);
+
+    writeJsonAtomically(
+      this.manifestPath,
+      manifest
+    );
 
     return { ...entry };
   }
 
   removeBackups(ids) {
-    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
-      throw new TypeError("ids must be an array of string IDs.");
+    if (
+      !Array.isArray(ids) ||
+      ids.some(id => typeof id !== "string")
+    ) {
+      throw new TypeError(
+        "ids must be an array of string IDs."
+      );
     }
 
     const idSet = new Set(ids);
@@ -172,39 +230,54 @@ export class DatabaseBackupManifest {
     const before = manifest.backups.length;
 
     manifest.backups = manifest.backups.filter(
-      (entry) => !idSet.has(entry.id)
+      entry => !idSet.has(entry.id)
     );
 
-    const removedCount = before - manifest.backups.length;
+    const removedCount =
+      before - manifest.backups.length;
 
     if (removedCount > 0) {
-      writeJsonAtomically(this.manifestPath, manifest);
+      writeJsonAtomically(
+        this.manifestPath,
+        manifest
+      );
     }
 
     return { removedCount };
   }
 
-  verifyEntry(id) {
-    if (typeof id !== "string" || id.trim() === "") {
-      throw new TypeError("A backup ID is required.");
+  async verifyEntry(id) {
+    if (
+      typeof id !== "string" ||
+      id.trim() === ""
+    ) {
+      throw new TypeError(
+        "A backup ID is required."
+      );
     }
 
     const entry = this.readManifest().backups.find(
-      (backup) => backup.id === id
+      backup => backup.id === id
     );
 
     if (!entry) {
-      throw new Error("Backup entry was not found.");
+      throw new Error(
+        "Backup entry was not found."
+      );
     }
 
-    const verification = verifySQLiteBackup(entry.backupPath);
+    // IMPORTANT: await the asynchronous verifier.
+    const verification = await verifySQLiteBackup(
+      entry.backupPath
+    );
 
     return {
       id: entry.id,
       backupPath: entry.backupPath,
       recordedSHA256: entry.sha256,
       ...verification,
-      hashMatches: verification.sha256 === entry.sha256
+      hashMatches:
+        verification.sha256 === entry.sha256
     };
   }
 }
