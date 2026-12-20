@@ -1,10 +1,13 @@
 
 /*
  * BALABASE DATABASE RESTORE SERVICE
- * Version: 1.8.0
+ * Version: 1.9.0
  *
- * Validates a backup before restoring it.
- * Uses a temporary file and atomic publication.
+ * Validates backups before restoration.
+ * Verifies copied backup fingerprints.
+ * Uses exclusive temporary-file creation.
+ * Synchronizes restored data before publication.
+ * Supports explicitly authorized replacement.
  *
  * Restoration requires explicit offline confirmation.
  *
@@ -19,17 +22,82 @@ import {
   mkdirSync,
   linkSync,
   unlinkSync,
-  renameSync
+  renameSync,
+  openSync,
+  fsyncSync,
+  closeSync,
+  constants
 } from "node:fs";
+
 import {
   dirname,
   resolve
 } from "node:path";
-import { randomUUID } from "node:crypto";
+
+import {
+  randomUUID
+} from "node:crypto";
 
 import {
   verifySQLiteBackup
 } from "./database-backup-integrity.js";
+
+
+function inspectRegularFile(filePath, label) {
+  let details;
+
+  try {
+    details = lstatSync(filePath);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+
+    throw error;
+  }
+
+  if (
+    details.isSymbolicLink() ||
+    !details.isFile()
+  ) {
+    throw new Error(`${label} must be a regular file.`);
+  }
+
+  return details;
+}
+
+
+function syncFile(filePath) {
+  const descriptor = openSync(filePath, "r+");
+
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+
+function syncDirectory(directoryPath) {
+  let descriptor;
+
+  try {
+    descriptor = openSync(directoryPath, "r");
+    fsyncSync(descriptor);
+    return true;
+  } catch {
+    /*
+     * Some operating systems do not support
+     * synchronizing directory descriptors.
+     */
+    return false;
+  } finally {
+    if (descriptor !== undefined) {
+      closeSync(descriptor);
+    }
+  }
+}
+
 
 export class DatabaseRestoreService {
   async restoreDatabase(options = {}) {
@@ -52,7 +120,9 @@ export class DatabaseRestoreService {
       typeof destinationPath !== "string" ||
       !destinationPath.trim()
     ) {
-      throw new Error("Restore destination path is required.");
+      throw new Error(
+        "Restore destination path is required."
+      );
     }
 
     if (confirmOfflineRestore !== true) {
@@ -62,7 +132,21 @@ export class DatabaseRestoreService {
     }
 
     if (typeof overwrite !== "boolean") {
-      throw new Error("Overwrite must be a boolean.");
+      throw new Error(
+        "Overwrite must be a boolean."
+      );
+    }
+
+    if (
+      expectedSHA256 !== undefined &&
+      (
+        typeof expectedSHA256 !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(expectedSHA256)
+      )
+    ) {
+      throw new Error(
+        "Expected SHA-256 fingerprint is invalid."
+      );
     }
 
     const source = resolve(backupPath);
@@ -74,36 +158,26 @@ export class DatabaseRestoreService {
       );
     }
 
-    if (!existsSync(source)) {
-      throw new Error("Backup file does not exist.");
+    const sourceDetails = inspectRegularFile(
+      source,
+      "Backup"
+    );
+
+    if (!sourceDetails) {
+      throw new Error(
+        "Backup file does not exist."
+      );
     }
 
-    const sourceDetails = lstatSync(source);
+    const destinationDetails = inspectRegularFile(
+      destination,
+      "Restore destination"
+    );
 
-    if (
-      sourceDetails.isSymbolicLink() ||
-      !sourceDetails.isFile()
-    ) {
-      throw new Error("Backup must be a regular file.");
-    }
-
-    if (existsSync(destination)) {
-      const destinationDetails = lstatSync(destination);
-
-      if (
-        destinationDetails.isSymbolicLink() ||
-        !destinationDetails.isFile()
-      ) {
-        throw new Error(
-          "Restore destination must be a regular file."
-        );
-      }
-
-      if (!overwrite) {
-        throw new Error(
-          "Restore destination already exists. Explicit overwrite is required."
-        );
-      }
+    if (destinationDetails && !overwrite) {
+      throw new Error(
+        "Restore destination already exists. Explicit overwrite is required."
+      );
     }
 
     const verification = await verifySQLiteBackup(source);
@@ -116,27 +190,54 @@ export class DatabaseRestoreService {
 
     if (
       expectedSHA256 !== undefined &&
-      (
-        typeof expectedSHA256 !== "string" ||
-        !/^[a-f0-9]{64}$/i.test(expectedSHA256) ||
-        verification.sha256.toLowerCase() !==
-          expectedSHA256.toLowerCase()
-      )
+      verification.sha256.toLowerCase() !==
+        expectedSHA256.toLowerCase()
     ) {
       throw new Error(
         "Backup SHA-256 fingerprint does not match."
       );
     }
 
-    mkdirSync(dirname(destination), {
+    const destinationDirectory = dirname(destination);
+
+    mkdirSync(destinationDirectory, {
       recursive: true
     });
+
+    /*
+     * Recheck the destination after directory creation.
+     */
+    const latestDestination = inspectRegularFile(
+      destination,
+      "Restore destination"
+    );
+
+    if (latestDestination && !overwrite) {
+      throw new Error(
+        "Restore destination already exists. Explicit overwrite is required."
+      );
+    }
 
     const temporaryPath =
       `${destination}.${randomUUID()}.restore.tmp`;
 
+    let published = false;
+
     try {
-      copyFileSync(source, temporaryPath);
+      /*
+       * Exclusive creation prevents accidental
+       * replacement of an existing temporary file.
+       */
+      copyFileSync(
+        source,
+        temporaryPath,
+        constants.COPYFILE_EXCL
+      );
+
+      /*
+       * Synchronize the copied file before verification.
+       */
+      syncFile(temporaryPath);
 
       const restoredVerification =
         await verifySQLiteBackup(temporaryPath);
@@ -150,16 +251,44 @@ export class DatabaseRestoreService {
         );
       }
 
+      /*
+       * Detect source changes during the copy operation.
+       */
+      const latestSourceVerification =
+        await verifySQLiteBackup(source);
+
+      if (
+        !latestSourceVerification.valid ||
+        latestSourceVerification.sha256 !==
+          restoredVerification.sha256
+      ) {
+        throw new Error(
+          "Backup changed during restoration."
+        );
+      }
+
       if (overwrite) {
+        /*
+         * Atomic replacement on the same filesystem.
+         * This explicitly authorized operation can
+         * replace a destination changed by another process.
+         */
         renameSync(temporaryPath, destination);
+        published = true;
       } else {
         /*
-         * Hard-link publication fails safely if another
-         * process creates the destination first.
+         * Atomic no-overwrite publication.
+         * Fails if another process creates destination first.
          */
         linkSync(temporaryPath, destination);
+        published = true;
+
         unlinkSync(temporaryPath);
       }
+
+      const directorySynced = syncDirectory(
+        destinationDirectory
+      );
 
       return {
         success: true,
@@ -167,16 +296,33 @@ export class DatabaseRestoreService {
         sha256: restoredVerification.sha256,
         sizeBytes: restoredVerification.sizeBytes,
         integrityCheck: restoredVerification.integrityCheck,
+        directorySynced,
         restoredAt: new Date().toISOString()
       };
+
     } catch (error) {
+      let cleanupError;
+
       if (existsSync(temporaryPath)) {
-        unlinkSync(temporaryPath);
+        try {
+          unlinkSync(temporaryPath);
+        } catch (cleanupFailure) {
+          cleanupError = cleanupFailure;
+        }
       }
 
-      throw new Error(
+      const failure = new Error(
         `Database restoration failed: ${error.message}`
       );
+
+      failure.cause = error;
+      failure.published = published;
+
+      if (cleanupError) {
+        failure.cleanupError = cleanupError;
+      }
+
+      throw failure;
     }
   }
 }
