@@ -1,13 +1,14 @@
 /*
  * BALABASE DATABASE RESTORE OPERATION JOURNAL
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * Features:
  * - Durable append-only operation records
- * - Incomplete final-line recovery
+ * - Interrupted final-line recovery
  * - Strict operation state validation
  * - Sequential record numbering
- * - Synchronized journal writes
+ * - Explicit recovery reconciliation
+ * - Evidence-backed reconciliation records
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -31,7 +32,13 @@ import { randomUUID } from "node:crypto";
 const VALID_STATES = new Set([
   "started",
   "succeeded",
-  "failed"
+  "failed",
+  "reconciled"
+]);
+
+const VALID_RECONCILIATION_STATUSES = new Set([
+  "restore-completed",
+  "restore-not-applied"
 ]);
 
 export class DatabaseRestoreOperationJournal {
@@ -65,10 +72,6 @@ export class DatabaseRestoreOperationJournal {
 
     const lastNewline = content.lastIndexOf(0x0a);
 
-    /*
-     * An unterminated final line may be an interrupted write.
-     * Remove only that incomplete tail.
-     */
     if (lastNewline !== content.length - 1) {
       const descriptor = openSync(this.filePath, "r+");
 
@@ -119,18 +122,15 @@ export class DatabaseRestoreOperationJournal {
         record.operationId
       );
 
-      this.operations.set(record.operationId, {
-        started: previous?.started ?? null,
-        terminal: VALID_STATES.has(record.state) &&
-          record.state !== "started"
-          ? record
-          : previous?.terminal ?? null
-      });
-
       if (record.state === "started") {
         this.operations.set(record.operationId, {
           started: record,
           terminal: null
+        });
+      } else {
+        this.operations.set(record.operationId, {
+          started: previous.started,
+          terminal: record
         });
       }
     }
@@ -140,6 +140,7 @@ export class DatabaseRestoreOperationJournal {
     if (
       !record ||
       typeof record !== "object" ||
+      Array.isArray(record) ||
       !Number.isSafeInteger(record.sequence) ||
       record.sequence < 1 ||
       typeof record.operationId !== "string" ||
@@ -148,6 +149,20 @@ export class DatabaseRestoreOperationJournal {
       typeof record.timestamp !== "string"
     ) {
       throw new Error("Invalid restore journal record.");
+    }
+
+    if (record.state === "reconciled") {
+      if (
+        !VALID_RECONCILIATION_STATUSES.has(
+          record.reconciliationStatus
+        ) ||
+        typeof record.evidenceReference !== "string" ||
+        !record.evidenceReference.trim()
+      ) {
+        throw new Error(
+          "Invalid restore reconciliation record."
+        );
+      }
     }
   }
 
@@ -186,6 +201,20 @@ export class DatabaseRestoreOperationJournal {
       throw new Error("Journal details must be an object.");
     }
 
+    if (state === "reconciled") {
+      if (
+        !VALID_RECONCILIATION_STATUSES.has(
+          details.reconciliationStatus
+        ) ||
+        typeof details.evidenceReference !== "string" ||
+        !details.evidenceReference.trim()
+      ) {
+        throw new Error(
+          "Reconciliation status and evidence reference are required."
+        );
+      }
+    }
+
     const operationId =
       details.operationId || randomUUID();
 
@@ -215,7 +244,15 @@ export class DatabaseRestoreOperationJournal {
       backupPath: details.backupPath ?? null,
       error: state === "failed"
         ? String(details.error ?? "Unknown restore failure")
-        : null
+        : null,
+      reconciliationStatus:
+        state === "reconciled"
+          ? details.reconciliationStatus
+          : null,
+      evidenceReference:
+        state === "reconciled"
+          ? details.evidenceReference.trim()
+          : null
     };
 
     mkdirSync(dirname(this.filePath), {
