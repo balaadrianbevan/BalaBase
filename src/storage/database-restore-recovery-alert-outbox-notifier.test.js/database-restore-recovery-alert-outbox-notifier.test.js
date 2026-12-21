@@ -1,19 +1,14 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY ALERT OUTBOX NOTIFIER TESTS
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import assert from "node:assert/strict";
-
-import {
-  mkdtempSync,
-  rmSync
-} from "node:fs";
-
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,9 +26,9 @@ import {
 
 let passed = 0;
 
-function test(name, callback) {
+async function test(name, callback) {
   try {
-    callback();
+    await callback();
     passed += 1;
     process.stdout.write(`PASS ${name}\n`);
   } catch (error) {
@@ -63,7 +58,7 @@ try {
       outbox: coordinatedOutbox
     });
 
-  test("queues an alert notification", async () => {
+  await test("queues an alert notification", async () => {
     const result = await notifier.notify(
       { message: "Recovery requires attention" },
       {
@@ -78,7 +73,7 @@ try {
     assert.equal(coordinatedOutbox.list().length, 1);
   });
 
-  test("uses metadata ID for deduplication", async () => {
+  await test("uses metadata ID for deduplication", async () => {
     const result = await notifier.notify(
       { message: "Repeated alert" },
       {
@@ -91,7 +86,7 @@ try {
     assert.equal(coordinatedOutbox.list().length, 1);
   });
 
-  test("preserves notification metadata in payload", async () => {
+  await test("preserves notification metadata in payload", async () => {
     const record = coordinatedOutbox.list()[0];
 
     assert.equal(
@@ -105,21 +100,21 @@ try {
     );
   });
 
-  test("rejects invalid payloads", async () => {
+  await test("rejects invalid payloads", async () => {
     await assert.rejects(
       () => notifier.notify(null, { id: "incident-101" }),
       /payload must be an object/
     );
   });
 
-  test("rejects missing deduplication metadata", async () => {
+  await test("rejects missing deduplication metadata", async () => {
     await assert.rejects(
       () => notifier.notify({ message: "Missing ID" }, {}),
       /deduplication key or ID/
     );
   });
 
-  test("supports an explicit deduplication key", async () => {
+  await test("supports an explicit deduplication key", async () => {
     const result = await notifier.notify(
       { message: "Explicit key" },
       {
