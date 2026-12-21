@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY ALERT PERSISTENCE TESTS
- * Version: 1.0.0
+ * Version: 1.0.1
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -67,13 +67,13 @@ function createManager(report, notifications, events) {
   };
 }
 
-function test(name, callback) {
-  callback();
+async function test(name, callback) {
+  await callback();
   process.stdout.write(`PASS ${name}\n`);
 }
 
 try {
-  test("restores active incident state after manager restart", async () => {
+  await test("restores active incident state after manager restart", async () => {
     const report = {
       current: {
         healthy: false,
@@ -106,7 +106,7 @@ try {
     );
   });
 
-  test("suppresses duplicate alert after restart", async () => {
+  await test("suppresses duplicate alert after restart", async () => {
     const report = {
       current: {
         healthy: false,
@@ -139,7 +139,7 @@ try {
     assert.equal(notifications.length, 1);
   });
 
-  test("persists incident resolution", async () => {
+  await test("persists incident resolution", async () => {
     const report = {
       current: {
         healthy: false,
@@ -178,7 +178,7 @@ try {
     assert.equal(reopened.list()[0].status, "resolved");
   });
 
-  test("records a new incident after the previous one is resolved", async () => {
+  await test("records a new incident after the previous one is resolved", async () => {
     const report = {
       current: {
         healthy: false,
