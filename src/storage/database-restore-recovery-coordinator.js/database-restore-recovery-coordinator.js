@@ -1,14 +1,20 @@
-
 /*
  * BALABASE DATABASE RESTORE RECOVERY COORDINATOR
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Coordinates policy validation, destination locking,
- * durable operation journaling and database restoration.
+ * Features:
+ * - Recovery policy enforcement
+ * - Cross-process destination locking
+ * - Durable operation state recording
+ * - Unresolved-operation protection
+ * - Failed-attempt limits
+ * - Guaranteed lock release
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
+
+import { resolve } from "node:path";
 
 export class DatabaseRestoreRecoveryCoordinator {
   constructor(options = {}) {
@@ -35,9 +41,11 @@ export class DatabaseRestoreRecoveryCoordinator {
 
     if (
       !journal ||
-      typeof journal.append !== "function"
+      typeof journal.append !== "function" ||
+      typeof journal.list !== "function" ||
+      typeof journal.getIncompleteOperations !== "function"
     ) {
-      throw new Error("A valid restore operation journal is required.");
+      throw new Error("A compatible restore journal is required.");
     }
 
     if (
@@ -53,6 +61,55 @@ export class DatabaseRestoreRecoveryCoordinator {
     this.lock = lock;
   }
 
+  getFailedAttempts(destinationPath) {
+    const destination = resolve(destinationPath);
+    const records = this.journal.list();
+    const operations = new Map();
+
+    for (const record of records) {
+      if (
+        record.state === "started" &&
+        record.destinationPath &&
+        resolve(record.destinationPath) === destination
+      ) {
+        operations.set(record.operationId, {
+          started: true,
+          failed: false
+        });
+      }
+
+      if (record.state === "failed") {
+        const operation = operations.get(record.operationId);
+
+        if (operation) {
+          operation.failed = true;
+        }
+      }
+    }
+
+    return [...operations.values()]
+      .filter(operation => operation.failed)
+      .length;
+  }
+
+  assertNoIncompleteOperation(destinationPath) {
+    const destination = resolve(destinationPath);
+
+    const incomplete =
+      this.journal.getIncompleteOperations();
+
+    const matching = incomplete.find(record =>
+      record.destinationPath &&
+      resolve(record.destinationPath) === destination
+    );
+
+    if (matching) {
+      throw new Error(
+        "An earlier restore operation is unresolved for this destination. Manual recovery assessment is required."
+      );
+    }
+  }
+
   async restore(options = {}) {
     this.policy.validateRestore(options);
 
@@ -63,15 +120,31 @@ export class DatabaseRestoreRecoveryCoordinator {
       throw new Error("Restore destination path is required.");
     }
 
-    const lease = this.lock.acquire(
-      options.destinationPath
-    );
+    const destination = resolve(options.destinationPath);
+
+    this.assertNoIncompleteOperation(destination);
+
+    if (
+      this.getFailedAttempts(destination) >=
+      this.policy.maximumAttempts
+    ) {
+      throw new Error(
+        "Maximum failed restore attempts reached."
+      );
+    }
+
+    const lease = this.lock.acquire(destination);
 
     let operation;
 
     try {
+      /*
+       * Check again after acquiring the lock.
+       */
+      this.assertNoIncompleteOperation(destination);
+
       operation = this.journal.append("started", {
-        destinationPath: options.destinationPath,
+        destinationPath: destination,
         backupPath: options.backupPath
       });
 
@@ -81,7 +154,7 @@ export class DatabaseRestoreRecoveryCoordinator {
 
         this.journal.append("succeeded", {
           operationId: operation.operationId,
-          destinationPath: options.destinationPath,
+          destinationPath: destination,
           backupPath: options.backupPath
         });
 
@@ -93,7 +166,7 @@ export class DatabaseRestoreRecoveryCoordinator {
         try {
           this.journal.append("failed", {
             operationId: operation.operationId,
-            destinationPath: options.destinationPath,
+            destinationPath: destination,
             backupPath: options.backupPath,
             error: error.message
           });
@@ -109,14 +182,6 @@ export class DatabaseRestoreRecoveryCoordinator {
   }
 
   getIncompleteOperations() {
-    if (
-      typeof this.journal.getIncompleteOperations !== "function"
-    ) {
-      throw new Error(
-        "Journal does not support incomplete operation inspection."
-      );
-    }
-
     return this.journal.getIncompleteOperations();
   }
 }
