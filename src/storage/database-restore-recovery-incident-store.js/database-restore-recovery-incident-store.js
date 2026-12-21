@@ -19,7 +19,8 @@ import {
   openSync,
   readFileSync,
   renameSync,
-  unlinkSync
+  unlinkSync,
+  writeFileSync
 } from "node:fs";
 
 import { dirname, resolve } from "node:path";
@@ -125,9 +126,7 @@ export class DatabaseRestoreRecoveryIncidentStore {
     let state;
 
     try {
-      state = JSON.parse(
-        readFileSync(this.filePath, "utf8")
-      );
+      state = JSON.parse(readFileSync(this.filePath, "utf8"));
     } catch {
       throw new Error("Incident store contains invalid JSON");
     }
@@ -147,16 +146,13 @@ export class DatabaseRestoreRecoveryIncidentStore {
     let descriptor;
 
     try {
-      descriptor = openSync(
-        temporaryPath,
-        "wx",
-        0o600
+      descriptor = openSync(temporaryPath, "wx", 0o600);
+
+      writeFileSync(
+        descriptor,
+        JSON.stringify(state),
+        "utf8"
       );
-
-      const content = JSON.stringify(state);
-
-      const { writeFileSync: writeFile } = awaitlessFs();
-      writeFile(descriptor, content, "utf8");
 
       fsyncSync(descriptor);
       closeSync(descriptor);
@@ -195,9 +191,7 @@ export class DatabaseRestoreRecoveryIncidentStore {
   }
 
   getActiveIncident() {
-    const state = this.readState();
-
-    return state.incidents.find(
+    return this.readState().incidents.find(
       incident => incident.status === "active"
     ) ?? null;
   }
@@ -253,19 +247,13 @@ export class DatabaseRestoreRecoveryIncidentStore {
 
     state.incidents.push(incident);
     state.activeIncidentKey = incidentKey;
-
-    state.incidents = state.incidents.slice(
-      -this.historyLimit
-    );
+    state.incidents = state.incidents.slice(-this.historyLimit);
 
     this.writeState(state);
-
     return incident;
   }
 
   resolve(options = {}) {
-    const { incidentKey } = options;
-
     const state = this.readState();
 
     if (state.activeIncidentKey === null) {
@@ -273,8 +261,8 @@ export class DatabaseRestoreRecoveryIncidentStore {
     }
 
     if (
-      incidentKey !== undefined &&
-      incidentKey !== state.activeIncidentKey
+      options.incidentKey !== undefined &&
+      options.incidentKey !== state.activeIncidentKey
     ) {
       throw new Error("Incident key does not match active incident");
     }
@@ -294,20 +282,6 @@ export class DatabaseRestoreRecoveryIncidentStore {
     state.activeIncidentKey = null;
 
     this.writeState(state);
-
     return incident;
   }
-}
-
-function awaitlessFs() {
-  return {
-    writeFileSync: (descriptor, content, encoding) => {
-      const { writeFileSync } = requireUnavailable();
-      return writeFileSync(descriptor, content, encoding);
-    }
-  };
-}
-
-function requireUnavailable() {
-  throw new Error("Internal write helper unavailable");
 }
