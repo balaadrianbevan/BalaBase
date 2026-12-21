@@ -1,9 +1,13 @@
-
 /*
  * BALABASE DATABASE RESTORE OPERATION JOURNAL
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Durable append-only restore operation journal.
+ * Features:
+ * - Durable append-only operation records
+ * - Incomplete final-line recovery
+ * - Strict operation state validation
+ * - Sequential record numbering
+ * - Synchronized journal writes
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -16,6 +20,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  ftruncateSync,
   writeSync,
   constants
 } from "node:fs";
@@ -32,6 +37,7 @@ const VALID_STATES = new Set([
 export class DatabaseRestoreOperationJournal {
   constructor(options = {}) {
     if (
+      !options ||
       typeof options.filePath !== "string" ||
       !options.filePath.trim()
     ) {
@@ -41,6 +47,7 @@ export class DatabaseRestoreOperationJournal {
     this.filePath = resolve(options.filePath);
     this.sequence = 0;
     this.records = [];
+    this.operations = new Map();
 
     this.load();
   }
@@ -50,17 +57,37 @@ export class DatabaseRestoreOperationJournal {
       return;
     }
 
-    const content = readFileSync(this.filePath, "utf8");
+    const content = readFileSync(this.filePath);
 
-    if (!content.trim()) {
+    if (content.length === 0) {
       return;
     }
 
-    const lines = content.split("\n");
+    const lastNewline = content.lastIndexOf(0x0a);
 
-    for (let index = 0; index < lines.length; index++) {
-      const line = lines[index];
+    /*
+     * An unterminated final line may be an interrupted write.
+     * Remove only that incomplete tail.
+     */
+    if (lastNewline !== content.length - 1) {
+      const descriptor = openSync(this.filePath, "r+");
 
+      try {
+        ftruncateSync(descriptor, lastNewline + 1);
+        fsyncSync(descriptor);
+      } finally {
+        closeSync(descriptor);
+      }
+    }
+
+    const completeContent = readFileSync(
+      this.filePath,
+      "utf8"
+    );
+
+    for (const [index, line] of completeContent
+      .split("\n")
+      .entries()) {
       if (!line.trim()) {
         continue;
       }
@@ -70,16 +97,6 @@ export class DatabaseRestoreOperationJournal {
       try {
         record = JSON.parse(line);
       } catch (error) {
-        /*
-         * Only an incomplete final line is recoverable.
-         * Earlier malformed entries indicate corruption.
-         */
-        const isFinalLine = index === lines.length - 1;
-
-        if (isFinalLine) {
-          break;
-        }
-
         throw new Error(
           `Restore journal corruption at line ${index + 1}.`,
           { cause: error }
@@ -87,12 +104,35 @@ export class DatabaseRestoreOperationJournal {
       }
 
       this.validateRecord(record);
+      this.validateTransition(record);
 
+      if (record.sequence <= this.sequence) {
+        throw new Error(
+          "Restore journal sequence is not strictly increasing."
+        );
+      }
+
+      this.sequence = record.sequence;
       this.records.push(record);
-      this.sequence = Math.max(
-        this.sequence,
-        record.sequence
+
+      const previous = this.operations.get(
+        record.operationId
       );
+
+      this.operations.set(record.operationId, {
+        started: previous?.started ?? null,
+        terminal: VALID_STATES.has(record.state) &&
+          record.state !== "started"
+          ? record
+          : previous?.terminal ?? null
+      });
+
+      if (record.state === "started") {
+        this.operations.set(record.operationId, {
+          started: record,
+          terminal: null
+        });
+      }
     }
   }
 
@@ -103,10 +143,33 @@ export class DatabaseRestoreOperationJournal {
       !Number.isSafeInteger(record.sequence) ||
       record.sequence < 1 ||
       typeof record.operationId !== "string" ||
+      !record.operationId.trim() ||
       !VALID_STATES.has(record.state) ||
       typeof record.timestamp !== "string"
     ) {
       throw new Error("Invalid restore journal record.");
+    }
+  }
+
+  validateTransition(record) {
+    const previous = this.operations.get(
+      record.operationId
+    );
+
+    if (record.state === "started") {
+      if (previous) {
+        throw new Error(
+          "Restore operation was started more than once."
+        );
+      }
+
+      return;
+    }
+
+    if (!previous?.started || previous.terminal) {
+      throw new Error(
+        "Invalid restore operation state transition."
+      );
     }
   }
 
@@ -123,24 +186,23 @@ export class DatabaseRestoreOperationJournal {
       throw new Error("Journal details must be an object.");
     }
 
-    const previous = details.operationId
-      ? this.records.find(
-          record => record.operationId === details.operationId
-        )
-      : null;
-
     const operationId =
       details.operationId || randomUUID();
 
-    if (state !== "started" && !previous) {
-      throw new Error(
-        "A restore operation must be started before it can finish."
-      );
-    }
+    const previous = this.operations.get(operationId);
 
     if (state === "started" && previous) {
       throw new Error(
         "Restore operation has already been started."
+      );
+    }
+
+    if (
+      state !== "started" &&
+      (!previous?.started || previous.terminal)
+    ) {
+      throw new Error(
+        "Operation must be started and unfinished."
       );
     }
 
@@ -149,19 +211,14 @@ export class DatabaseRestoreOperationJournal {
       operationId,
       state,
       timestamp: new Date().toISOString(),
-      destinationPath:
-        details.destinationPath ?? null,
-      backupPath:
-        details.backupPath ?? null,
-      error:
-        state === "failed"
-          ? String(details.error ?? "Unknown restore failure")
-          : null
+      destinationPath: details.destinationPath ?? null,
+      backupPath: details.backupPath ?? null,
+      error: state === "failed"
+        ? String(details.error ?? "Unknown restore failure")
+        : null
     };
 
-    const directory = dirname(this.filePath);
-
-    mkdirSync(directory, {
+    mkdirSync(dirname(this.filePath), {
       recursive: true
     });
 
@@ -174,9 +231,30 @@ export class DatabaseRestoreOperationJournal {
     );
 
     try {
-      const line = `${JSON.stringify(record)}\n`;
+      const buffer = Buffer.from(
+        `${JSON.stringify(record)}\n`,
+        "utf8"
+      );
 
-      writeSync(descriptor, line, null, "utf8");
+      let offset = 0;
+
+      while (offset < buffer.length) {
+        const written = writeSync(
+          descriptor,
+          buffer,
+          offset,
+          buffer.length - offset
+        );
+
+        if (written <= 0) {
+          throw new Error(
+            "Unable to complete restore journal write."
+          );
+        }
+
+        offset += written;
+      }
+
       fsyncSync(descriptor);
     } finally {
       closeSync(descriptor);
@@ -185,13 +263,25 @@ export class DatabaseRestoreOperationJournal {
     this.sequence = record.sequence;
     this.records.push(record);
 
+    if (state === "started") {
+      this.operations.set(operationId, {
+        started: record,
+        terminal: null
+      });
+    } else {
+      this.operations.set(operationId, {
+        ...previous,
+        terminal: record
+      });
+    }
+
     return Object.freeze({ ...record });
   }
 
   getOperation(operationId) {
-    return this.records.filter(
-      record => record.operationId === operationId
-    );
+    return this.records
+      .filter(record => record.operationId === operationId)
+      .map(record => Object.freeze({ ...record }));
   }
 
   list() {
@@ -201,14 +291,12 @@ export class DatabaseRestoreOperationJournal {
   }
 
   getIncompleteOperations() {
-    const latest = new Map();
-
-    for (const record of this.records) {
-      latest.set(record.operationId, record);
-    }
-
-    return [...latest.values()]
-      .filter(record => record.state === "started")
-      .map(record => Object.freeze({ ...record }));
+    return [...this.operations.values()]
+      .filter(operation =>
+        operation.started && !operation.terminal
+      )
+      .map(operation =>
+        Object.freeze({ ...operation.started })
+      );
   }
 }
