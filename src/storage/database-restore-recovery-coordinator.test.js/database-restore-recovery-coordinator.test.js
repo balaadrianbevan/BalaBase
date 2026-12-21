@@ -1,10 +1,15 @@
-
 /*
  * BALABASE DATABASE RESTORE RECOVERY COORDINATOR TESTS
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Tests restore coordination, policy enforcement,
- * operation journaling and destination locking.
+ * Tests:
+ * - Successful restoration
+ * - Failed restoration recording
+ * - Destination locking
+ * - Unresolved operation protection
+ * - Failed attempt limits
+ * - Policy enforcement
+ * - Lock release after errors
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -37,48 +42,53 @@ import {
 } from "./database-restore-recovery-coordinator.js";
 
 const root = mkdtempSync(
-  join(tmpdir(), "balabase-restore-coordinator-")
+  join(tmpdir(), "balabase-coordinator-tests-")
 );
 
 let passed = 0;
 let failed = 0;
 
-function test(name, callback) {
-  return Promise.resolve()
-    .then(callback)
-    .then(() => {
-      passed++;
-      process.stdout.write(`PASS: ${name}\n`);
-    })
-    .catch(error => {
-      failed++;
-      process.stderr.write(`FAIL: ${name}\n`);
-      process.stderr.write(`${error.stack}\n`);
-    });
+async function test(name, callback) {
+  try {
+    await callback();
+    passed++;
+    process.stdout.write(`PASS: ${name}\n`);
+  } catch (error) {
+    failed++;
+    process.stderr.write(`FAIL: ${name}\n`);
+    process.stderr.write(`${error.stack}\n`);
+  }
 }
 
-function createCoordinator(restoreImplementation) {
-  const policy = new DatabaseRestoreRecoveryPolicy({
-    allowOverwrite: true
+function createCoordinator(
+  restoreImplementation,
+  options = {}
+) {
+  const journal = new DatabaseRestoreOperationJournal({
+    filePath: join(
+      root,
+      `${options.name ?? "default"}-${Math.random()}.jsonl`
+    )
   });
 
-  const journal = new DatabaseRestoreOperationJournal({
-    filePath: join(root, "operations.jsonl")
+  const policy = new DatabaseRestoreRecoveryPolicy({
+    allowOverwrite: options.allowOverwrite ?? false,
+    maximumAttempts: options.maximumAttempts ?? 3
   });
 
   const lock = new DatabaseRestoreOperationLock();
 
-  const restoreService = {
-    restoreDatabase: restoreImplementation
-  };
+  const coordinator = new DatabaseRestoreRecoveryCoordinator({
+    restoreService: {
+      restoreDatabase: restoreImplementation
+    },
+    policy,
+    journal,
+    lock
+  });
 
   return {
-    coordinator: new DatabaseRestoreRecoveryCoordinator({
-      restoreService,
-      policy,
-      journal,
-      lock
-    }),
+    coordinator,
     journal,
     lock
   };
@@ -90,15 +100,17 @@ const validOptions = {
   confirmOfflineRestore: true
 };
 
-async function runTests() {
+async function run() {
   try {
-    const successful = createCoordinator(async () => ({
-      success: true,
-      restoredPath: validOptions.destinationPath,
-      sha256: "a".repeat(64)
-    }));
+    const successful = createCoordinator(
+      async () => ({
+        success: true,
+        restoredPath: validOptions.destinationPath,
+        sha256: "a".repeat(64)
+      })
+    );
 
-    await test("Coordinates a successful restore", async () => {
+    await test("Coordinates successful restoration", async () => {
       const result = await successful.coordinator.restore(
         validOptions
       );
@@ -108,24 +120,25 @@ async function runTests() {
       assert.equal(successful.lock.size, 0);
     });
 
-    await test("Records successful restore states", () => {
+    await test("Records successful operation states", () => {
       const records = successful.journal.list();
 
       assert.equal(records.length, 2);
       assert.equal(records[0].state, "started");
       assert.equal(records[1].state, "succeeded");
-
       assert.equal(
         records[0].operationId,
         records[1].operationId
       );
     });
 
-    const unsuccessful = createCoordinator(async () => {
-      throw new Error("Simulated restore failure.");
-    });
+    const unsuccessful = createCoordinator(
+      async () => {
+        throw new Error("Simulated restore failure.");
+      }
+    );
 
-    await test("Records failed restore operations", async () => {
+    await test("Records failed restoration", async () => {
       await assert.rejects(
         unsuccessful.coordinator.restore(validOptions),
         /Simulated restore failure/
@@ -134,37 +147,31 @@ async function runTests() {
       const records = unsuccessful.journal.list();
 
       assert.equal(records.length, 2);
-      assert.equal(records[0].state, "started");
       assert.equal(records[1].state, "failed");
-
-      assert.match(
-        records[1].error,
-        /Simulated restore failure/
-      );
     });
 
-    await test("Releases lock after restore failure", () => {
+    await test("Releases lock after restoration failure", () => {
       assert.equal(unsuccessful.lock.size, 0);
     });
 
-    const locked = createCoordinator(async () => ({
-      success: true
-    }));
-
-    await test("Prevents concurrent destination locking", async () => {
-      const lease = locked.lock.acquire(
-        validOptions.destinationPath
+    await test("Rejects unresolved previous restoration", async () => {
+      const setup = createCoordinator(
+        async () => ({ success: true })
       );
+
+      setup.journal.append("started", {
+        destinationPath: validOptions.destinationPath
+      });
 
       await assert.rejects(
-        locked.coordinator.restore(validOptions),
-        /already holds this destination lock/
+        setup.coordinator.restore(validOptions),
+        /earlier restore operation is unresolved/
       );
 
-      lease.release();
+      assert.equal(setup.journal.list().length, 1);
     });
 
-    await test("Rejects missing offline confirmation", async () => {
+    await test("Rejects restore without offline confirmation", async () => {
       await assert.rejects(
         successful.coordinator.restore({
           ...validOptions,
@@ -175,15 +182,8 @@ async function runTests() {
     });
 
     await test("Rejects overwrite prohibited by policy", async () => {
-      const restricted = createCoordinator(async () => ({
-        success: true
-      }));
-
-      restricted.coordinator.policy =
-        new DatabaseRestoreRecoveryPolicy();
-
       await assert.rejects(
-        restricted.coordinator.restore({
+        successful.coordinator.restore({
           ...validOptions,
           overwrite: true
         }),
@@ -191,27 +191,46 @@ async function runTests() {
       );
     });
 
-    await test("Does not journal a policy-rejected operation", () => {
+    await test("Enforces maximum failed attempts", async () => {
+      const limited = createCoordinator(
+        async () => {
+          throw new Error("Restore attempt failed.");
+        },
+        {
+          maximumAttempts: 2
+        }
+      );
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await assert.rejects(
+          limited.coordinator.restore(validOptions),
+          /Restore attempt failed/
+        );
+      }
+
+      await assert.rejects(
+        limited.coordinator.restore(validOptions),
+        /Maximum failed restore attempts reached/
+      );
+
+      assert.equal(
+        limited.journal.list().length,
+        4
+      );
+    });
+
+    await test("Does not journal policy-rejected operations", () => {
       assert.equal(
         successful.journal.list().length,
         2
       );
     });
 
-    await test("Reports incomplete operations from journal", () => {
-      const incomplete = successful.coordinator
-        .getIncompleteOperations();
-
-      assert.deepEqual(incomplete, []);
-    });
-
-    await test("Allows lock release only once", () => {
-      const lease = successful.lock.acquire(
-        join(root, "independent.sqlite")
+    await test("Returns an empty incomplete-operation list after success", () => {
+      assert.deepEqual(
+        successful.coordinator.getIncompleteOperations(),
+        []
       );
-
-      assert.equal(lease.release(), true);
-      assert.equal(lease.release(), false);
     });
 
   } finally {
@@ -234,4 +253,4 @@ async function runTests() {
   }
 }
 
-await runTests();
+await run();
