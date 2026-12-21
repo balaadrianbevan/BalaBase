@@ -1,10 +1,10 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY ALERT MANAGER
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Detects degraded recovery health and sends deduplicated
- * notifications through an explicitly supplied notifier.
+ * Supports persistent incident state and restart-safe
+ * duplicate alert suppression.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -16,7 +16,8 @@ export class DatabaseRestoreRecoveryAlertManager {
       healthMonitor,
       policy,
       notifier,
-      eventRecorder
+      eventRecorder,
+      incidentStore = null
     } = options;
 
     if (
@@ -47,12 +48,25 @@ export class DatabaseRestoreRecoveryAlertManager {
       throw new TypeError("Valid eventRecorder is required");
     }
 
+    if (
+      incidentStore !== null &&
+      (
+        typeof incidentStore.getActiveIncident !== "function" ||
+        typeof incidentStore.activate !== "function" ||
+        typeof incidentStore.resolve !== "function"
+      )
+    ) {
+      throw new TypeError("Invalid incidentStore");
+    }
+
     this.healthMonitor = healthMonitor;
     this.policy = policy;
     this.notifier = notifier;
     this.eventRecorder = eventRecorder;
+    this.incidentStore = incidentStore;
 
-    this.activeIncidentKey = null;
+    this.activeIncidentKey =
+      incidentStore?.getActiveIncident()?.incidentKey ?? null;
   }
 
   getIncidentKey(report) {
@@ -80,7 +94,8 @@ export class DatabaseRestoreRecoveryAlertManager {
           type: "recovery-restored",
           status: "healthy",
           destinationPath: report.destinationPath,
-          message: "Database restore recovery health has been restored."
+          message:
+            "Database restore recovery health has been restored."
         });
 
         this.eventRecorder.record({
@@ -90,6 +105,10 @@ export class DatabaseRestoreRecoveryAlertManager {
           details: {
             previousIncidentKey: previousKey
           }
+        });
+
+        this.incidentStore?.resolve({
+          incidentKey: previousKey
         });
 
         this.activeIncidentKey = null;
@@ -124,7 +143,8 @@ export class DatabaseRestoreRecoveryAlertManager {
       status: "degraded",
       destinationPath: report.destinationPath,
       issueCodes: report.issues.map(issue => issue.code),
-      message: "Database restore recovery health is degraded."
+      message:
+        "Database restore recovery health is degraded."
     });
 
     this.eventRecorder.record({
@@ -137,6 +157,18 @@ export class DatabaseRestoreRecoveryAlertManager {
       }
     });
 
+    if (this.activeIncidentKey !== null) {
+      this.incidentStore?.resolve({
+        incidentKey: this.activeIncidentKey
+      });
+    }
+
+    this.incidentStore?.activate({
+      incidentKey,
+      issueCodes: report.issues.map(issue => issue.code),
+      destinationPath: report.destinationPath ?? null
+    });
+
     this.activeIncidentKey = incidentKey;
 
     return {
@@ -147,6 +179,10 @@ export class DatabaseRestoreRecoveryAlertManager {
   }
 
   getActiveIncident() {
+    if (this.incidentStore) {
+      return this.incidentStore.getActiveIncident();
+    }
+
     return this.activeIncidentKey;
   }
 }
