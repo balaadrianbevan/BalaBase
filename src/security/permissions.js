@@ -2,7 +2,7 @@
 /*
  * BALABASE SECURITY AND PERMISSIONS ENGINE
  * Module: Permission Management
- * Version: 1.0.0
+ * Version: 1.1.0
  * Created: 15 December 2026
  *
  * Copyright (c) 2026 BALABASE
@@ -10,6 +10,10 @@
  *
  * This module defines project-level access permissions.
  * Identities must come from a verified authentication system.
+ *
+ * DATABASE RESTORATION:
+ * - Restricted to verified project owners.
+ * - Editors and viewers cannot restore databases.
  */
 
 export const PERMISSIONS = Object.freeze({
@@ -29,7 +33,9 @@ export const PERMISSIONS = Object.freeze({
 
   MEMBER_INVITE: "member:invite",
   MEMBER_REMOVE: "member:remove",
-  MEMBER_MANAGE: "member:manage"
+  MEMBER_MANAGE: "member:manage",
+
+  DATABASE_RESTORE: "database:restore"
 });
 
 export const ROLES = Object.freeze({
@@ -71,14 +77,18 @@ export class PermissionError extends Error {
 
 function validateIdentity(identity) {
   if (!identity || typeof identity !== "object") {
-    throw new PermissionError("A verified identity is required.");
+    throw new PermissionError(
+      "A verified identity is required."
+    );
   }
 
   if (
     typeof identity.uid !== "string" ||
     identity.uid.trim() === ""
   ) {
-    throw new PermissionError("Invalid user identity.");
+    throw new PermissionError(
+      "Invalid user identity."
+    );
   }
 
   if (identity.verified !== true) {
@@ -90,7 +100,9 @@ function validateIdentity(identity) {
 
 function validatePermission(permission) {
   if (!Object.values(PERMISSIONS).includes(permission)) {
-    throw new TypeError(`Unknown permission: ${permission}`);
+    throw new TypeError(
+      `Unknown permission: ${permission}`
+    );
   }
 }
 
@@ -98,7 +110,9 @@ export function getRolePermissions(role) {
   const permissions = ROLE_PERMISSIONS[role];
 
   if (!permissions) {
-    throw new TypeError(`Unknown role: ${role}`);
+    throw new TypeError(
+      `Unknown role: ${role}`
+    );
   }
 
   return [...permissions];
@@ -117,15 +131,17 @@ export function hasPermission({
     typeof ownerId !== "string" ||
     ownerId.trim() === ""
   ) {
-    throw new TypeError("A valid project owner ID is required.");
+    throw new TypeError(
+      "A valid project owner ID is required."
+    );
   }
 
-  // The verified project owner has full project permissions.
+  // Verified project owner receives all project permissions.
   if (identity.uid === ownerId) {
     return true;
   }
 
-  // Other users must have a trusted project membership role.
+  // Other users must have an explicitly permitted role.
   const allowedPermissions = ROLE_PERMISSIONS[role];
 
   if (!allowedPermissions) {
