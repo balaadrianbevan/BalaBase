@@ -1,19 +1,13 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY NOTIFICATION RECOVERY
- * Version: 1.1.0
+ * Version: 1.2.0
  *
- * Provides explicit recovery for notifications left in
- * processing state after a worker interruption.
+ * Explicit, authorized recovery of abandoned processing
+ * notifications.
  *
- * Recovery requires:
- * - Explicit operator confirmation
- * - A configured minimum processing age
- * - An operator reference
- * - A coordinated outbox
- *
- * Recovery does not independently establish that the
- * previous worker has stopped.
+ * This module does not independently prove that an old
+ * worker has stopped. Operators must establish that fact.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -21,7 +15,10 @@
 
 export class DatabaseRestoreRecoveryNotificationRecovery {
   constructor(options = {}) {
-    const { coordinatedOutbox } = options;
+    const {
+      coordinatedOutbox,
+      authorization = null
+    } = options;
 
     if (
       !coordinatedOutbox ||
@@ -33,7 +30,17 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
       );
     }
 
+    if (
+      authorization !== null &&
+      typeof authorization.authorize !== "function"
+    ) {
+      throw new TypeError(
+        "authorization must provide authorize()"
+      );
+    }
+
     this.coordinatedOutbox = coordinatedOutbox;
+    this.authorization = authorization;
   }
 
   recover(options = {}) {
@@ -44,9 +51,7 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
     } = options;
 
     if (confirmed !== true) {
-      throw new Error(
-        "Operator confirmation is required"
-      );
+      throw new Error("Operator confirmation is required");
     }
 
     if (
@@ -59,19 +64,33 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
     }
 
     if (
-      !Number.isFinite(minimumAgeMs) ||
+      !Number.isSafeInteger(minimumAgeMs) ||
       minimumAgeMs < 1
     ) {
       throw new RangeError(
-        "minimumAgeMs must be a positive number"
+        "minimumAgeMs must be a positive safe integer"
       );
+    }
+
+    const reference = operatorReference.trim();
+
+    if (this.authorization) {
+      const authorized = this.authorization.authorize({
+        action: "notification.recover",
+        operatorReference: reference,
+        confirmed: true
+      });
+
+      if (authorized !== true) {
+        throw new Error("Notification recovery is not authorized");
+      }
     }
 
     const result =
       this.coordinatedOutbox.recoverAbandonedProcessing({
         confirmed: true,
         minimumAgeMs,
-        operatorReference: operatorReference.trim()
+        operatorReference: reference
       });
 
     if (
@@ -86,7 +105,7 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
 
     return {
       ...result,
-      operatorReference: operatorReference.trim(),
+      operatorReference: reference,
       recoveredAt: result.recoveredAt ?? Date.now()
     };
   }
