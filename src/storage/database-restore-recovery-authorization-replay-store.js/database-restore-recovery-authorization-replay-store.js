@@ -1,12 +1,9 @@
 
 /*
  * BALABASE AUTHORIZATION REPLAY STORE
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Claims authorization IDs once through a persistent
- * atomic storage adapter.
- *
- * The adapter must provide atomic putIfAbsent semantics.
+ * Prevents reuse of authorization decisions.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -18,12 +15,15 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       !options.store ||
       typeof options.store.putIfAbsent !== "function"
     ) {
-      throw new TypeError(
-        "Atomic putIfAbsent storage adapter required"
-      );
+      throw new TypeError("store.putIfAbsent is required");
     }
 
     this.store = options.store;
+    this.clock = options.clock ?? Date.now;
+
+    if (typeof this.clock !== "function") {
+      throw new TypeError("clock must be a function");
+    }
   }
 
   async claim(authorizationId, options = {}) {
@@ -31,24 +31,32 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       typeof authorizationId !== "string" ||
       !authorizationId.trim()
     ) {
-      throw new TypeError("Authorization ID required");
+      throw new TypeError("authorizationId is required");
     }
+
+    if (!Number.isSafeInteger(options.expiresAt)) {
+      throw new TypeError("expiresAt must be a safe integer");
+    }
+
+    const claimedAt = this.clock();
 
     if (
-      !Number.isSafeInteger(options.expiresAt) ||
-      options.expiresAt <= Date.now()
+      !Number.isSafeInteger(claimedAt) ||
+      options.expiresAt <= claimedAt
     ) {
-      throw new TypeError("Valid future expiration required");
+      throw new Error("Authorization has expired");
     }
 
-    const record = {
+    const record = Object.freeze({
       authorizationId,
-      claimedAt: Date.now(),
+      claimedAt,
       expiresAt: options.expiresAt,
       principalId: options.principalId ?? null,
       action: options.action ?? null,
-      resourceId: options.resourceId ?? null
-    };
+      resourceId: options.resourceId ?? null,
+      projectId: options.projectId ?? null,
+      operatorReference: options.operatorReference ?? null
+    });
 
     const inserted = await this.store.putIfAbsent(
       authorizationId,
@@ -59,10 +67,6 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       throw new Error("Authorization replay detected");
     }
 
-    return {
-      claimed: true,
-      authorizationId,
-      claimedAt: record.claimedAt
-    };
+    return record;
   }
 }
