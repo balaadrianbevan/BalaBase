@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY NOTIFICATION RECOVERY
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides explicit recovery for notifications left in
  * processing state after a worker interruption.
@@ -9,10 +9,11 @@
  * Recovery requires:
  * - Explicit operator confirmation
  * - A configured minimum processing age
+ * - An operator reference
  * - A coordinated outbox
  *
- * This component does not independently establish that
- * the previous worker has stopped.
+ * Recovery does not independently establish that the
+ * previous worker has stopped.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -24,7 +25,8 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
 
     if (
       !coordinatedOutbox ||
-      typeof coordinatedOutbox.recoverAbandonedProcessing !== "function"
+      typeof coordinatedOutbox.recoverAbandonedProcessing !==
+        "function"
     ) {
       throw new TypeError(
         "A coordinated outbox with recovery support is required"
@@ -68,13 +70,24 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
     const result =
       this.coordinatedOutbox.recoverAbandonedProcessing({
         confirmed: true,
-        minimumAgeMs
+        minimumAgeMs,
+        operatorReference: operatorReference.trim()
       });
+
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !Array.isArray(result.notificationIds)
+    ) {
+      throw new Error(
+        "Coordinated outbox returned an invalid recovery result"
+      );
+    }
 
     return {
       ...result,
-      operatorReference,
-      recoveredAt: Date.now()
+      operatorReference: operatorReference.trim(),
+      recoveredAt: result.recoveredAt ?? Date.now()
     };
   }
 }
