@@ -1,19 +1,14 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY NOTIFICATION WORKER TESTS
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import assert from "node:assert/strict";
-
-import {
-  mkdtempSync,
-  rmSync
-} from "node:fs";
-
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -28,14 +23,9 @@ import {
 let passed = 0;
 
 async function test(name, callback) {
-  try {
-    await callback();
-    passed += 1;
-    process.stdout.write(`PASS ${name}\n`);
-  } catch (error) {
-    process.stderr.write(`FAIL ${name}\n`);
-    throw error;
-  }
+  await callback();
+  passed += 1;
+  process.stdout.write(`PASS ${name}\n`);
 }
 
 const directory = mkdtempSync(
@@ -50,20 +40,18 @@ try {
 
   await test("rejects a missing outbox", () => {
     assert.throws(
-      () =>
-        new DatabaseRestoreRecoveryNotificationWorker({
-          notifier: { notify: async () => {} }
-        }),
+      () => new DatabaseRestoreRecoveryNotificationWorker({
+        notifier: { notify: async () => {} }
+      }),
       /valid notification outbox/
     );
   });
 
   await test("rejects a missing notifier", () => {
     assert.throws(
-      () =>
-        new DatabaseRestoreRecoveryNotificationWorker({
-          outbox
-        }),
+      () => new DatabaseRestoreRecoveryNotificationWorker({
+        outbox
+      }),
       /notifier with notify/
     );
   });
@@ -93,6 +81,10 @@ try {
     assert.equal(result.failed, 0);
     assert.equal(received.length, 1);
     assert.equal(received[0].metadata.type, "recovery-alert");
+    assert.equal(
+      received[0].metadata.idempotencyKey,
+      "worker-success"
+    );
 
     const record = outbox.list().find(
       item => item.dedupeKey === "worker-success"
@@ -131,7 +123,7 @@ try {
     assert.equal(record.attempts, 1);
   });
 
-  await test("does not send failed notifications again automatically", async () => {
+  await test("does not automatically resend failed notifications", async () => {
     let calls = 0;
 
     const worker =
@@ -150,7 +142,7 @@ try {
     assert.equal(calls, 0);
   });
 
-  await test("retries a failed notification after explicit retry", async () => {
+  await test("retries only after explicit retry", async () => {
     const record = outbox.list().find(
       item => item.dedupeKey === "worker-failure"
     );
@@ -204,7 +196,71 @@ try {
     assert.equal(result.sent, 2);
   });
 
-  process.stdout.write(`\nPassed: ${passed}/7\n`);
+  await test("does not mark sent when acknowledgement fails", async () => {
+    const record = outbox.enqueue({
+      dedupeKey: "worker-ack-failure",
+      type: "recovery-alert",
+      payload: { message: "Acknowledgement test" }
+    }).notification;
+
+    const failingOutbox = {
+      list: options => outbox.list(options),
+      claim: id => outbox.claim(id),
+      markFailed: (id, error) => outbox.markFailed(id, error),
+      markSent() {
+        throw new Error("Disk unavailable");
+      }
+    };
+
+    const worker =
+      new DatabaseRestoreRecoveryNotificationWorker({
+        outbox: failingOutbox,
+        notifier: { async notify() {} }
+      });
+
+    const result = await worker.runOnce();
+
+    assert.equal(result.uncertain, 1);
+    assert.equal(
+      result.results[0].status,
+      "delivery-acknowledgement-uncertain"
+    );
+
+    assert.equal(
+      outbox.getById(record.id).status,
+      "processing"
+    );
+  });
+
+  await test("records an audit event after successful delivery", async () => {
+    const record = outbox.enqueue({
+      dedupeKey: "worker-audit",
+      type: "recovery-alert",
+      payload: { message: "Audit test" }
+    }).notification;
+
+    const events = [];
+
+    const worker =
+      new DatabaseRestoreRecoveryNotificationWorker({
+        outbox,
+        notifier: { async notify() {} },
+        auditStore: {
+          append(event) {
+            events.push(event);
+          }
+        }
+      });
+
+    const result = await worker.runOnce();
+
+    assert.equal(result.sent, 1);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].operationId, record.id);
+    assert.equal(events[0].outcome, "sent");
+  });
+
+  process.stdout.write(`\nPassed: ${passed}/8\n`);
 } finally {
   rmSync(directory, {
     recursive: true,
