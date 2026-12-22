@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY INCIDENT LOCK
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Provides exclusive single-writer coordination for
  * recovery incident state files.
@@ -9,9 +9,10 @@
  * Features:
  * - Exclusive lock-file creation
  * - Random ownership token
- * - Process and creation metadata
+ * - Persistent descriptor ownership
+ * - Symlink-resistant inspection
+ * - File identity verification
  * - Ownership-checked release
- * - Read-only lock inspection
  * - No automatic stale-lock takeover
  *
  * Stale locks require explicit operator assessment.
@@ -22,17 +23,40 @@
 
 import {
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   fsyncSync,
+  lstatSync,
   openSync,
   readFileSync,
-  statSync,
   unlinkSync,
   writeFileSync
 } from "node:fs";
 
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+
+function sameFileIdentity(first, second) {
+  return (
+    first.dev === second.dev &&
+    first.ino === second.ino
+  );
+}
+
+function validateLock(lock) {
+  return Boolean(
+    lock &&
+    typeof lock === "object" &&
+    lock.version === 1 &&
+    typeof lock.token === "string" &&
+    lock.token.length > 0 &&
+    Number.isSafeInteger(lock.pid) &&
+    lock.pid > 0 &&
+    Number.isFinite(lock.createdAt) &&
+    lock.createdAt >= 0
+  );
+}
 
 export class DatabaseRestoreRecoveryIncidentLock {
   constructor(options = {}) {
@@ -42,62 +66,112 @@ export class DatabaseRestoreRecoveryIncidentLock {
       typeof filePath !== "string" ||
       filePath.trim().length === 0
     ) {
-      throw new TypeError("filePath must be a non-empty string");
+      throw new TypeError(
+        "filePath must be a non-empty string"
+      );
     }
 
     this.filePath = resolve(filePath);
     this.token = null;
+    this.descriptor = null;
+    this.identity = null;
   }
 
   inspect() {
-    if (!existsSync(this.filePath)) {
-      return {
-        exists: false,
-        lock: null
-      };
-    }
-
-    const info = statSync(this.filePath);
-
-    if (!info.isFile()) {
-      throw new Error("Lock path is not a regular file");
-    }
-
-    let lock;
+    let pathInfo;
 
     try {
-      lock = JSON.parse(
-        readFileSync(this.filePath, "utf8")
-      );
+      pathInfo = lstatSync(this.filePath);
     } catch (error) {
-      throw new Error("Lock file is unreadable or invalid", {
-        cause: error
-      });
+      if (error.code === "ENOENT") {
+        return {
+          exists: false,
+          lock: null
+        };
+      }
+
+      throw error;
     }
 
     if (
-      !lock ||
-      typeof lock !== "object" ||
-      typeof lock.token !== "string" ||
-      typeof lock.pid !== "number" ||
-      typeof lock.createdAt !== "number"
+      !pathInfo.isFile() ||
+      pathInfo.isSymbolicLink()
     ) {
-      throw new Error("Lock file has an invalid structure");
+      throw new Error(
+        "Lock path is not a regular file"
+      );
     }
 
-    return {
-      exists: true,
-      lock: {
-        token: lock.token,
-        pid: lock.pid,
-        createdAt: lock.createdAt
+    let descriptor;
+
+    try {
+      const noFollow = constants.O_NOFOLLOW ?? 0;
+
+      descriptor = openSync(
+        this.filePath,
+        constants.O_RDONLY | noFollow
+      );
+
+      const descriptorInfo = fstatSync(descriptor);
+
+      if (
+        !descriptorInfo.isFile() ||
+        !sameFileIdentity(pathInfo, descriptorInfo)
+      ) {
+        throw new Error(
+          "Lock file changed during inspection"
+        );
       }
-    };
+
+      const content = readFileSync(
+        descriptor,
+        {
+          encoding: "utf8",
+          position: 0
+        }
+      );
+
+      let lock;
+
+      try {
+        lock = JSON.parse(content);
+      } catch (error) {
+        throw new Error(
+          "Lock file is unreadable or invalid",
+          { cause: error }
+        );
+      }
+
+      if (!validateLock(lock)) {
+        throw new Error(
+          "Lock file has an invalid structure"
+        );
+      }
+
+      return {
+        exists: true,
+        lock: {
+          version: lock.version,
+          token: lock.token,
+          pid: lock.pid,
+          createdAt: lock.createdAt
+        }
+      };
+    } finally {
+      if (descriptor !== undefined) {
+        closeSync(descriptor);
+      }
+    }
   }
 
   acquire() {
-    if (this.token !== null) {
-      throw new Error("This lock instance already owns a lock");
+    if (
+      this.token !== null ||
+      this.descriptor !== null
+    ) {
+      throw new Error(
+        "This lock instance already owns a lock"
+      );
     }
 
     const token = randomUUID();
@@ -110,13 +184,21 @@ export class DatabaseRestoreRecoveryIncidentLock {
     };
 
     let descriptor;
+    let createdIdentity;
 
     try {
+      const noFollow = constants.O_NOFOLLOW ?? 0;
+
       descriptor = openSync(
         this.filePath,
-        "wx",
+        constants.O_WRONLY |
+          constants.O_CREAT |
+          constants.O_EXCL |
+          noFollow,
         0o600
       );
+
+      createdIdentity = fstatSync(descriptor);
 
       writeFileSync(
         descriptor,
@@ -125,10 +207,13 @@ export class DatabaseRestoreRecoveryIncidentLock {
       );
 
       fsyncSync(descriptor);
-      closeSync(descriptor);
-      descriptor = undefined;
 
       this.token = token;
+      this.descriptor = descriptor;
+      this.identity = {
+        dev: createdIdentity.dev,
+        ino: createdIdentity.ino
+      };
 
       return {
         acquired: true,
@@ -139,9 +224,25 @@ export class DatabaseRestoreRecoveryIncidentLock {
     } catch (error) {
       if (descriptor !== undefined) {
         try {
+          const current = lstatSync(this.filePath);
+
+          if (
+            createdIdentity &&
+            sameFileIdentity(
+              createdIdentity,
+              current
+            )
+          ) {
+            unlinkSync(this.filePath);
+          }
+        } catch {
+          // Preserve the original acquisition error.
+        }
+
+        try {
           closeSync(descriptor);
         } catch {
-          // Preserve the original error.
+          // Preserve the original acquisition error.
         }
       }
 
@@ -152,17 +253,68 @@ export class DatabaseRestoreRecoveryIncidentLock {
         };
       }
 
-      throw new Error("Unable to acquire incident lock", {
-        cause: error
-      });
+      throw new Error(
+        "Unable to acquire incident lock",
+        { cause: error }
+      );
     }
   }
 
   release() {
-    if (this.token === null) {
+    if (
+      this.token === null ||
+      this.descriptor === null
+    ) {
       return {
         released: false,
         reason: "not-owner"
+      };
+    }
+
+    let descriptorInfo;
+
+    try {
+      descriptorInfo = fstatSync(this.descriptor);
+    } catch (error) {
+      throw new Error(
+        "Unable to verify lock ownership",
+        { cause: error }
+      );
+    }
+
+    let pathInfo;
+
+    try {
+      pathInfo = lstatSync(this.filePath);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        this.closeOwnedDescriptor();
+
+        return {
+          released: false,
+          reason: "lock-no-longer-exists"
+        };
+      }
+
+      throw error;
+    }
+
+    if (
+      !pathInfo.isFile() ||
+      !sameFileIdentity(
+        descriptorInfo,
+        pathInfo
+      ) ||
+      !sameFileIdentity(
+        this.identity,
+        pathInfo
+      )
+    ) {
+      this.closeOwnedDescriptor();
+
+      return {
+        released: false,
+        reason: "ownership-mismatch"
       };
     }
 
@@ -172,7 +324,29 @@ export class DatabaseRestoreRecoveryIncidentLock {
       !current.exists ||
       current.lock.token !== this.token
     ) {
-      this.token = null;
+      this.closeOwnedDescriptor();
+
+      return {
+        released: false,
+        reason: "ownership-mismatch"
+      };
+    }
+
+    /*
+     * Identity and token are checked immediately before
+     * unlinking. Filesystem path operations are not a
+     * universal compare-and-delete primitive, so all
+     * cooperating processes must respect this lock.
+     */
+    const finalInfo = lstatSync(this.filePath);
+
+    if (
+      !sameFileIdentity(
+        descriptorInfo,
+        finalInfo
+      )
+    ) {
+      this.closeOwnedDescriptor();
 
       return {
         released: false,
@@ -181,11 +355,23 @@ export class DatabaseRestoreRecoveryIncidentLock {
     }
 
     unlinkSync(this.filePath);
-    this.token = null;
+    this.closeOwnedDescriptor();
 
     return {
       released: true
     };
+  }
+
+  closeOwnedDescriptor() {
+    if (this.descriptor !== null) {
+      try {
+        closeSync(this.descriptor);
+      } finally {
+        this.descriptor = null;
+        this.token = null;
+        this.identity = null;
+      }
+    }
   }
 
   static assessStaleLock(filePath, options = {}) {
@@ -197,7 +383,9 @@ export class DatabaseRestoreRecoveryIncidentLock {
       !Number.isFinite(minimumAgeMs) ||
       minimumAgeMs < 0
     ) {
-      throw new RangeError("minimumAgeMs must be non-negative");
+      throw new RangeError(
+        "minimumAgeMs must be non-negative"
+      );
     }
 
     const lock = new DatabaseRestoreRecoveryIncidentLock({
