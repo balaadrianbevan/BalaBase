@@ -1,24 +1,13 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY NOTIFICATION OUTBOX
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Provides durable notification storage for database
- * restore recovery incidents.
+ * Persistent JSON-backed notification storage.
  *
- * Features:
- * - Persistent JSON-backed notification records
- * - Unique notification deduplication keys
- * - Atomic state-file replacement
- * - Bounded notification history
- * - Pending, processing, sent and failed states
- * - Retry-attempt tracking
- * - Explicit notification acknowledgement
- * - Input and state validation
- *
- * Delivery is at-least-once. A crash after a provider
- * accepts a notification but before acknowledgement can
- * result in a duplicate delivery.
+ * Atomic replacement protects readers from partial files.
+ * Cross-process mutation coordination must be provided
+ * by DatabaseRestoreRecoveryCoordinatedOutbox.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -37,14 +26,8 @@ import {
   writeFileSync
 } from "node:fs";
 
-import {
-  dirname,
-  resolve
-} from "node:path";
-
-import {
-  randomUUID
-} from "node:crypto";
+import { dirname, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
 
 const VERSION = 1;
 
@@ -66,6 +49,31 @@ function assertNonEmptyString(value, name) {
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function validatePayload(payload) {
+  if (
+    !payload ||
+    typeof payload !== "object" ||
+    Array.isArray(payload)
+  ) {
+    throw new TypeError("Notification payload must be an object");
+  }
+
+  try {
+    const encoded = JSON.stringify(payload);
+
+    if (encoded === undefined) {
+      throw new Error("Payload is not serializable");
+    }
+
+    JSON.parse(encoded);
+  } catch (error) {
+    throw new TypeError(
+      "Notification payload must be JSON serializable",
+      { cause: error }
+    );
+  }
 }
 
 function validateRecord(record) {
@@ -95,12 +103,24 @@ function validateRecord(record) {
     throw new Error("Invalid notification timestamps");
   }
 
+  validatePayload(record.payload);
+
+  for (const field of ["lastAttemptAt", "sentAt"]) {
+    if (
+      record[field] !== null &&
+      record[field] !== undefined &&
+      !Number.isFinite(record[field])
+    ) {
+      throw new Error(`Invalid notification ${field}`);
+    }
+  }
+
   if (
-    record.payload === null ||
-    typeof record.payload !== "object" ||
-    Array.isArray(record.payload)
+    record.lastError !== null &&
+    record.lastError !== undefined &&
+    typeof record.lastError !== "string"
   ) {
-    throw new Error("Notification payload must be an object");
+    throw new Error("Invalid notification lastError");
   }
 }
 
@@ -159,9 +179,7 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
     });
 
     if (existsSync(this.filePath)) {
-      const info = statSync(this.filePath);
-
-      if (!info.isFile()) {
+      if (!statSync(this.filePath).isFile()) {
         throw new Error("Outbox path must be a regular file");
       }
     } else {
@@ -189,7 +207,6 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
     }
 
     validateState(parsed);
-
     return parsed;
   }
 
@@ -218,10 +235,7 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
       closeSync(descriptor);
       descriptor = undefined;
 
-      renameSync(
-        temporaryPath,
-        this.filePath
-      );
+      renameSync(temporaryPath, this.filePath);
 
       try {
         const directoryDescriptor = openSync(
@@ -235,15 +249,14 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
           closeSync(directoryDescriptor);
         }
       } catch {
-        // Directory synchronization is not supported
-        // on every operating system.
+        // Directory fsync is not supported on every platform.
       }
     } catch (error) {
       if (descriptor !== undefined) {
         try {
           closeSync(descriptor);
         } catch {
-          // Preserve the original failure.
+          // Preserve original error.
         }
       }
 
@@ -252,7 +265,7 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
           unlinkSync(temporaryPath);
         }
       } catch {
-        // Preserve the original failure.
+        // Preserve original error.
       }
 
       throw new Error(
@@ -298,7 +311,7 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
       records
         .slice()
         .sort((a, b) => a.createdAt - b.createdAt)
-        .slice(-limit)
+        .slice(0, limit)
     );
   }
 
@@ -321,14 +334,7 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
 
     assertNonEmptyString(dedupeKey, "dedupeKey");
     assertNonEmptyString(type, "type");
-
-    if (
-      !payload ||
-      typeof payload !== "object" ||
-      Array.isArray(payload)
-    ) {
-      throw new TypeError("payload must be an object");
-    }
+    validatePayload(payload);
 
     const state = this.readState();
 
@@ -344,9 +350,7 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
     }
 
     if (state.notifications.length >= this.maxRecords) {
-      throw new Error(
-        "Notification outbox capacity reached"
-      );
+      throw new Error("Notification outbox capacity reached");
     }
 
     const now = Date.now();
@@ -366,7 +370,6 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
     };
 
     state.notifications.push(notification);
-
     this.writeState(state);
 
     return {
@@ -442,7 +445,6 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
     record.lastError = null;
 
     this.writeState(state);
-
     return clone(record);
   }
 
@@ -470,14 +472,11 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
         ? error.message
         : String(error ?? "Unknown notification failure");
 
-    const now = Date.now();
-
     record.status = "failed";
-    record.updatedAt = now;
+    record.updatedAt = Date.now();
     record.lastError = message.slice(0, 2000);
 
     this.writeState(state);
-
     return clone(record);
   }
 
@@ -505,14 +504,11 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
     record.lastError = null;
 
     this.writeState(state);
-
     return clone(record);
   }
 
   removeSent(options = {}) {
-    const {
-      olderThanMs = 0
-    } = options;
+    const { olderThanMs = 0 } = options;
 
     if (
       !Number.isFinite(olderThanMs) ||
@@ -523,7 +519,6 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
 
     const cutoff = Date.now() - olderThanMs;
     const state = this.readState();
-
     const previousCount = state.notifications.length;
 
     state.notifications = state.notifications.filter(
