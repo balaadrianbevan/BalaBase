@@ -1,15 +1,15 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY COORDINATED OUTBOX
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Coordinates notification outbox mutations using an
  * exclusive filesystem lock.
  *
  * Features:
- * - Cross-process exclusive mutation coordination
+ * - Cross-process mutation coordination
  * - Ownership-checked lock release
- * - Durable notification outbox delegation
+ * - Synchronous mutation enforcement
  * - Explicit abandoned-processing recovery
  * - No automatic stale-lock takeover
  *
@@ -40,14 +40,18 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
       typeof outbox.retry !== "function" ||
       typeof outbox.list !== "function"
     ) {
-      throw new TypeError("A compatible notification outbox is required");
+      throw new TypeError(
+        "A compatible notification outbox is required"
+      );
     }
 
     if (
       typeof lockFilePath !== "string" ||
       lockFilePath.trim().length === 0
     ) {
-      throw new TypeError("lockFilePath must be a non-empty string");
+      throw new TypeError(
+        "lockFilePath must be a non-empty string"
+      );
     }
 
     this.outbox = outbox;
@@ -56,7 +60,9 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
 
   withLock(operation) {
     if (typeof operation !== "function") {
-      throw new TypeError("operation must be a function");
+      throw new TypeError(
+        "operation must be a function"
+      );
     }
 
     const lock = new DatabaseRestoreRecoveryIncidentLock({
@@ -80,6 +86,15 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
 
     try {
       result = operation();
+
+      if (
+        result &&
+        typeof result.then === "function"
+      ) {
+        throw new TypeError(
+          "Outbox lock operations must be synchronous"
+        );
+      }
     } catch (error) {
       operationError = error;
     }
@@ -147,6 +162,12 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
   }
 
   removeSent(options) {
+    if (typeof this.outbox.removeSent !== "function") {
+      throw new Error(
+        "The underlying outbox does not support removeSent"
+      );
+    }
+
     return this.withLock(
       () => this.outbox.removeSent(options)
     );
@@ -157,17 +178,30 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
   }
 
   getById(id) {
+    if (typeof this.outbox.getById !== "function") {
+      throw new Error(
+        "The underlying outbox does not support getById"
+      );
+    }
+
     return this.outbox.getById(id);
   }
 
   getState() {
+    if (typeof this.outbox.getState !== "function") {
+      throw new Error(
+        "The underlying outbox does not support getState"
+      );
+    }
+
     return this.outbox.getState();
   }
 
   recoverAbandonedProcessing(options = {}) {
     const {
       confirmed = false,
-      minimumAgeMs = 5 * 60 * 1000
+      minimumAgeMs = 5 * 60 * 1000,
+      operatorReference
     } = options;
 
     if (confirmed !== true) {
@@ -185,6 +219,15 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
       );
     }
 
+    if (
+      typeof operatorReference !== "string" ||
+      operatorReference.trim().length === 0
+    ) {
+      throw new TypeError(
+        "A non-empty operatorReference is required"
+      );
+    }
+
     return this.withLock(() => {
       const cutoff = Date.now() - minimumAgeMs;
 
@@ -193,26 +236,41 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
         limit: Number.MAX_SAFE_INTEGER
       });
 
+      if (!Array.isArray(processing)) {
+        throw new TypeError(
+          "Outbox list must return an array"
+        );
+      }
+
       const recovered = [];
 
       for (const record of processing) {
+        if (
+          !record ||
+          typeof record.id !== "string" ||
+          !Number.isFinite(record.updatedAt)
+        ) {
+          throw new Error(
+            "Processing record has an invalid structure"
+          );
+        }
+
         if (record.updatedAt > cutoff) {
           continue;
         }
 
         /*
-         * The operator must first establish that the original
-         * worker is no longer running. Age alone cannot prove it.
+         * Do not automatically retry here.
          *
-         * Mark failed first. If the process stops before retry(),
-         * the record remains failed and can be reviewed manually.
+         * The previous provider may already have accepted
+         * the notification before the worker stopped.
+         * Marking it failed preserves a reviewable state
+         * without automatically causing another delivery.
          */
         this.outbox.markFailed(
           record.id,
           "Processing interrupted; explicit recovery requested"
         );
-
-        this.outbox.retry(record.id);
 
         recovered.push(record.id);
       }
@@ -220,7 +278,10 @@ export class DatabaseRestoreRecoveryCoordinatedOutbox {
       return {
         examined: processing.length,
         recovered: recovered.length,
-        notificationIds: recovered
+        notificationIds: recovered,
+        status: "failed-pending-review",
+        operatorReference,
+        recoveredAt: Date.now()
       };
     });
   }
