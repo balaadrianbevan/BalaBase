@@ -1,11 +1,10 @@
+
 /*
  * BALABASE AUTHORIZATION LIFECYCLE
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Integrates trusted decisions, verification,
- * revocation, replay protection and audit recording.
- *
- * Authorization fails closed on every failed check.
+ * Coordinates authorization, verification, revocation,
+ * replay prevention and persistent audit recording.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -13,111 +12,53 @@
 
 export class DatabaseRestoreRecoveryAuthorizationLifecycle {
   constructor(options = {}) {
-    const {
-      providerAdapter,
-      authorizationVerifier,
-      revocationStore,
-      replayStore,
-      auditRecorder,
-      requestValidator,
-      clock = Date.now
-    } = options;
+    const required = [
+      ["providerAdapter", options.providerAdapter, "authorize"],
+      ["authorizationVerifier", options.authorizationVerifier, "verify"],
+      ["revocationStore", options.revocationStore, "assertNotRevoked"],
+      ["replayStore", options.replayStore, "claim"],
+      ["auditRecorder", options.auditRecorder, "record"],
+      ["requestValidator", options.requestValidator, "validate"]
+    ];
 
-    if (
-      !providerAdapter ||
-      typeof providerAdapter.authorize !== "function"
-    ) {
-      throw new TypeError("Trusted provider adapter required");
+    for (const [name, object, method] of required) {
+      if (!object || typeof object[method] !== "function") {
+        throw new TypeError(`${name}.${method} is required`);
+      }
     }
 
-    if (
-      !authorizationVerifier ||
-      typeof authorizationVerifier.verify !== "function"
-    ) {
-      throw new TypeError("Authorization verifier required");
-    }
-
-    if (
-      !revocationStore ||
-      typeof revocationStore.assertNotRevoked !== "function"
-    ) {
-      throw new TypeError("Revocation store required");
-    }
-
-    if (
-      !replayStore ||
-      typeof replayStore.claim !== "function"
-    ) {
-      throw new TypeError("Replay protection store required");
-    }
-
-    if (
-      !auditRecorder ||
-      typeof auditRecorder.record !== "function"
-    ) {
-      throw new TypeError("Authorization audit recorder required");
-    }
-
-    if (
-      !requestValidator ||
-      typeof requestValidator.validate !== "function"
-    ) {
-      throw new TypeError("Authorization request validator required");
-    }
-
-    if (typeof clock !== "function") {
-      throw new TypeError("Valid clock required");
-    }
-
-    this.providerAdapter = providerAdapter;
-    this.authorizationVerifier = authorizationVerifier;
-    this.revocationStore = revocationStore;
-    this.replayStore = replayStore;
-    this.auditRecorder = auditRecorder;
-    this.requestValidator = requestValidator;
-    this.clock = clock;
+    this.providerAdapter = options.providerAdapter;
+    this.authorizationVerifier = options.authorizationVerifier;
+    this.revocationStore = options.revocationStore;
+    this.replayStore = options.replayStore;
+    this.auditRecorder = options.auditRecorder;
+    this.requestValidator = options.requestValidator;
+    this.clock = options.clock ?? Date.now;
   }
 
   async authorize(request = {}) {
-    const requestResult =
-      this.requestValidator.validate(request);
-
-    if (!requestResult.valid) {
-      throw new Error(
-        `Invalid authorization request: ${
-          requestResult.reasons.join(",")
-        }`
-      );
-    }
+    this.requestValidator.validate(request);
 
     const expected = Object.freeze({
       principalId: request.principalId,
       action: request.action,
       resourceId: request.resourceId,
-      projectId: request.projectId,
+      projectId: request.projectId ?? null,
       operatorReference: request.operatorReference
     });
 
-    const decision = await this.providerAdapter.authorize(
+    const decision = await this.providerAdapter.authorize(expected);
+
+    if (!decision || decision.authorized !== true) {
+      throw new Error("Authorization denied");
+    }
+
+    const verified = await this.authorizationVerifier.verify(
+      decision,
       expected
     );
 
-    if (
-      !decision ||
-      decision.authorized !== true ||
-      typeof decision.authorizationId !== "string" ||
-      !decision.authorizationId.trim()
-    ) {
-      throw new Error("Trusted authorization decision required");
-    }
-
-    const verification =
-      this.authorizationVerifier.verify(decision, expected);
-
-    if (
-      !verification ||
-      verification.authorized !== true
-    ) {
+    if (verified !== true) {
       throw new Error("Authorization verification failed");
     }
 
@@ -125,70 +66,80 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       decision.authorizationId
     );
 
-    const now = this.clock();
-
     if (
       !Number.isSafeInteger(decision.expiresAt) ||
-      decision.expiresAt <= now
+      decision.expiresAt <= this.clock()
     ) {
       throw new Error("Authorization has expired");
     }
 
-    await this.replayStore.claim(
+    const consumed = await this.replayStore.claim(
       decision.authorizationId,
       {
         expiresAt: decision.expiresAt,
-        principalId: decision.principalId,
-        action: decision.action,
-        resourceId: decision.resourceId
+        principalId: expected.principalId,
+        action: expected.action,
+        resourceId: expected.resourceId,
+        projectId: expected.projectId,
+        operatorReference: expected.operatorReference
       }
     );
 
-    // Check again after claiming to narrow the
-    // revocation-versus-consumption race window.
     await this.revocationStore.assertNotRevoked(
       decision.authorizationId
     );
 
     await this.auditRecorder.record({
-      event: "authorization-consumed",
+      eventType: "consumed",
       authorizationId: decision.authorizationId,
-      principalId: decision.principalId,
-      action: decision.action,
-      resourceId: decision.resourceId,
-      operatorReference: decision.operatorReference,
-      recordedAt: now,
+      principalId: expected.principalId,
+      action: expected.action,
+      resourceId: expected.resourceId,
+      projectId: expected.projectId,
+      operatorReference: expected.operatorReference,
       authorized: true
     });
 
     return Object.freeze({
       ...decision,
-      consumed: true
+      consumed: true,
+      consumedAt: this.clock()
     });
   }
 
-  async revoke(authorizationId, evidence = {}) {
+  async revoke(authorizationId, options = {}) {
     if (
       typeof authorizationId !== "string" ||
       !authorizationId.trim()
     ) {
-      throw new TypeError("Authorization ID required");
+      throw new TypeError("authorizationId is required");
     }
 
-    const record = await this.revocationStore.revoke(
-      authorizationId,
-      evidence
-    );
+    if (
+      typeof options.operatorReference !== "string" ||
+      !options.operatorReference.trim()
+    ) {
+      throw new TypeError("operatorReference is required");
+    }
+
+    await this.revocationStore.revoke(authorizationId, {
+      operatorReference: options.operatorReference,
+      reason: options.reason ?? "Authorization revoked",
+      evidenceReference: options.evidenceReference ?? null
+    });
 
     await this.auditRecorder.record({
-      event: "authorization-revoked",
+      eventType: "revoked",
       authorizationId,
-      operatorReference: evidence.operatorReference,
-      reason: evidence.reason ?? "unspecified",
-      recordedAt: this.clock(),
+      operatorReference: options.operatorReference,
+      reason: options.reason ?? "Authorization revoked",
+      evidenceReference: options.evidenceReference ?? null,
       authorized: false
     });
 
-    return record;
+    return Object.freeze({
+      authorizationId,
+      revoked: true
+    });
   }
 }
