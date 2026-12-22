@@ -1,11 +1,9 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY NOTIFICATION HEALTH
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Read-only notification outbox health assessment.
- *
- * Does not mutate, retry or recover notifications.
+ * Read-only notification system health assessment.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -13,7 +11,14 @@
 
 export class DatabaseRestoreRecoveryNotificationHealth {
   constructor(options = {}) {
-    const { outbox, auditStore = null } = options;
+    const {
+      outbox,
+      auditStore = null,
+      executionStore = null,
+      heartbeat = null,
+      metrics = null,
+      operationalMonitor = null
+    } = options;
 
     if (!outbox || typeof outbox.list !== "function") {
       throw new TypeError("A valid notification outbox is required");
@@ -28,6 +33,10 @@ export class DatabaseRestoreRecoveryNotificationHealth {
 
     this.outbox = outbox;
     this.auditStore = auditStore;
+    this.executionStore = executionStore;
+    this.heartbeat = heartbeat;
+    this.metrics = metrics;
+    this.operationalMonitor = operationalMonitor;
   }
 
   assess() {
@@ -70,14 +79,36 @@ export class DatabaseRestoreRecoveryNotificationHealth {
       };
     }
 
-    const healthy = audit.valid !== false;
+    const execution = this.executionStore
+      ? this.executionStore.latest()
+      : null;
+
+    const heartbeat = this.heartbeat
+      ? this.heartbeat.inspect()
+      : null;
+
+    const metrics = this.metrics
+      ? this.metrics.snapshot()
+      : null;
+
+    const operational = this.operationalMonitor
+      ? this.operationalMonitor.assess()
+      : null;
+
+    const healthy =
+      audit.valid !== false &&
+      (!operational || operational.healthy === true);
 
     return {
       healthy,
-      status: healthy ? "healthy" : "audit-integrity-failure",
+      status: healthy ? "healthy" : "operational-health-failure",
       total: records.length,
       counts,
       audit,
+      execution,
+      heartbeat,
+      metrics,
+      operational,
       assessedAt: Date.now()
     };
   }
