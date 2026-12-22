@@ -1,9 +1,9 @@
-
 /*
  * BALABASE NOTIFICATION AUTHORIZATION ADAPTER
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Verifies worker authorization through a trusted provider.
+ * Routes worker authorization through the complete
+ * authorization lifecycle.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -15,32 +15,30 @@ export class DatabaseRestoreRecoveryNotificationAuthorizationAdapter {
       !options.authorizationProvider ||
       typeof options.authorizationProvider.authorize !== "function"
     ) {
-      throw new TypeError("Trusted authorization provider required");
+      throw new TypeError("Authorization lifecycle required");
     }
 
     this.authorizationProvider = options.authorizationProvider;
   }
 
-  async authorize(options = {}) {
-    if (
-      typeof options.principalId !== "string" ||
-      typeof options.resourceId !== "string"
-    ) {
-      throw new TypeError("Worker identity and resource are required");
-    }
-
-    const decision =
+  async authorize(request = {}) {
+    const authorization =
       await this.authorizationProvider.authorize({
-        principalId: options.principalId,
+        principalId: request.principalId,
         action: "notification.worker.execute",
-        resourceId: options.resourceId,
-        operatorReference: options.operatorReference
+        resourceId: request.resourceId,
+        operatorReference: request.operatorReference,
+        projectId: request.projectId
       });
 
-    if (!decision || decision.authorized !== true) {
-      throw new Error("Notification execution authorization denied");
+    if (
+      !authorization ||
+      authorization.authorized !== true ||
+      authorization.consumed !== true
+    ) {
+      throw new Error("Worker authorization denied");
     }
 
-    return decision;
+    return authorization;
   }
 }
