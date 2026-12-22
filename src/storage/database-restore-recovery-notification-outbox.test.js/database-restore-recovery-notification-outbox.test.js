@@ -1,14 +1,13 @@
 
 /*
  * BALABASE DATABASE RESTORE RECOVERY NOTIFICATION OUTBOX TESTS
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 import assert from "node:assert/strict";
-
 import {
   mkdtempSync,
   rmSync,
@@ -25,14 +24,9 @@ import {
 let passed = 0;
 
 function test(name, callback) {
-  try {
-    callback();
-    passed += 1;
-    process.stdout.write(`PASS ${name}\n`);
-  } catch (error) {
-    process.stderr.write(`FAIL ${name}\n`);
-    throw error;
-  }
+  callback();
+  passed += 1;
+  process.stdout.write(`PASS ${name}\n`);
 }
 
 const directory = mkdtempSync(
@@ -48,22 +42,17 @@ try {
     });
 
   test("creates an empty outbox", () => {
-    assert.deepEqual(
-      outbox.getState(),
-      {
-        version: 1,
-        notifications: []
-      }
-    );
+    assert.deepEqual(outbox.getState(), {
+      version: 1,
+      notifications: []
+    });
   });
 
   test("enqueues a notification", () => {
     const result = outbox.enqueue({
       dedupeKey: "incident-001",
       type: "recovery-alert",
-      payload: {
-        message: "Recovery assessment required"
-      }
+      payload: { message: "Recovery assessment required" }
     });
 
     assert.equal(result.created, true);
@@ -74,9 +63,7 @@ try {
     const result = outbox.enqueue({
       dedupeKey: "incident-001",
       type: "recovery-alert",
-      payload: {
-        message: "Duplicate"
-      }
+      payload: { message: "Duplicate" }
     });
 
     assert.equal(result.created, false);
@@ -96,7 +83,6 @@ try {
 
   test("marks a processing notification as sent", () => {
     const record = outbox.list()[0];
-
     const sent = outbox.markSent(record.id);
 
     assert.equal(sent.status, "sent");
@@ -112,7 +98,7 @@ try {
     assert.equal(reopened.list()[0].status, "sent");
   });
 
-  test("rejects invalid notification status filters", () => {
+  test("rejects invalid status filters", () => {
     assert.throws(
       () => outbox.list({ status: "unknown" }),
       /Invalid notification status filter/
@@ -131,10 +117,9 @@ try {
     );
 
     assert.throws(
-      () =>
-        new DatabaseRestoreRecoveryNotificationOutbox({
-          filePath: badPath
-        }),
+      () => new DatabaseRestoreRecoveryNotificationOutbox({
+        filePath: badPath
+      }),
       /Notification outbox state is invalid/
     );
   });
@@ -161,7 +146,40 @@ try {
     );
   });
 
-  process.stdout.write(`\nPassed: ${passed}/10\n`);
+  test("returns the oldest records first when limited", () => {
+    const first = outbox.enqueue({
+      dedupeKey: "limit-first",
+      type: "test",
+      payload: { index: 1 }
+    }).notification;
+
+    outbox.enqueue({
+      dedupeKey: "limit-second",
+      type: "test",
+      payload: { index: 2 }
+    });
+
+    const result = outbox.list({
+      status: "pending",
+      limit: 1
+    });
+
+    assert.equal(result.length, 1);
+    assert.equal(result[0].id, first.id);
+  });
+
+  test("rejects non-JSON payload values", () => {
+    assert.throws(
+      () => outbox.enqueue({
+        dedupeKey: "invalid-payload",
+        type: "test",
+        payload: { value: 1n }
+      }),
+      /JSON serializable/
+    );
+  });
+
+  process.stdout.write(`\nPassed: ${passed}/12\n`);
 } finally {
   rmSync(directory, {
     recursive: true,
