@@ -1,9 +1,10 @@
 
 /*
  * BALABASE NOTIFICATION WORKER EXECUTION STORE
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Persistent worker execution records.
+ * Persistent worker execution records with validated
+ * state transitions and durable file replacement.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -14,11 +15,27 @@ import {
   readFileSync,
   writeFileSync,
   renameSync,
-  mkdirSync
+  mkdirSync,
+  openSync,
+  fsyncSync,
+  closeSync
 } from "node:fs";
 
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+
+function validRecord(record) {
+  return Boolean(
+    record &&
+    typeof record === "object" &&
+    typeof record.executionId === "string" &&
+    record.executionId.length > 0 &&
+    Number.isFinite(record.startedAt) &&
+    ["running", "completed", "failed", "stopped"].includes(
+      record.status
+    )
+  );
+}
 
 export class DatabaseRestoreRecoveryNotificationExecutionStore {
   constructor(options = {}) {
@@ -35,11 +52,12 @@ export class DatabaseRestoreRecoveryNotificationExecutionStore {
   load() {
     if (!existsSync(this.filePath)) return [];
 
-    const parsed = JSON.parse(
-      readFileSync(this.filePath, "utf8")
-    );
+    const parsed = JSON.parse(readFileSync(this.filePath, "utf8"));
 
-    if (!Array.isArray(parsed)) {
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every(validRecord)
+    ) {
       throw new Error("Invalid worker execution store");
     }
 
@@ -50,21 +68,41 @@ export class DatabaseRestoreRecoveryNotificationExecutionStore {
     mkdirSync(dirname(this.filePath), { recursive: true });
 
     const temporary = `${this.filePath}.${randomUUID()}.tmp`;
+    let descriptor;
 
-    writeFileSync(
-      temporary,
-      JSON.stringify(this.records),
-      { flag: "wx", mode: 0o600 }
-    );
+    try {
+      descriptor = openSync(temporary, "wx", 0o600);
 
-    renameSync(temporary, this.filePath);
+      writeFileSync(
+        descriptor,
+        JSON.stringify(this.records),
+        "utf8"
+      );
+
+      fsyncSync(descriptor);
+      closeSync(descriptor);
+      descriptor = undefined;
+
+      renameSync(temporary, this.filePath);
+    } catch (error) {
+      if (descriptor !== undefined) {
+        try {
+          closeSync(descriptor);
+        } catch {}
+      }
+
+      throw error;
+    }
   }
 
   start(record) {
     if (
       !record ||
       typeof record.executionId !== "string" ||
-      !Number.isFinite(record.startedAt)
+      record.executionId.trim().length === 0 ||
+      !Number.isFinite(record.startedAt) ||
+      !Number.isSafeInteger(record.processId) ||
+      record.processId < 1
     ) {
       throw new TypeError("Invalid worker execution record");
     }
@@ -105,9 +143,17 @@ export class DatabaseRestoreRecoveryNotificationExecutionStore {
       throw new Error("Worker execution is not running");
     }
 
+    const status = record.status ?? "completed";
+
+    if (!["completed", "failed", "stopped"].includes(status)) {
+      throw new TypeError("Invalid terminal execution status");
+    }
+
     this.records[index] = {
       ...this.records[index],
       ...record,
+      status,
+      finishedAt: record.finishedAt ?? Date.now(),
       updatedAt: Date.now()
     };
 
@@ -116,12 +162,18 @@ export class DatabaseRestoreRecoveryNotificationExecutionStore {
     return { ...this.records[index] };
   }
 
-  latest() {
-    if (this.records.length === 0) return null;
+  getById(executionId) {
+    const record = this.records.find(
+      item => item.executionId === executionId
+    );
 
-    return {
-      ...this.records[this.records.length - 1]
-    };
+    return record ? { ...record } : null;
+  }
+
+  latest() {
+    return this.records.length
+      ? { ...this.records[this.records.length - 1] }
+      : null;
   }
 
   list(limit = 100) {
