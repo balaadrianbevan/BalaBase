@@ -1,10 +1,10 @@
 
 /*
  * BALABASE NOTIFICATION WORKER COORDINATOR
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Coordinates exclusive worker execution through
- * the incident lock and execution store.
+ * Requires trusted authorization before acquiring
+ * exclusive worker execution ownership.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -14,11 +14,8 @@ import { randomUUID } from "node:crypto";
 
 export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
   constructor(options = {}) {
-    const {
-      lock,
-      executionStore,
-      heartbeat
-    } = options;
+    const { lock, executionStore, heartbeat, authorizationAdapter } =
+      options;
 
     if (
       !lock ||
@@ -46,15 +43,34 @@ export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
       throw new TypeError("A valid heartbeat is required");
     }
 
+    if (
+      !authorizationAdapter ||
+      typeof authorizationAdapter.authorize !== "function"
+    ) {
+      throw new TypeError("Trusted authorization adapter required");
+    }
+
     this.lock = lock;
     this.executionStore = executionStore;
     this.heartbeat = heartbeat;
+    this.authorizationAdapter = authorizationAdapter;
     this.current = null;
   }
 
-  start() {
+  async start(options = {}) {
     if (this.current) {
       throw new Error("This coordinator already owns an execution");
+    }
+
+    const authorization =
+      await this.authorizationAdapter.authorize({
+        principalId: options.principalId,
+        resourceId: options.resourceId,
+        operatorReference: options.operatorReference
+      });
+
+    if (!authorization || authorization.authorized !== true) {
+      throw new Error("Worker authorization denied");
     }
 
     const acquired = this.lock.acquire();
@@ -68,23 +84,32 @@ export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
 
     const executionId = randomUUID();
     const startedAt = Date.now();
+    let executionStarted = false;
+    let heartbeatStarted = false;
 
     try {
       this.executionStore.start({
         executionId,
         startedAt,
-        processId: process.pid
+        processId: process.pid,
+        principalId: options.principalId,
+        authorizationId: authorization.authorizationId
       });
+
+      executionStarted = true;
 
       this.heartbeat.touch({
         executionId,
         timestamp: startedAt
       });
 
+      heartbeatStarted = true;
+
       this.current = {
         executionId,
         token: acquired.token,
-        startedAt
+        startedAt,
+        authorizationId: authorization.authorizationId
       };
 
       return {
@@ -93,9 +118,41 @@ export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
         startedAt
       };
     } catch (error) {
+      const cleanupErrors = [];
+
+      if (heartbeatStarted) {
+        try {
+          this.heartbeat.clear(executionId);
+        } catch (cleanupError) {
+          cleanupErrors.push(cleanupError);
+        }
+      }
+
+      if (executionStarted) {
+        try {
+          this.executionStore.finish({
+            executionId,
+            status: "failed",
+            finishedAt: Date.now(),
+            error: "Worker startup failed"
+          });
+        } catch (cleanupError) {
+          cleanupErrors.push(cleanupError);
+        }
+      }
+
       try {
         this.lock.release();
-      } catch {}
+      } catch (cleanupError) {
+        cleanupErrors.push(cleanupError);
+      }
+
+      if (cleanupErrors.length) {
+        throw new AggregateError(
+          [error, ...cleanupErrors],
+          "Worker startup and cleanup failed"
+        );
+      }
 
       throw error;
     }
@@ -109,7 +166,9 @@ export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
     const inspected = this.lock.inspect();
 
     if (
+      !inspected ||
       !inspected.exists ||
+      !inspected.lock ||
       inspected.lock.token !== this.current.token
     ) {
       throw new Error("Worker ownership verification failed");
@@ -125,7 +184,8 @@ export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
 
     return {
       owned: true,
-      executionId: this.current.executionId
+      executionId: this.current.executionId,
+      authorizationId: this.current.authorizationId
     };
   }
 
@@ -160,11 +220,13 @@ export class DatabaseRestoreRecoveryNotificationWorkerCoordinator {
 
     const released = this.lock.release();
 
-    this.current = null;
-
-    if (!released.released) {
-      throw new Error("Worker execution finished but lock release failed");
+    if (!released || released.released !== true) {
+      throw new Error(
+        "Worker execution finished but lock release failed"
+      );
     }
+
+    this.current = null;
 
     return result;
   }
