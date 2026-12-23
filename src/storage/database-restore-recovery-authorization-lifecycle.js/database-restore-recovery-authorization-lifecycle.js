@@ -1,7 +1,7 @@
 
 /*
  * BALABASE AUTHORIZATION LIFECYCLE
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * Coordinates authorization, verification, revocation,
  * replay prevention and persistent audit recording.
@@ -34,6 +34,10 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
     this.auditRecorder = options.auditRecorder;
     this.requestValidator = options.requestValidator;
     this.clock = options.clock ?? Date.now;
+
+    if (typeof this.clock !== "function") {
+      throw new TypeError("clock must be a function");
+    }
   }
 
   async authorize(request = {}) {
@@ -47,16 +51,23 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       operatorReference: request.operatorReference
     });
 
-    const decision = await this.providerAdapter.authorize(expected);
+    const decision =
+      await this.providerAdapter.authorize(expected);
 
-    if (!decision || decision.authorized !== true) {
+    if (
+      !decision ||
+      decision.authorized !== true ||
+      typeof decision.authorizationId !== "string" ||
+      !decision.authorizationId.trim()
+    ) {
       throw new Error("Authorization denied");
     }
 
-    const verified = await this.authorizationVerifier.verify(
-      decision,
-      expected
-    );
+    const verified =
+      await this.authorizationVerifier.verify(
+        decision,
+        expected
+      );
 
     if (verified !== true) {
       throw new Error("Authorization verification failed");
@@ -66,9 +77,12 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       decision.authorizationId
     );
 
+    const now = this.clock();
+
     if (
+      !Number.isSafeInteger(now) ||
       !Number.isSafeInteger(decision.expiresAt) ||
-      decision.expiresAt <= this.clock()
+      decision.expiresAt <= now
     ) {
       throw new Error("Authorization has expired");
     }
@@ -85,9 +99,21 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       }
     );
 
+    if (consumed !== true) {
+      throw new Error(
+        "Authorization replay claim was not confirmed"
+      );
+    }
+
     await this.revocationStore.assertNotRevoked(
       decision.authorizationId
     );
+
+    const consumedAt = this.clock();
+
+    if (!Number.isSafeInteger(consumedAt)) {
+      throw new Error("Authorization clock is invalid");
+    }
 
     await this.auditRecorder.record({
       eventType: "consumed",
@@ -97,13 +123,14 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       resourceId: expected.resourceId,
       projectId: expected.projectId,
       operatorReference: expected.operatorReference,
-      authorized: true
+      authorized: true,
+      consumedAt
     });
 
     return Object.freeze({
       ...decision,
       consumed: true,
-      consumedAt: this.clock()
+      consumedAt
     });
   }
 
@@ -122,18 +149,27 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       throw new TypeError("operatorReference is required");
     }
 
-    await this.revocationStore.revoke(authorizationId, {
-      operatorReference: options.operatorReference,
-      reason: options.reason ?? "Authorization revoked",
-      evidenceReference: options.evidenceReference ?? null
-    });
+    const reason =
+      options.reason ?? "Authorization revoked";
+
+    const evidenceReference =
+      options.evidenceReference ?? null;
+
+    await this.revocationStore.revoke(
+      authorizationId,
+      {
+        operatorReference: options.operatorReference,
+        reason,
+        evidenceReference
+      }
+    );
 
     await this.auditRecorder.record({
       eventType: "revoked",
       authorizationId,
       operatorReference: options.operatorReference,
-      reason: options.reason ?? "Authorization revoked",
-      evidenceReference: options.evidenceReference ?? null,
+      reason,
+      evidenceReference,
       authorized: false
     });
 
