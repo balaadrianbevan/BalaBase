@@ -1,14 +1,20 @@
-
 /*
  * BALABASE AUTHORIZATION AUDIT RECORDER
- * Version: 1.0.0
- *
- * Records authorization decisions through an
- * injected persistent audit store.
- *
- * Copyright (c) 2026 BALABASE
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
+
+const ALLOWED_FIELDS = new Set([
+  "authorizationId",
+  "principalId",
+  "action",
+  "resourceId",
+  "projectId",
+  "operatorReference",
+  "authorized",
+  "reason",
+  "consumedAt"
+]);
 
 export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
   constructor(options = {}) {
@@ -20,30 +26,49 @@ export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
     }
 
     this.auditStore = options.auditStore;
+    this.clock = options.clock ?? Date.now;
+
+    if (typeof this.clock !== "function") {
+      throw new TypeError("clock must be a function");
+    }
   }
 
-  record(decision = {}) {
-    const allowedFields = [
-      "authorizationId",
-      "principalId",
-      "action",
-      "resourceId",
-      "operatorReference",
-      "authorized",
-      "reason"
-    ];
-
+  async record(decision = {}) {
     const evidence = {};
 
-    for (const field of allowedFields) {
+    for (const field of ALLOWED_FIELDS) {
       if (decision[field] !== undefined) {
-        evidence[field] = decision[field];
+        const value = decision[field];
+
+        if (
+          typeof value !== "string" &&
+          typeof value !== "boolean" &&
+          typeof value !== "number"
+        ) {
+          throw new TypeError(`Invalid audit field: ${field}`);
+        }
+
+        evidence[field] = value;
       }
     }
 
-    evidence.eventType = "authorization-decision";
-    evidence.recordedAt = Date.now();
+    const recordedAt = this.clock();
 
-    return this.auditStore.append(evidence);
+    if (!Number.isSafeInteger(recordedAt)) {
+      throw new Error("Invalid audit clock");
+    }
+
+    evidence.eventType = "authorization-decision";
+    evidence.recordedAt = recordedAt;
+
+    const result = await this.auditStore.append(
+      Object.freeze(evidence)
+    );
+
+    if (result === false || result === null) {
+      throw new Error("Authorization audit persistence failed");
+    }
+
+    return result;
   }
 }
