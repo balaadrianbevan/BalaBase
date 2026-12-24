@@ -1,12 +1,6 @@
-
 /*
  * BALABASE AUTHORIZATION REVOCATION STORE
- * Version: 1.0.0
- *
- * Stores revocation evidence through an injected
- * persistent storage adapter.
- *
- * Copyright (c) 2026 BALABASE
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -21,6 +15,11 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
     }
 
     this.store = options.store;
+    this.clock = options.clock ?? Date.now;
+
+    if (typeof this.clock !== "function") {
+      throw new TypeError("clock must be a function");
+    }
   }
 
   async revoke(authorizationId, evidence = {}) {
@@ -38,22 +37,44 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
       throw new TypeError("Operator reference required");
     }
 
-    const record = {
+    const revokedAt = this.clock();
+
+    if (!Number.isSafeInteger(revokedAt)) {
+      throw new Error("Invalid revocation clock");
+    }
+
+    const record = Object.freeze({
       authorizationId,
       revoked: true,
-      operatorReference: evidence.operatorReference,
-      reason: String(evidence.reason ?? "unspecified"),
-      revokedAt: Date.now()
-    };
+      operatorReference: evidence.operatorReference.trim(),
+      reason: String(evidence.reason ?? "unspecified").slice(0, 500),
+      revokedAt
+    });
 
     await this.store.put(authorizationId, record);
 
-    return record;
+    const persisted = await this.store.get(authorizationId);
+
+    if (
+      !persisted ||
+      persisted.revoked !== true ||
+      persisted.authorizationId !== authorizationId
+    ) {
+      throw new Error("Revocation persistence verification failed");
+    }
+
+    return persisted;
   }
 
   async isRevoked(authorizationId) {
-    const record = await this.store.get(authorizationId);
+    if (
+      typeof authorizationId !== "string" ||
+      !authorizationId.trim()
+    ) {
+      throw new TypeError("Authorization ID required");
+    }
 
+    const record = await this.store.get(authorizationId);
     return Boolean(record && record.revoked === true);
   }
 
