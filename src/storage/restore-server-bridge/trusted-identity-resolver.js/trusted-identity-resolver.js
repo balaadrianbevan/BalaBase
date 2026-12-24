@@ -1,0 +1,67 @@
+/*
+ * BALABASE TRUSTED IDENTITY RESOLVER
+ * Version: 1.0.0
+ * FOR THE GLORY OF YAHUAH
+ */
+
+export class TrustedIdentityResolver {
+  constructor(options = {}) {
+    for (const name of [
+      "authenticate",
+      "authorizeProject",
+      "resolveResourceId"
+    ]) {
+      if (typeof options[name] !== "function") {
+        throw new TypeError(`${name} must be a function`);
+      }
+    }
+
+    this.authenticate = options.authenticate;
+    this.authorizeProject = options.authorizeProject;
+    this.resolveResourceId = options.resolveResourceId;
+  }
+
+  async resolve(request, projectId) {
+    const identity = await this.authenticate(request);
+
+    if (
+      !identity ||
+      typeof identity.principalId !== "string" ||
+      identity.principalId.trim() === ""
+    ) {
+      throw new Error("Authenticated identity is required");
+    }
+
+    const allowed = await this.authorizeProject({
+      principalId: identity.principalId,
+      projectId,
+      action: "database:restore"
+    });
+
+    if (allowed !== true) {
+      throw new Error("Project restore permission denied");
+    }
+
+    const resourceId = await this.resolveResourceId({
+      request,
+      projectId
+    });
+
+    if (
+      typeof resourceId !== "string" ||
+      resourceId.trim() === ""
+    ) {
+      throw new Error("Restore resource could not be resolved");
+    }
+
+    return Object.freeze({
+      principalId: identity.principalId,
+      projectId,
+      resourceId,
+      operatorReference:
+        typeof identity.operatorReference === "string"
+          ? identity.operatorReference
+          : undefined
+    });
+  }
+}
