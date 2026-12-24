@@ -1,6 +1,6 @@
 /*
  * BALABASE AUTHORIZATION REVOCATION STORE
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -57,8 +57,9 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
 
     if (
       !persisted ||
+      persisted.authorizationId !== authorizationId ||
       persisted.revoked !== true ||
-      persisted.authorizationId !== authorizationId
+      persisted.revokedAt !== revokedAt
     ) {
       throw new Error("Revocation persistence verification failed");
     }
@@ -75,6 +76,7 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
     }
 
     const record = await this.store.get(authorizationId);
+
     return Boolean(record && record.revoked === true);
   }
 
