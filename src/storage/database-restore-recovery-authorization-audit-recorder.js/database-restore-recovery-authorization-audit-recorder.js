@@ -1,6 +1,6 @@
 /*
  * BALABASE AUTHORIZATION AUDIT RECORDER
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -13,7 +13,9 @@ const ALLOWED_FIELDS = new Set([
   "operatorReference",
   "authorized",
   "reason",
-  "consumedAt"
+  "consumedAt",
+  "eventType",
+  "revokedAt"
 ]);
 
 export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
@@ -34,6 +36,14 @@ export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
   }
 
   async record(decision = {}) {
+    if (
+      !decision ||
+      typeof decision !== "object" ||
+      Array.isArray(decision)
+    ) {
+      throw new TypeError("Audit decision must be an object");
+    }
+
     const evidence = {};
 
     for (const field of ALLOWED_FIELDS) {
@@ -52,20 +62,30 @@ export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
       }
     }
 
+    if (
+      evidence.eventType !== undefined &&
+      (
+        typeof evidence.eventType !== "string" ||
+        !evidence.eventType.trim()
+      )
+    ) {
+      throw new TypeError("Invalid audit event type");
+    }
+
     const recordedAt = this.clock();
 
     if (!Number.isSafeInteger(recordedAt)) {
       throw new Error("Invalid audit clock");
     }
 
-    evidence.eventType = "authorization-decision";
+    evidence.eventType ??= "authorization-decision";
     evidence.recordedAt = recordedAt;
 
     const result = await this.auditStore.append(
       Object.freeze(evidence)
     );
 
-    if (result === false || result === null) {
+    if (result === false || result === null || result === undefined) {
       throw new Error("Authorization audit persistence failed");
     }
 
