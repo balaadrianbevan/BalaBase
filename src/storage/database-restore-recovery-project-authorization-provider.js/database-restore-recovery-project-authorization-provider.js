@@ -1,29 +1,15 @@
-
 /*
  * BALABASE PROJECT RESTORE AUTHORIZATION PROVIDER
- * Version: 1.0.0
- *
- * Connects database restore authorization to BalaBase's
- * trusted project authorization system.
- *
- * Authorization is deny-by-default.
- * Request-supplied user identities are never trusted.
- *
- * Copyright (c) 2026 BALABASE
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
 import { randomUUID } from "node:crypto";
-
 import {
   getTrustedUserId,
   isTrustedSecurityContext
 } from "../security/security-context.js";
-
-import {
-  PERMISSIONS,
-  hasPermission
-} from "../security/permissions.js";
+import { PERMISSIONS } from "../security/permissions.js";
 
 export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
   constructor(options = {}) {
@@ -31,19 +17,16 @@ export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
       !options.projectAuthorization ||
       typeof options.projectAuthorization.authorize !== "function"
     ) {
-      throw new TypeError(
-        "projectAuthorization.authorize is required"
-      );
-    }
-
-    if (typeof options.clock !== "function" &&
-        options.clock !== undefined) {
-      throw new TypeError("clock must be a function");
+      throw new TypeError("projectAuthorization.authorize is required");
     }
 
     this.projectAuthorization = options.projectAuthorization;
     this.clock = options.clock ?? Date.now;
     this.maximumLifetimeMs = options.maximumLifetimeMs ?? 300000;
+
+    if (typeof this.clock !== "function") {
+      throw new TypeError("clock must be a function");
+    }
 
     if (
       !Number.isSafeInteger(this.maximumLifetimeMs) ||
@@ -51,6 +34,37 @@ export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
     ) {
       throw new TypeError("maximumLifetimeMs must be positive");
     }
+
+    if (!PERMISSIONS?.DATABASE_RESTORE) {
+      throw new Error("Database restore permission is not configured");
+    }
+  }
+
+  async #assertProjectPermission(securityContext, projectId, principalId) {
+    if (!isTrustedSecurityContext(securityContext)) {
+      throw new Error("Trusted security context required");
+    }
+
+    if (getTrustedUserId(securityContext) !== principalId) {
+      throw new Error("Trusted principal mismatch");
+    }
+
+    const access = await this.projectAuthorization.authorize({
+      securityContext,
+      projectId,
+      permission: PERMISSIONS.DATABASE_RESTORE
+    });
+
+    if (
+      !access ||
+      access.authorized !== true ||
+      access.userId !== principalId ||
+      access.projectId !== projectId
+    ) {
+      throw new Error("Project restore permission denied");
+    }
+
+    return true;
   }
 
   async authorize(request = {}) {
@@ -68,7 +82,10 @@ export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
 
     const principalId = getTrustedUserId(securityContext);
 
-    if (!principalId) {
+    if (
+      typeof principalId !== "string" ||
+      !principalId.trim()
+    ) {
       throw new Error("Authenticated principal required");
     }
 
@@ -81,44 +98,30 @@ export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
       throw new Error("Project and resource scope are required");
     }
 
-    if (action !== "database.restore") {
-      throw new Error("Unsupported restore authorization action");
-    }
-
     if (
+      action !== "database.restore" ||
       typeof operatorReference !== "string" ||
       !operatorReference.trim()
     ) {
-      throw new Error("Operator reference is required");
+      throw new Error("Invalid restore authorization request");
     }
 
-    const permission = PERMISSIONS.DATABASE_RESTORE;
-
-    if (!permission) {
-      throw new Error("Database restore permission is not configured");
-    }
-
-    const access = await this.projectAuthorization.authorize({
+    await this.#assertProjectPermission(
       securityContext,
       projectId,
-      permission
-    });
+      principalId
+    );
 
-    if (!access || access.authorized !== true) {
-      throw new Error("Project restore permission denied");
+    const issuedAt = this.clock();
+
+    if (
+      !Number.isSafeInteger(issuedAt) ||
+      !Number.isSafeInteger(issuedAt + this.maximumLifetimeMs)
+    ) {
+      throw new Error("Invalid authorization time range");
     }
 
-    if (access.userId !== principalId || access.projectId !== projectId) {
-      throw new Error("Project authorization scope mismatch");
-    }
-
-    const now = this.clock();
-
-    if (!Number.isSafeInteger(now)) {
-      throw new Error("Invalid authorization clock");
-    }
-
-    const decision = Object.freeze({
+    return Object.freeze({
       authorized: true,
       authorizationId: randomUUID(),
       principalId,
@@ -126,23 +129,17 @@ export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
       resourceId,
       projectId,
       operatorReference,
-      issuedAt: now,
-      expiresAt: now + this.maximumLifetimeMs
+      issuedAt,
+      expiresAt: issuedAt + this.maximumLifetimeMs
     });
-
-    return decision;
   }
 
   async verify(decision, request = {}) {
-    if (!decision || decision.authorized !== true) {
-      return false;
-    }
-
     if (
+      !decision ||
+      decision.authorized !== true ||
       typeof decision.authorizationId !== "string" ||
-      typeof decision.principalId !== "string" ||
-      typeof decision.projectId !== "string" ||
-      typeof decision.resourceId !== "string"
+      !decision.authorizationId.trim()
     ) {
       return false;
     }
@@ -157,14 +154,34 @@ export class DatabaseRestoreRecoveryProjectAuthorizationProvider {
       return false;
     }
 
+    if (
+      !Number.isSafeInteger(decision.issuedAt) ||
+      !Number.isSafeInteger(decision.expiresAt) ||
+      decision.expiresAt <= decision.issuedAt ||
+      decision.expiresAt - decision.issuedAt > this.maximumLifetimeMs
+    ) {
+      return false;
+    }
+
     const now = this.clock();
 
-    return (
-      Number.isSafeInteger(decision.issuedAt) &&
-      Number.isSafeInteger(decision.expiresAt) &&
-      decision.issuedAt <= now &&
-      decision.expiresAt > now &&
-      decision.expiresAt - decision.issuedAt <= this.maximumLifetimeMs
-    );
+    if (
+      !Number.isSafeInteger(now) ||
+      decision.issuedAt > now ||
+      decision.expiresAt <= now
+    ) {
+      return false;
+    }
+
+    try {
+      await this.#assertProjectPermission(
+        request.securityContext,
+        decision.projectId,
+        decision.principalId
+      );
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
