@@ -1,11 +1,6 @@
-
 /*
  * BALABASE AUTHORIZATION REPLAY STORE
- * Version: 1.1.0
- *
- * Prevents reuse of authorization decisions.
- *
- * Copyright (c) 2026 BALABASE
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -15,7 +10,7 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       !options.store ||
       typeof options.store.putIfAbsent !== "function"
     ) {
-      throw new TypeError("store.putIfAbsent is required");
+      throw new TypeError("Atomic persistent store required");
     }
 
     this.store = options.store;
@@ -34,8 +29,11 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       throw new TypeError("authorizationId is required");
     }
 
-    if (!Number.isSafeInteger(options.expiresAt)) {
-      throw new TypeError("expiresAt must be a safe integer");
+    if (
+      !Number.isSafeInteger(options.expiresAt) ||
+      options.expiresAt <= 0
+    ) {
+      throw new TypeError("Valid expiresAt is required");
     }
 
     const claimedAt = this.clock();
@@ -47,15 +45,30 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       throw new Error("Authorization has expired");
     }
 
+    for (const field of [
+      "principalId",
+      "action",
+      "resourceId",
+      "projectId",
+      "operatorReference"
+    ]) {
+      if (
+        typeof options[field] !== "string" ||
+        !options[field].trim()
+      ) {
+        throw new TypeError(`${field} is required`);
+      }
+    }
+
     const record = Object.freeze({
       authorizationId,
       claimedAt,
       expiresAt: options.expiresAt,
-      principalId: options.principalId ?? null,
-      action: options.action ?? null,
-      resourceId: options.resourceId ?? null,
-      projectId: options.projectId ?? null,
-      operatorReference: options.operatorReference ?? null
+      principalId: options.principalId,
+      action: options.action,
+      resourceId: options.resourceId,
+      projectId: options.projectId,
+      operatorReference: options.operatorReference
     });
 
     const inserted = await this.store.putIfAbsent(
