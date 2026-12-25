@@ -1,9 +1,8 @@
-
 /*
  * BALABASE SERVER STORAGE PROVIDER
  * INTEGRATION TESTS
  *
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -28,85 +27,98 @@ const PORT = 4200 + Math.floor(Math.random() * 1000);
 const HOST = "127.0.0.1";
 const BASE_URL = `http://${HOST}:${PORT}`;
 
-const serverProcess = spawn(
-  process.execPath,
-  ["src/api/server.js"],
-  {
-    cwd: process.cwd(),
-    env: {
-      ...process.env,
-
-      PORT: String(PORT),
-      HOST,
-
-      NODE_ENV: "development",
-
-      BALABASE_ALLOWED_ORIGIN: BASE_URL,
-
-      BALABASE_STORAGE_PROVIDER: "sqlite",
-      BALABASE_STORAGE_PROVIDER_ID:
-        "integration-primary",
-
-      BALABASE_DATABASE_PATH:
-        join(directory, "database.sqlite"),
-
-      BALABASE_PROJECTS_PATH:
-        join(directory, "projects.sqlite"),
-
-      BALABASE_FILES_DATABASE_PATH:
-        join(directory, "files.sqlite"),
-
-      BALABASE_FILES_STORAGE_PATH:
-        join(directory, "uploads"),
-
-      BALABASE_FILE_QUOTAS_DATABASE_PATH:
-        join(directory, "quotas.sqlite"),
-
-      BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
-        join(directory, "migration-audit.sqlite")
-    },
-    stdio: ["ignore", "pipe", "pipe"]
-  }
-);
-
 let output = "";
 let errors = "";
+let serverProcess = null;
+let exitPromise = null;
 
-serverProcess.stdout.on("data", data => {
-  output += data.toString();
-});
-
-serverProcess.stderr.on("data", data => {
-  errors += data.toString();
-});
-
-const exitPromise = new Promise(resolve => {
-  serverProcess.once("exit", (code, signal) => {
-    resolve({ code, signal });
+function captureOutput(stream, target) {
+  stream.on("data", data => {
+    if (target === "stdout") {
+      output += data.toString();
+    } else {
+      errors += data.toString();
+    }
   });
-});
+}
+
+function getDiagnostics() {
+  return [
+    "BALABASE SERVER DIAGNOSTICS",
+    `URL: ${BASE_URL}/health`,
+    `Exit code: ${serverProcess?.exitCode}`,
+    `Signal: ${serverProcess?.signalCode}`,
+    "",
+    "STDOUT:",
+    output || "(empty)",
+    "",
+    "STDERR:",
+    errors || "(empty)"
+  ].join("\n");
+}
 
 async function waitForServer() {
+  let lastError = null;
+
   for (let attempt = 0; attempt < 50; attempt++) {
     if (
       serverProcess.exitCode !== null ||
       serverProcess.signalCode !== null
     ) {
       throw new Error(
-        `Server exited unexpectedly.\n${errors}`
+        `Server exited unexpectedly.\n${getDiagnostics()}`
       );
     }
 
     try {
-      return await fetch(`${BASE_URL}/health`);
-    } catch {
+      const response = await fetch(
+        `${BASE_URL}/health`,
+        {
+          signal: AbortSignal.timeout(2000)
+        }
+      );
+
+      return response;
+    } catch (error) {
+      lastError = error;
       await delay(200);
     }
   }
 
   throw new Error(
-    `Server failed to start.\n${output}\n${errors}`
+    [
+      "Server failed to become reachable.",
+      `Last connection error: ${lastError?.stack || lastError}`,
+      getDiagnostics()
+    ].join("\n\n")
   );
+}
+
+async function stopServer() {
+  if (!serverProcess) return;
+
+  if (
+    serverProcess.exitCode !== null ||
+    serverProcess.signalCode !== null
+  ) {
+    return;
+  }
+
+  serverProcess.kill("SIGTERM");
+
+  const result = await Promise.race([
+    exitPromise.then(() => "exited"),
+    delay(5000).then(() => "timeout")
+  ]);
+
+  if (result === "timeout") {
+    serverProcess.kill("SIGKILL");
+
+    await Promise.race([
+      exitPromise,
+      delay(2000)
+    ]);
+  }
 }
 
 async function runTests() {
@@ -126,11 +138,75 @@ async function runTests() {
   }
 
   try {
+    serverProcess = spawn(
+      process.execPath,
+      ["src/api/server.js"],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+
+          PORT: String(PORT),
+          HOST,
+
+          NODE_ENV: "development",
+
+          BALABASE_ALLOWED_ORIGIN: BASE_URL,
+
+          BALABASE_STORAGE_PROVIDER: "sqlite",
+          BALABASE_STORAGE_PROVIDER_ID:
+            "integration-primary",
+
+          BALABASE_DATABASE_PATH:
+            join(directory, "database.sqlite"),
+
+          BALABASE_PROJECTS_PATH:
+            join(directory, "projects.sqlite"),
+
+          BALABASE_FILES_DATABASE_PATH:
+            join(directory, "files.sqlite"),
+
+          BALABASE_FILES_STORAGE_PATH:
+            join(directory, "uploads"),
+
+          BALABASE_FILE_QUOTAS_DATABASE_PATH:
+            join(directory, "quotas.sqlite"),
+
+          BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
+            join(directory, "migration-audit.sqlite")
+        },
+        stdio: ["ignore", "pipe", "pipe"]
+      }
+    );
+
+    captureOutput(serverProcess.stdout, "stdout");
+    captureOutput(serverProcess.stderr, "stderr");
+
+    exitPromise = new Promise(resolve => {
+      serverProcess.once("exit", (code, signal) => {
+        resolve({ code, signal });
+      });
+    });
+
     const response = await waitForServer();
-    const body = await response.json();
+
+    let body;
+
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new Error(
+        `Health endpoint returned invalid JSON: ${error.message}`
+      );
+    }
 
     check("Server starts successfully", () => {
       assert.equal(response.status, 200);
+    });
+
+    check("Health response reports success", () => {
+      assert.equal(body.success, true);
+      assert.equal(body.status, "operational");
     });
 
     check("Database reports healthy connection", () => {
@@ -159,13 +235,11 @@ async function runTests() {
       );
     });
 
-    check("Server health remains operational", () => {
-      assert.equal(body.success, true);
-      assert.equal(body.status, "operational");
-    });
-
     const protectedResponse = await fetch(
-      `${BASE_URL}/api/database/projects/test-project/collections`
+      `${BASE_URL}/api/database/projects/test-project/collections`,
+      {
+        signal: AbortSignal.timeout(5000)
+      }
     );
 
     check("Database API remains protected", () => {
@@ -174,30 +248,34 @@ async function runTests() {
 
   } catch (error) {
     failed++;
+
     console.error("INTEGRATION TEST ERROR:");
     console.error(error);
+
+    console.error("\nFULL SERVER DIAGNOSTICS:");
+    console.error(getDiagnostics());
+
   } finally {
-    if (
-      serverProcess.exitCode === null &&
-      serverProcess.signalCode === null
-    ) {
-      serverProcess.kill("SIGTERM");
+    try {
+      await stopServer();
+    } catch (error) {
+      failed++;
 
-      const result = await Promise.race([
-        exitPromise.then(() => "exited"),
-        delay(5000).then(() => "timeout")
-      ]);
-
-      if (result === "timeout") {
-        serverProcess.kill("SIGKILL");
-        await exitPromise;
-      }
+      console.error("SERVER SHUTDOWN ERROR:");
+      console.error(error);
     }
 
-    await rm(directory, {
-      recursive: true,
-      force: true
-    });
+    try {
+      await rm(directory, {
+        recursive: true,
+        force: true
+      });
+    } catch (error) {
+      failed++;
+
+      console.error("TEMPORARY DIRECTORY CLEANUP ERROR:");
+      console.error(error);
+    }
   }
 
   console.log("\nSTORAGE PROVIDER INTEGRATION RESULTS");
@@ -207,9 +285,10 @@ async function runTests() {
   if (failed > 0) {
     process.exitCode = 1;
   } else {
-    console.log("ALL STORAGE PROVIDER INTEGRATION TESTS PASSED");
+    console.log(
+      "ALL STORAGE PROVIDER INTEGRATION TESTS PASSED"
+    );
   }
 }
 
 await runTests();
-  
