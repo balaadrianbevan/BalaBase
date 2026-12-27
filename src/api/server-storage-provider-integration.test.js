@@ -303,6 +303,7 @@ async function runTests() {
     check("Health response reports success", () => {
       assert.equal(body.success, true);
       assert.equal(body.status, "operational");
+      assert.equal(body.platformRestore.enabled, false);
     });
 
     check("All registered SQLite backup schedulers are visible", () => {
@@ -310,6 +311,7 @@ async function runTests() {
       assert.equal(body.backups.scheduledCount, 7);
       assert.equal(body.backups.targetCount, 7);
       assert.equal(body.backups.scope, "registered_sqlite_databases");
+      assert.equal(body.backups.consistency, "sequential-coordinated-not-atomic");
       assert.equal(body.backups.fileContentsIncluded, true);
       assert.equal(
         body.backups.fileContentsIncluded,
@@ -355,6 +357,15 @@ async function runTests() {
 
     check("Database API remains protected", () => {
       assert.equal(protectedResponse.status, 401);
+    });
+
+    const platformBackupSetResponse = await requestHttp(
+      `${BASE_URL}/api/platform/database/backup-sets/latest`,
+      5000
+    );
+
+    check("Platform backup-set discovery remains disabled by default", () => {
+      assert.equal(platformBackupSetResponse.status, 503);
     });
 
   } catch (error) {
