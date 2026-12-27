@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -45,14 +45,11 @@ function createFixture() {
   backupDb.prepare("INSERT INTO stored_files (stored_name, size) VALUES (?, ?)").run(storedName, data.length);
   backupDb.close();
 
-  const digest = createHash("sha256").update(requireFile(databaseBackupPath)).digest("hex");
+  const digest = createHash("sha256").update(readFileSync(databaseBackupPath)).digest("hex");
   const service = new DatabaseFileStorageBackupService({ storagePath, backupDirectory });
   return { root, storagePath, backupDirectory, databaseBackupPath, storedName, data, digest, service };
 }
 
-function requireFile(path) {
-  return require("node:fs").readFileSync(path);
-}
 
 test("creates and verifies a file snapshot from database metadata", () => {
   const f = createFixture();
