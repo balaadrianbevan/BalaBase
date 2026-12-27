@@ -12,7 +12,7 @@ The current codebase and automated suites cover:
 - Project-scoped owner/editor/viewer authorization and deny-by-default checks.
 - Origin validation for protected cookie operations.
 - Authentication and file-storage rate limiting.
-- File-storage quota enforcement, integrity checks, and reconciliation.
+- File-storage quota enforcement, integrity checks, reconciliation, and verified backup-snapshot restoration that refuses existing or overlapping destinations.
 - SQLite foreign-key enforcement and configured durability verification.
 - Transaction serialization, rollback/failure containment, and connection lifecycle checks.
 - Explicit authorization, request/resource binding, replay prevention, revocation, and persistent audit controls for restore workflows.
