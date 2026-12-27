@@ -1,89 +1,86 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TigrisRemoteRecoveryCoordinator } from "./tigris-remote-recovery-coordinator.js";
+import { TigrisRemoteRecoveryWorkspaceManager } from "./tigris-remote-recovery-workspace-manager.js";
 
-const request = root => ({
+const request = () => ({
   snapshotId: "12345678-1234-1234-1234-123456789abc",
   databaseBackupKey: "database/file-metadata/backup.sqlite",
-  databaseBackupSha256: "a".repeat(64),
-  databaseDestinationPath: join(root, "metadata.sqlite"),
-  fileDestinationPath: join(root, "files")
+  databaseBackupSha256: "a".repeat(64)
 });
-const authorization = {
-  authorizationId: "authorization-1",
-  principalId: "operator-1",
-  projectId: "project-1"
-};
+const authorization = { authorizationId: "authorization-1", principalId: "operator-1", projectId: "project-1" };
 
-test("restores the paired file metadata database and file snapshot without cutover", async () => {
+function createHarness(serviceOverrides = {}) {
   const root = mkdtempSync(join(tmpdir(), "balabase-tigris-coordinator-"));
+  const workspaceManager = new TigrisRemoteRecoveryWorkspaceManager({ rootDirectory: join(root, "restore-staging") });
   const calls = [];
-  const service = {
+  const restoreService = {
     async restoreDatabase(input) {
       calls.push(["database", input]);
       writeFileSync(input.destinationPath, "verified database");
-      return { success: true, isolated: true, sha256: input.expectedSha256 };
+      return { success: true, isolated: true, sha256: input.expectedSha256, sizeBytes: 18, integrityCheck: "ok", requiredTablesPresent: true, foreignKeyErrors: [] };
     },
     async restoreFileSnapshot(input) {
       calls.push(["files", input]);
-      return {
-        success: true, verified: true, isolated: true,
-        databaseBackupKey: input.databaseBackupKey,
-        databaseBackupSha256: input.databaseBackupSha256
-      };
-    }
+      mkdirSync(input.destinationPath, { mode: 0o700 });
+      return { success: true, verified: true, isolated: true, databaseBackupKey: input.databaseBackupKey, databaseBackupSha256: input.databaseBackupSha256, fileCount: 1, totalBytes: 32 };
+    },
+    ...serviceOverrides
   };
+  return { root, workspaceManager, calls, coordinator: new TigrisRemoteRecoveryCoordinator({ restoreService, workspaceManager }) };
+}
+
+test("restores paired database and file snapshot in a generated isolated workspace", async () => {
+  const h = createHarness();
   try {
-    const coordinator = new TigrisRemoteRecoveryCoordinator({ restoreService: service });
-    const result = await coordinator.restore({ request: request(root), authorization });
+    const result = await h.coordinator.restore({ request: request(), authorization });
     assert.equal(result.success, true);
     assert.equal(result.isolated, true);
     assert.equal(result.cutoverPerformed, false);
-    assert.deepEqual(calls.map(call => call[0]), ["database", "files"]);
-    assert.deepEqual(calls[0][1].requiredTables, ["stored_files"]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+    assert.match(result.restoreWorkspaceId, /^restore-[A-Za-z0-9_-]{6}$/);
+    assert.deepEqual(h.calls.map(call => call[0]), ["database", "files"]);
+    assert.deepEqual(h.calls[0][1].requiredTables, ["stored_files"]);
+    assert.equal("destinationPath" in result.database, false);
+    assert.equal(existsSync(join(h.workspaceManager.rootDirectory, result.restoreWorkspaceId)), true);
+  } finally { rmSync(h.root, { recursive: true, force: true }); }
 });
 
-test("removes the isolated database if paired file restoration fails", async () => {
-  const root = mkdtempSync(join(tmpdir(), "balabase-tigris-coordinator-"));
-  const input = request(root);
-  const service = {
-    async restoreDatabase(options) {
-      writeFileSync(options.destinationPath, "verified database");
-      return { success: true, isolated: true, sha256: options.expectedSha256 };
+test("cleans the generated workspace if paired file restoration fails", async () => {
+  let databasePath;
+  const h = createHarness({
+    async restoreDatabase(input) {
+      databasePath = input.destinationPath;
+      writeFileSync(input.destinationPath, "verified database");
+      return { success: true, isolated: true, sha256: input.expectedSha256 };
     },
     async restoreFileSnapshot() { throw new Error("file retrieval failed"); }
-  };
-  try {
-    const coordinator = new TigrisRemoteRecoveryCoordinator({ restoreService: service });
-    await assert.rejects(coordinator.restore({ request: input, authorization }), /file retrieval failed/);
-    assert.equal(existsSync(input.databaseDestinationPath), false);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("rejects missing trusted authorization and overlapping destinations before remote access", async () => {
-  const root = mkdtempSync(join(tmpdir(), "balabase-tigris-coordinator-"));
-  let calls = 0;
-  const coordinator = new TigrisRemoteRecoveryCoordinator({
-    restoreService: {
-      async restoreDatabase() { calls += 1; },
-      async restoreFileSnapshot() { calls += 1; }
-    }
   });
   try {
-    await assert.rejects(coordinator.restore({ request: request(root) }), /authorization ID/);
-    const overlap = request(root);
-    overlap.fileDestinationPath = join(root, "metadata.sqlite", "files");
-    await assert.rejects(coordinator.restore({ request: overlap, authorization }), /non-overlapping/);
-    assert.equal(calls, 0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+    await assert.rejects(h.coordinator.restore({ request: request(), authorization }), /file retrieval failed/);
+    assert.equal(existsSync(databasePath), false);
+    assert.equal(readdirSync(h.workspaceManager.rootDirectory).length, 0);
+  } finally { rmSync(h.root, { recursive: true, force: true }); }
+});
+
+test("rejects missing authorization before creating a workspace or contacting storage", async () => {
+  const h = createHarness();
+  try {
+    await assert.rejects(h.coordinator.restore({ request: request() }), /Consumed authorization ID/);
+    assert.equal(h.calls.length, 0);
+    assert.equal(readdirSync(h.workspaceManager.rootDirectory).length, 0);
+  } finally { rmSync(h.root, { recursive: true, force: true }); }
+});
+
+test("rejects client-controlled destination paths before remote access", async () => {
+  const h = createHarness();
+  try {
+    await assert.rejects(h.coordinator.restore({
+      request: { ...request(), databaseDestinationPath: "/tmp/attacker.sqlite" },
+      authorization
+    }), /Unsupported remote recovery field/);
+    assert.equal(h.calls.length, 0);
+  } finally { rmSync(h.root, { recursive: true, force: true }); }
 });

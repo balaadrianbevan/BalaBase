@@ -1,28 +1,47 @@
 /*
  * BALABASE TIGRIS REMOTE RECOVERY COORDINATOR
- * Version: 1.0.0
- * Coordinates paired database and file-content recovery into isolated paths.
+ * Version: 1.1.0
+ * Coordinates paired database and file recovery in server-owned workspaces.
  * FOR THE GLORY OF YAHUAH
  */
-import { existsSync, rmSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-
 const DATABASE_KEY = /^database\/file-metadata\/[A-Za-z0-9._-]+\.sqlite$/;
 const SNAPSHOT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/i;
+const REQUEST_FIELDS = new Set(["snapshotId", "databaseBackupKey", "databaseBackupSha256"]);
 
-function contains(root, candidate) {
-  const rel = relative(root, candidate);
-  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
-}
-function overlaps(left, right) {
-  return contains(left, right) || contains(right, left);
-}
 function requireText(value, label) {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new TypeError(label + " is required.");
+  if (typeof value !== "string" || value.trim() === "") throw new TypeError(label + " is required.");
+  return value.trim();
+}
+function validateRequest(request) {
+  if (!request || typeof request !== "object" || Array.isArray(request)) throw new TypeError("A remote recovery request is required.");
+  for (const key of Object.keys(request)) {
+    if (!REQUEST_FIELDS.has(key)) throw new Error("Unsupported remote recovery field: " + key);
   }
-  return value;
+  if (!SNAPSHOT_ID.test(request.snapshotId ?? "")) throw new TypeError("A valid file snapshot ID is required.");
+  if (!DATABASE_KEY.test(request.databaseBackupKey ?? "")) throw new TypeError("A file-metadata database backup key is required.");
+  if (!SHA256.test(request.databaseBackupSha256 ?? "")) throw new TypeError("A trusted database backup SHA-256 is required.");
+  return Object.freeze({
+    snapshotId: request.snapshotId,
+    databaseBackupKey: request.databaseBackupKey,
+    databaseBackupSha256: request.databaseBackupSha256.toLowerCase()
+  });
+}
+function validateAuthorization(authorization) {
+  return Object.freeze({
+    authorizationId: requireText(authorization?.authorizationId, "Consumed authorization ID"),
+    principalId: requireText(authorization?.principalId, "Trusted principal ID"),
+    projectId: requireText(authorization?.projectId, "Trusted project ID")
+  });
+}
+function validateWorkspace(workspace) {
+  if (!workspace || typeof workspace.id !== "string" ||
+      !/^restore-[A-Za-z0-9_-]{6}$/.test(workspace.id) ||
+      typeof workspace.databaseDestinationPath !== "string" ||
+      typeof workspace.fileDestinationPath !== "string") {
+    throw new Error("Restore workspace manager returned an invalid workspace.");
+  }
+  return workspace;
 }
 
 export class TigrisRemoteRecoveryCoordinator {
@@ -31,79 +50,67 @@ export class TigrisRemoteRecoveryCoordinator {
         typeof options.restoreService?.restoreFileSnapshot !== "function") {
       throw new TypeError("A paired Tigris remote restore service is required.");
     }
+    if (typeof options.workspaceManager?.create !== "function" ||
+        typeof options.workspaceManager?.cleanup !== "function") {
+      throw new TypeError("A server-owned restore workspace manager is required.");
+    }
     this.restoreService = options.restoreService;
+    this.workspaceManager = options.workspaceManager;
   }
 
   async restore(input = {}) {
-    const request = input.request ?? {};
-    const authorization = input.authorization ?? {};
-    const authorizationId = requireText(authorization.authorizationId, "Consumed authorization ID");
-    requireText(authorization.principalId, "Trusted principal ID");
-    requireText(authorization.projectId, "Trusted project ID");
-
-    if (!SNAPSHOT_ID.test(request.snapshotId ?? "")) {
-      throw new TypeError("A valid file snapshot ID is required.");
-    }
-    if (!DATABASE_KEY.test(request.databaseBackupKey ?? "")) {
-      throw new TypeError("A file-metadata database backup key is required.");
-    }
-    if (!SHA256.test(request.databaseBackupSha256 ?? "")) {
-      throw new TypeError("A trusted database backup SHA-256 is required.");
-    }
-
-    const databaseBackupSha256 = request.databaseBackupSha256.toLowerCase();
-    const databaseDestinationPath = resolve(requireText(request.databaseDestinationPath, "Database restore destination"));
-    const fileDestinationPath = resolve(requireText(request.fileDestinationPath, "File restore destination"));
-    if (overlaps(databaseDestinationPath, fileDestinationPath)) {
-      throw new Error("Database and file restore destinations must be separate and non-overlapping.");
-    }
-    if (existsSync(databaseDestinationPath) || existsSync(fileDestinationPath)) {
-      throw new Error("Both isolated restore destinations must be new and empty.");
-    }
-
-    let databaseResult;
+    const request = validateRequest(input.request);
+    const authorization = validateAuthorization(input.authorization);
+    // Destination paths are generated by the server only after authorization.
+    const workspace = validateWorkspace(this.workspaceManager.create());
     try {
-      databaseResult = await this.restoreService.restoreDatabase({
+      const databaseResult = await this.restoreService.restoreDatabase({
         key: request.databaseBackupKey,
-        expectedSha256: databaseBackupSha256,
-        destinationPath: databaseDestinationPath,
+        expectedSha256: request.databaseBackupSha256,
+        destinationPath: workspace.databaseDestinationPath,
         requiredTables: ["stored_files"]
       });
       if (databaseResult?.success !== true ||
-          databaseResult.sha256 !== databaseBackupSha256 ||
+          databaseResult.sha256 !== request.databaseBackupSha256 ||
           databaseResult.isolated !== true) {
         throw new Error("Paired file-metadata database restore was not verified.");
       }
-
       const fileResult = await this.restoreService.restoreFileSnapshot({
         snapshotId: request.snapshotId,
         databaseBackupKey: request.databaseBackupKey,
-        databaseBackupSha256,
-        destinationPath: fileDestinationPath
+        databaseBackupSha256: request.databaseBackupSha256,
+        destinationPath: workspace.fileDestinationPath
       });
       if (fileResult?.success !== true ||
           fileResult.verified !== true ||
           fileResult.isolated !== true ||
           fileResult.databaseBackupKey !== request.databaseBackupKey ||
-          fileResult.databaseBackupSha256 !== databaseBackupSha256) {
+          fileResult.databaseBackupSha256 !== request.databaseBackupSha256) {
         throw new Error("Paired file-content restore was not verified against the metadata database.");
       }
-
       return Object.freeze({
         success: true,
         isolated: true,
         cutoverPerformed: false,
-        authorizationId,
-        database: databaseResult,
-        files: fileResult
+        restoreWorkspaceId: workspace.id,
+        authorizationId: authorization.authorizationId,
+        database: Object.freeze({
+          key: request.databaseBackupKey,
+          sha256: databaseResult.sha256,
+          sizeBytes: databaseResult.sizeBytes,
+          integrityCheck: databaseResult.integrityCheck,
+          requiredTablesPresent: databaseResult.requiredTablesPresent,
+          foreignKeyErrors: databaseResult.foreignKeyErrors
+        }),
+        files: Object.freeze({
+          snapshotId: request.snapshotId,
+          fileCount: fileResult.fileCount,
+          totalBytes: fileResult.totalBytes,
+          verified: true
+        })
       });
     } catch (error) {
-      if (existsSync(fileDestinationPath)) {
-        try { rmSync(fileDestinationPath, { recursive: true, force: true }); } catch {}
-      }
-      if (databaseResult?.success === true && existsSync(databaseDestinationPath)) {
-        try { rmSync(databaseDestinationPath, { force: true }); } catch {}
-      }
+      try { this.workspaceManager.cleanup(workspace.id); } catch {}
       throw error;
     }
   }
