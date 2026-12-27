@@ -34,10 +34,8 @@ function fixture() {
 
       authorizationVerifier: {
         verify() {
-          return {
-            authorized: true,
-            reasons: []
-          };
+          // The lifecycle contract requires strict boolean verification.
+          return true;
         }
       },
 
