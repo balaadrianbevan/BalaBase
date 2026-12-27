@@ -149,7 +149,7 @@ try {
 
     assert.equal(
       coordinatedOutbox.getById(result.notification.id).status,
-      "pending"
+      "failed"
     );
   });
 
