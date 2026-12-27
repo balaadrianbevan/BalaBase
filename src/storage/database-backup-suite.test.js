@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -71,7 +72,7 @@ test("supports upload-only remote storage while remote retention remains disable
   const directory=mkdtempSync(join(tmpdir(),"balabase-backup-suite-upload-only-"));
   const path=join(directory,"core.sqlite"),database=createDatabase(path,"core");
   const uploads=[];
-  const objectStorage={async putObject({key,body}){const bytes=Buffer.from(body);uploads.push({key,bytes});return{key,sizeBytes:bytes.length,sha256:"not-used-by-suite-test"};}};
+  const objectStorage={async putObject({key,body}){const bytes=Buffer.from(body);uploads.push({key,bytes});return{key,sizeBytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};}};
   const suite=createDatabaseBackupSuite({backupDirectory:join(directory,"backups"),objectStorage,environment:{BALABASE_BACKUP_ENABLED:"true"},targets:[{id:"core",adapter:{database},sourcePath:path}]});
   try {
     const result=await suite.runOnce();
