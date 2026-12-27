@@ -29,3 +29,11 @@ test("keeps project restore rate limits scoped separately", () => {
   assert.equal(limit.check(req).limited, false);
   assert.equal(limit.check(req).limited, true);
 });
+
+test("rate limits latest backup-set discovery for platform operators", () => {
+  const limit = limiter(1);
+  const req = { method: "GET", url: "/api/platform/database/backup-sets/latest", socket: { remoteAddress: "127.0.0.1" } };
+  assert.equal(limit.getRoute(req), "platform-backup-set-read");
+  assert.equal(limit.check(req).limited, false);
+  assert.equal(limit.check(req).limited, true);
+});

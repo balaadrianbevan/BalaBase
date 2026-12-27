@@ -5,6 +5,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { configureSQLiteDurability } from "../sqlite-durability-policy.js";

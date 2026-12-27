@@ -96,3 +96,10 @@ A green CI run verifies automated repository behavior. A live health response ve
 | Independent security review | Not completed. CodeQL is automated static analysis, not an independent application or infrastructure review. |
 
 **Acceptance decision:** Phase 1 is not yet production-accepted. Automated implementation tests and CodeQL are passing, but live deployment identity, authenticated end-to-end verification, durable restore evidence, and independent security review remain outstanding.
+
+
+## Coordinated platform recovery implementation update
+
+The backup suite now schedules registered targets as one sequential cycle and publishes a read-after-write-verified remote backup-set manifest when every database and the paired file snapshot are verified. The manifest explicitly records `atomicSnapshot: false`; these separate SQLite backups are not a transactionally atomic cross-database point-in-time snapshot. The platform recovery coordinator consumes the manifest by ID and SHA-256, verifies complete registered-target coverage and the paired file-manifest digest, restores each database with target-specific schema checks, restores paired file contents, and leaves all results isolated without cutover.
+
+The native server now has a separate platform operator restore route and an operator-only latest-backup-set discovery route. Both remain disabled unless explicitly enabled. This implementation still requires CI on the latest commit, staging deployment verification, a durable persistent-storage restore drill, and independent security review before Phase 1 release acceptance.

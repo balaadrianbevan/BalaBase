@@ -29,11 +29,7 @@ export class BalaBaseRestoreRateLimit {
   }
 
   getRoute(request) {
-    if (
-      !request ||
-      request.method !== "POST" ||
-      typeof request.url !== "string"
-    ) {
+    if (!request || typeof request.url !== "string") {
       return null;
     }
 
@@ -43,6 +39,15 @@ export class BalaBaseRestoreRateLimit {
     } catch {
       return null;
     }
+
+    if (
+      request.method === "GET" &&
+      pathname === "/api/platform/database/backup-sets/latest"
+    ) {
+      return "platform-backup-set-read";
+    }
+
+    if (request.method !== "POST") return null;
 
     if (pathname === "/api/platform/database/restore") {
       return "platform";
