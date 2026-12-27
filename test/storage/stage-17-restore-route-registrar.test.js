@@ -7,13 +7,15 @@ import {
 
 test("registers restore route with security middleware first", () => {
   const calls = [];
+  const authenticationMiddleware = (_request, _response, next) => next();
+  const permissionMiddleware = (_request, _response, next) => next();
 
   const registrar = new Stage17RestoreRouteRegistrar({
     controller: {
       handle: () => "restore-controller"
     },
-    authenticationMiddleware: "authentication",
-    permissionMiddleware: "permission"
+    authenticationMiddleware,
+    permissionMiddleware
   });
 
   const app = {
@@ -30,8 +32,8 @@ test("registers restore route with security middleware first", () => {
     calls[0][0],
     "/api/database/restore/recovery"
   );
-  assert.equal(calls[0][1], "authentication");
-  assert.equal(calls[0][2], "permission");
+  assert.equal(calls[0][1], authenticationMiddleware);
+  assert.equal(calls[0][2], permissionMiddleware);
   assert.equal(calls[0][3], "restore-controller");
 });
 
@@ -54,6 +56,26 @@ test("supports an explicitly configured route path", () => {
   });
 
   assert.equal(registeredPath, "/internal/restore");
+});
+
+test("rejects missing or non-function security middleware", () => {
+  const controller = {
+    handle: () => () => {}
+  };
+
+  assert.throws(
+    () => new Stage17RestoreRouteRegistrar({ controller }),
+    /Authentication and permission middleware are required/
+  );
+
+  assert.throws(
+    () => new Stage17RestoreRouteRegistrar({
+      controller,
+      authenticationMiddleware: "authentication",
+      permissionMiddleware: () => {}
+    }),
+    /Authentication and permission middleware are required/
+  );
 });
 
 test("rejects an incompatible application", () => {
