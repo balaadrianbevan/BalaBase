@@ -64,3 +64,8 @@ A production recovery drill is an environment-specific activity. Record the reco
 The file-content restore helper is deliberately a staging operation. It verifies the snapshot and its paired metadata database before creating a new target directory. It refuses existing destinations and refuses destinations that overlap the source file-storage directory, backup directory, or snapshot directory. Each copied file is checked again for its recorded size and SHA-256 digest. A failed copy removes the incomplete target directory.
 
 This helper does not atomically replace a running file-storage directory and does not by itself restore the paired SQLite database. Restore both into isolated paths, verify them together, and only then perform a separately approved deployment cutover. A CI pass is not a substitute for that real restore drill.
+
+
+## Latest staging verification — 2026-12-27
+
+The latest PR-head workflow [#972](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856472) passed the complete registered `npm test` chain and then contacted the live staging URL. The `/health` endpoint returned HTTP 200 with `status: operational`. This is a live health check, not a restore drill. Render Free's ephemeral filesystem cannot serve as durable backup storage, so the isolated database-and-file restore drill on persistent storage remains outstanding.
