@@ -181,7 +181,9 @@ export class DatabaseBackupManifest {
 
     // IMPORTANT: Wait for real SQLite verification.
     const verification =
-      await verifySQLiteBackup(backupPath);
+      await verifySQLiteBackup(backupPath, {
+        requiredTables: options.requiredTables
+      });
 
     if (!verification.valid) {
       throw new Error(
