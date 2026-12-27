@@ -1,12 +1,6 @@
-
 /*
- * BALABASE DATABASE RESTORE RECOVERY AUTHORIZATION ENFORCER
+ * BALABASE RESTORE RECOVERY AUTHORIZATION ENFORCER
  * Version: 1.0.0
- *
- * Bridges trusted project authorization to restore execution.
- * Fails closed when identity, scope or authorization is invalid.
- *
- * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -14,141 +8,153 @@ export class DatabaseRestoreRecoveryAuthorizationEnforcer {
   constructor(options = {}) {
     const {
       provider,
-      securityContextAuthenticator,
-      maximumLifetimeMs = 300000
+      revocationStorage,
+      replayStorage,
+      auditRecorder,
+      permissionPolicy,
+      requestValidator,
+      decisionValidator,
+      resourceScopeValidator,
+      clock = () => Date.now()
     } = options;
 
-    if (
-      !provider ||
-      typeof provider.authorize !== "function" ||
-      typeof provider.verify !== "function"
-    ) {
-      throw new TypeError("A valid authorization provider is required.");
+    if (!provider || typeof provider.authorize !== "function") {
+      throw new TypeError("Authorization provider is required.");
     }
 
     if (
-      !securityContextAuthenticator ||
-      typeof securityContextAuthenticator.authenticateSession !==
-        "function"
+      !revocationStorage ||
+      typeof revocationStorage.get !== "function"
     ) {
-      throw new TypeError("A trusted security context authenticator is required.");
+      throw new TypeError("Revocation storage is required.");
     }
 
     if (
-      !Number.isSafeInteger(maximumLifetimeMs) ||
-      maximumLifetimeMs <= 0
+      !replayStorage ||
+      typeof replayStorage.putIfAbsent !== "function"
     ) {
-      throw new TypeError("Invalid authorization lifetime.");
+      throw new TypeError("Replay storage is required.");
+    }
+
+    if (!auditRecorder || typeof auditRecorder.record !== "function") {
+      throw new TypeError("Audit recorder is required.");
+    }
+
+    if (!permissionPolicy || typeof permissionPolicy.allows !== "function") {
+      throw new TypeError("Permission policy is required.");
     }
 
     this.provider = provider;
-    this.securityContextAuthenticator = securityContextAuthenticator;
-    this.maximumLifetimeMs = maximumLifetimeMs;
+    this.revocationStorage = revocationStorage;
+    this.replayStorage = replayStorage;
+    this.auditRecorder = auditRecorder;
+    this.permissionPolicy = permissionPolicy;
+    this.requestValidator = requestValidator;
+    this.decisionValidator = decisionValidator;
+    this.resourceScopeValidator = resourceScopeValidator;
+    this.clock = clock;
   }
 
   async enforce(request = {}) {
-    const {
-      sessionToken,
-      projectId,
-      resourceId,
-      operatorReference
-    } = request;
+    try {
+      this.requestValidator?.validate(request);
 
-    if (
-      typeof sessionToken !== "string" ||
-      !sessionToken.trim()
-    ) {
-      throw new Error("Authenticated session is required.");
-    }
+      const policyAllowed = await this.permissionPolicy.allows({
+        principalId: request.principalId,
+        action: "database.restore",
+        resourceId: request.resourceId,
+        projectId: request.projectId
+      });
 
-    if (
-      typeof projectId !== "string" ||
-      !projectId.trim() ||
-      typeof resourceId !== "string" ||
-      !resourceId.trim()
-    ) {
-      throw new Error("Restore project and resource scope are required.");
-    }
+      if (policyAllowed !== true) {
+        throw new Error("Permission policy denied database restore.");
+      }
 
-    if (
-      typeof operatorReference !== "string" ||
-      !operatorReference.trim()
-    ) {
-      throw new Error("Restore operator reference is required.");
-    }
+      this.resourceScopeValidator?.validate({
+        requestedResourceId: request.resourceId,
+        decisionResourceId: request.resourceId,
+        projectId: request.projectId
+      });
 
-    const securityContext =
-      await this.securityContextAuthenticator.authenticateSession(
-        sessionToken
+      const decision = await this.provider.authorize({
+        ...request,
+        action: "database.restore"
+      });
+
+      this.decisionValidator?.validate(decision);
+
+      const verified = await this.provider.verify(decision, {
+        ...request,
+        action: "database.restore"
+      });
+
+      if (verified !== true) {
+        throw new Error("Authorization decision verification failed.");
+      }
+
+      const revoked = await this.revocationStorage.get(
+        decision.authorizationId
       );
 
-    if (!securityContext) {
-      throw new Error("Trusted authentication failed.");
+      if (revoked) {
+        throw new Error("Authorization has been revoked.");
+      }
+
+      const now = this.clock();
+
+      if (
+        !Number.isSafeInteger(now) ||
+        decision.expiresAt <= now
+      ) {
+        throw new Error("Authorization decision has expired.");
+      }
+
+      const replayAccepted = await this.replayStorage.putIfAbsent(
+        decision.authorizationId,
+        decision.expiresAt
+      );
+
+      if (replayAccepted !== true) {
+        throw new Error("Authorization replay was detected.");
+      }
+
+      this.auditRecorder.record({
+        eventType: "restore.authorization.accepted",
+        authorizationId: decision.authorizationId,
+        principalId: decision.principalId,
+        resourceId: decision.resourceId,
+        evidence: {
+          projectId: decision.projectId,
+          action: decision.action,
+          issuedAt: decision.issuedAt,
+          expiresAt: decision.expiresAt
+        }
+      });
+
+      return Object.freeze({
+        authorized: true,
+        authorizationId: decision.authorizationId,
+        principalId: decision.principalId,
+        projectId: decision.projectId,
+        resourceId: decision.resourceId,
+        expiresAt: decision.expiresAt
+      });
+    } catch (error) {
+      try {
+        this.auditRecorder.record({
+          eventType: "restore.authorization.denied",
+          principalId: request.principalId ?? null,
+          resourceId: request.resourceId ?? null,
+          evidence: {
+            reason: String(error?.message ?? "Authorization failed")
+              .slice(0, 500)
+          }
+        });
+      } catch {
+        // An audit failure must never turn a denied request into approval.
+      }
+
+      throw error;
     }
-
-    const principalId = securityContext.userId;
-
-    if (
-      typeof principalId !== "string" ||
-      !principalId.trim()
-    ) {
-      throw new Error("Authenticated principal is unavailable.");
-    }
-
-    const authorizationRequest = {
-      securityContext,
-      principalId,
-      projectId,
-      resourceId,
-      action: "database.restore",
-      operatorReference
-    };
-
-    const decision = await this.provider.authorize(
-      authorizationRequest
-    );
-
-    if (
-      !decision ||
-      decision.authorized !== true ||
-      decision.principalId !== principalId ||
-      decision.projectId !== projectId ||
-      decision.resourceId !== resourceId
-    ) {
-      throw new Error("Restore authorization denied.");
-    }
-
-    const verified = await this.provider.verify(
-      decision,
-      authorizationRequest
-    );
-
-    if (verified !== true) {
-      throw new Error("Restore authorization verification failed.");
-    }
-
-    const now = Date.now();
-
-    if (
-      !Number.isSafeInteger(decision.issuedAt) ||
-      !Number.isSafeInteger(decision.expiresAt) ||
-      decision.expiresAt <= now ||
-      decision.expiresAt - decision.issuedAt >
-        this.maximumLifetimeMs
-    ) {
-      throw new Error("Restore authorization has expired or is invalid.");
-    }
-
-    return Object.freeze({
-      authorized: true,
-      authorizationId: decision.authorizationId,
-      principalId,
-      projectId,
-      resourceId,
-      action: decision.action,
-      operatorReference,
-      issuedAt: decision.issuedAt,
-      expiresAt: decision.expiresAt
-    });
   }
 }
