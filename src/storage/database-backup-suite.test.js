@@ -67,6 +67,22 @@ test("backs up every registered SQLite store and reports exact coverage", async 
   }
 });
 
+test("supports upload-only remote storage while remote retention remains disabled", async () => {
+  const directory=mkdtempSync(join(tmpdir(),"balabase-backup-suite-upload-only-"));
+  const path=join(directory,"core.sqlite"),database=createDatabase(path,"core");
+  const uploads=[];
+  const objectStorage={async putObject({key,body}){const bytes=Buffer.from(body);uploads.push({key,bytes});return{key,sizeBytes:bytes.length,sha256:"not-used-by-suite-test"};}};
+  const suite=createDatabaseBackupSuite({backupDirectory:join(directory,"backups"),objectStorage,environment:{BALABASE_BACKUP_ENABLED:"true"},targets:[{id:"core",adapter:{database},sourcePath:path}]});
+  try {
+    const result=await suite.runOnce();
+    assert.equal(result.success,true,JSON.stringify(result.errors));
+    assert.equal(uploads.length,1);
+    assert.equal(suite.getStatus().persistentStorageConfigured,true);
+    assert.equal(suite.getStatus().remoteRetentionEnabled,false);
+    assert.equal(suite.getStatus().remoteRetentionAvailable,false);
+  } finally {await suite.close();database.close();rmSync(directory,{recursive:true,force:true});}
+});
+
 test("rejects duplicate backup target IDs", () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-invalid-"));
   const path = join(directory, "one.sqlite");
