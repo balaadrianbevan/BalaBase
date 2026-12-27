@@ -79,9 +79,9 @@ test("platform operator authorization passes persistent single-use lifecycle and
   assert.equal(result.projectId, null);
   assert.equal(replay.has(result.authorizationId), true);
   assert.equal(audit.length, 1);
-  assert.equal(audit[0].event.eventType, "restore.authorization.consumed");
-  assert.equal(audit[0].event.principalId, "operator-1");
-  assert.equal(audit[0].event.projectId, null);
+  assert.equal(audit[0].eventType, "restore.authorization.consumed");
+  assert.equal(audit[0].principalId, "operator-1");
+  assert.equal(audit[0].projectId, null);
 });
 
 test("platform restore request validator requires explicit null scope and confirmation", () => {
