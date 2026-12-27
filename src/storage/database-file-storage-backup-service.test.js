@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { DatabaseFileStorageBackupService } from "./database-file-storage-backup-service.js";
+
+function createFixture() {
+  const root = mkdtempSync(join(tmpdir(), "balabase-file-snapshot-"));
+  const storagePath = join(root, "files");
+  const backupDirectory = join(root, "backups");
+  mkdirSync(storagePath);
+  mkdirSync(backupDirectory);
+  const databasePath = join(root, "files.sqlite");
+  const database = new DatabaseSync(databasePath);
+  database.exec(`
+    CREATE TABLE stored_files (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      original_name TEXT NOT NULL,
+      stored_name TEXT NOT NULL UNIQUE,
+      content_type TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+  const storedName = `${randomUUID()}.bin`;
+  const data = Buffer.from("BalaBase file snapshot test data");
+  writeFileSync(join(storagePath, storedName), data);
+  database.prepare(`
+    INSERT INTO stored_files (
+      id, owner_id, project_id, original_name, stored_name,
+      content_type, size, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run("file-1", "owner-1", "project-1", "sample.txt", storedName,
+    "text/plain", data.length, new Date().toISOString());
+  database.close();
+
+  const databaseBackupPath = join(root, "files-backup.sqlite");
+  const backupDb = new DatabaseSync(databaseBackupPath);
+  backupDb.exec("CREATE TABLE stored_files (stored_name TEXT, size INTEGER);");
+  backupDb.prepare("INSERT INTO stored_files (stored_name, size) VALUES (?, ?)").run(storedName, data.length);
+  backupDb.close();
+
+  const digest = createHash("sha256").update(requireFile(databaseBackupPath)).digest("hex");
+  const service = new DatabaseFileStorageBackupService({ storagePath, backupDirectory });
+  return { root, storagePath, backupDirectory, databaseBackupPath, storedName, data, digest, service };
+}
+
+function requireFile(path) {
+  return require("node:fs").readFileSync(path);
+}
+
+test("creates and verifies a file snapshot from database metadata", () => {
+  const f = createFixture();
+  try {
+    const result = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    assert.equal(result.success, true);
+    assert.equal(result.fileCount, 1);
+    assert.equal(f.service.verifySnapshot(result.directoryPath).valid, true);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("fails closed when a database-referenced file is missing", () => {
+  const f = createFixture();
+  try {
+    rmSync(join(f.storagePath, f.storedName));
+    assert.throws(() => f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    }), /ENOENT|no such file/i);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a database backup hash mismatch", () => {
+  const f = createFixture();
+  try {
+    assert.throws(() => f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: "0".repeat(64),
+      snapshotId: randomUUID()
+    }), /hash does not match/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
