@@ -36,8 +36,8 @@ The GitHub Actions workflow runs `npm test` for pull requests targeting `main` a
 
 ## Latest PR-head verification — 2026-12-27
 
-- Tested commit: `68068b663ad72c137a694102c27bf245aed69586` on `fix/phase1-normalize-nested-module-paths`.
-- [Database Tests run #972](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856472): success; full `npm test` completed, repository audit found 250 registered test files and no known nested-path patterns.
-- [CodeQL run #27](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856488): success.
-- The same database workflow contacted the live staging health endpoint and confirmed HTTP 200 with `status: operational`.
-- The staging check is health-only. It does not prove authentication/API behavior, deployed commit identity, durable storage, a real restore drill, or independent security assurance.
+- Tested commit: `32793da21d4feadedbba684fd39ed9426c6ab96f` on `fix/phase1-normalize-nested-module-paths`.
+- [Database Tests run #973](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308263): success; the complete `npm test` chain passed, the repository audit found 250 registered test files and no known nested-path patterns, and the live staging health contract passed.
+- [CodeQL run #28](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308261): success.
+- The deployment smoke script is being extended to verify that unauthenticated requests to `/api/auth/me`, `/api/projects`, and the project file-storage listing are rejected with HTTP 401. These probes send no cookies and create or modify no records.
+- A passing unauthenticated-boundary check does not prove successful account registration/login, authorized data operations, deployed commit identity, durable restore, or independent security assurance.
