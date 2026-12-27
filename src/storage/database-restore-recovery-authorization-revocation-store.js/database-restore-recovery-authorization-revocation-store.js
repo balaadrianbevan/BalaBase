@@ -1,46 +1,45 @@
 /*
- * BALABASE AUTHORIZATION REVOCATION STORE
- * Version: 1.2.0
+ * BALABASE RESTORE AUTHORIZATION REVOCATION STORE
+ * Version: 1.3.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
-  constructor(options = {}) {
+  constructor({
+    store,
+    clock = Date.now
+  } = {}) {
     if (
-      !options.store ||
-      typeof options.store.get !== "function" ||
-      typeof options.store.put !== "function"
+      !store ||
+      typeof store.get !== "function" ||
+      typeof store.put !== "function"
     ) {
-      throw new TypeError("Persistent revocation store required");
+      throw new TypeError("Persistent revocation storage is required.");
     }
 
-    this.store = options.store;
-    this.clock = options.clock ?? Date.now;
-
-    if (typeof this.clock !== "function") {
-      throw new TypeError("clock must be a function");
+    if (typeof clock !== "function") {
+      throw new TypeError("clock must be a function.");
     }
+
+    this.store = store;
+    this.clock = clock;
   }
 
   async revoke(authorizationId, evidence = {}) {
-    if (
-      typeof authorizationId !== "string" ||
-      !authorizationId.trim()
-    ) {
-      throw new TypeError("Authorization ID required");
-    }
+    this.#validateId(authorizationId);
 
     if (
+      !evidence ||
       typeof evidence.operatorReference !== "string" ||
       !evidence.operatorReference.trim()
     ) {
-      throw new TypeError("Operator reference required");
+      throw new TypeError("A valid operatorReference is required.");
     }
 
     const revokedAt = this.clock();
 
-    if (!Number.isSafeInteger(revokedAt)) {
-      throw new Error("Invalid revocation clock");
+    if (!Number.isSafeInteger(revokedAt) || revokedAt < 0) {
+      throw new Error("Invalid revocation timestamp.");
     }
 
     const record = Object.freeze({
@@ -61,19 +60,14 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
       persisted.revoked !== true ||
       persisted.revokedAt !== revokedAt
     ) {
-      throw new Error("Revocation persistence verification failed");
+      throw new Error("Revocation persistence verification failed.");
     }
 
     return persisted;
   }
 
   async isRevoked(authorizationId) {
-    if (
-      typeof authorizationId !== "string" ||
-      !authorizationId.trim()
-    ) {
-      throw new TypeError("Authorization ID required");
-    }
+    this.#validateId(authorizationId);
 
     const record = await this.store.get(authorizationId);
 
@@ -82,9 +76,19 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
 
   async assertNotRevoked(authorizationId) {
     if (await this.isRevoked(authorizationId)) {
-      throw new Error("Authorization has been revoked");
+      throw new Error("Authorization has been revoked.");
     }
 
     return true;
+  }
+
+  #validateId(authorizationId) {
+    if (
+      typeof authorizationId !== "string" ||
+      !authorizationId.trim() ||
+      authorizationId.length > 200
+    ) {
+      throw new TypeError("A valid authorizationId is required.");
+    }
   }
 }
