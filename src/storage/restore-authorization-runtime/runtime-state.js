@@ -27,7 +27,7 @@ export class RestoreAuthorizationRuntimeState {
     }
 
     const allowed = {
-      created: ["starting", "stopped", "failed"],
+      created: ["starting", "stopping", "stopped", "failed"],
       starting: ["ready", "degraded", "failed", "stopping"],
       ready: ["degraded", "stopping", "failed"],
       degraded: ["ready", "stopping", "failed"],
