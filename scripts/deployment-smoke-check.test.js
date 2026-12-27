@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  runApiBoundarySmokeCheck,
   runHealthSmokeCheck,
   validateSmokeTarget
 } from "./deployment-smoke-check.js";
@@ -17,8 +18,9 @@ test("rejects insecure remote targets and URL credentials", () => {
 });
 
 test("passes only when health endpoint reports operational", async () => {
-  const result = await runHealthSmokeCheck("https://api.example.com", async url => {
+  const result = await runHealthSmokeCheck("https://api.example.com", async (url, options) => {
     assert.equal(url, "https://api.example.com/health");
+    assert.equal(options.credentials, "omit");
 
     return {
       status: 200,
@@ -51,5 +53,62 @@ test("rejects HTTP 200 responses with an incomplete health payload", async () =>
       json: async () => ({ success: true, service: "BalaBase", status: "degraded" })
     })),
     /fully operational/
+  );
+});
+
+test("checks unauthenticated boundaries without sending cookies or credentials", async () => {
+  const requested = [];
+  const result = await runApiBoundarySmokeCheck("https://api.example.com", async (url, options) => {
+    requested.push(url);
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.method, "GET");
+    assert.equal(options.redirect, "error");
+
+    return {
+      status: 401,
+      json: async () => ({
+        success: false,
+        error: "Authentication required."
+      })
+    };
+  });
+
+  assert.equal(result.passed, true);
+  assert.equal(result.checked, 3);
+  assert.deepEqual(requested, [
+    "https://api.example.com/api/auth/me",
+    "https://api.example.com/api/projects",
+    "https://api.example.com/api/storage/projects/smoke-check/files"
+  ]);
+});
+
+test("fails if a protected API endpoint accepts an unauthenticated request", async () => {
+  let calls = 0;
+
+  await assert.rejects(
+    runApiBoundarySmokeCheck("https://api.example.com", async () => {
+      calls++;
+      return {
+        status: calls === 2 ? 200 : 401,
+        json: async () => ({
+          success: calls === 2,
+          error: "Authentication required."
+        })
+      };
+    }),
+    /project API returned HTTP 200/
+  );
+});
+
+test("fails closed when a protected API endpoint is unavailable", async () => {
+  await assert.rejects(
+    runApiBoundarySmokeCheck("https://api.example.com", async () => ({
+      status: 503,
+      json: async () => ({
+        success: false,
+        error: "Temporarily unavailable."
+      })
+    })),
+    /expected 401/
   );
 });
