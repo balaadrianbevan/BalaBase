@@ -10,108 +10,124 @@ import { createDatabaseBackupSuite } from "./database-backup-suite.js";
 function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
   if (storeType === "core") {
-    database.exec(`
-      CREATE TABLE database_collections (id TEXT PRIMARY KEY);
-      CREATE TABLE database_records (id TEXT PRIMARY KEY);
-      INSERT INTO database_collections (id) VALUES ('collection-1');
-      INSERT INTO database_records (id) VALUES ('record-1');
-    `);
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1');");
+  } else if (storeType === "file-metadata") {
+    database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL);");
   } else {
-    database.exec(`
-      CREATE TABLE users (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-      INSERT INTO users (id, value) VALUES ('one', 'users');
-    `);
+    database.exec("CREATE TABLE users (id TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO users VALUES ('one','users');");
   }
   return database;
 }
 
 test("backs up every registered SQLite store and reports exact coverage", async () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-"));
-  const corePath = join(directory, "core.sqlite");
-  const usersPath = join(directory, "users.sqlite");
-  const core = createDatabase(corePath, "core");
-  const users = createDatabase(usersPath, "users");
-
+  const corePath = join(directory, "core.sqlite"), usersPath = join(directory, "users.sqlite");
+  const core = createDatabase(corePath, "core"), users = createDatabase(usersPath, "users");
   const suite = createDatabaseBackupSuite({
     backupDirectory: join(directory, "backups"),
-    environment: {
-      BALABASE_BACKUP_ENABLED: "true",
-      BALABASE_BACKUP_INTERVAL_MS: "5000",
-      BALABASE_BACKUP_KEEP_LAST: "3",
-      BALABASE_BACKUP_MAX_AGE_DAYS: "7"
-    },
+    environment: { BALABASE_BACKUP_ENABLED: "true", BALABASE_BACKUP_INTERVAL_MS: "5000", BALABASE_BACKUP_KEEP_LAST: "3", BALABASE_BACKUP_MAX_AGE_DAYS: "7" },
     targets: [
       { id: "core", adapter: { database: core }, sourcePath: corePath },
       { id: "users", adapter: { database: users }, sourcePath: usersPath }
     ]
   });
-
   try {
     const result = await suite.runOnce();
     assert.equal(result.success, true, JSON.stringify(result.errors));
     assert.equal(Object.keys(result.results).length, 2);
     assert.equal(suite.getStatus().targetCount, 2);
     assert.equal(suite.getStatus().scope, "registered_sqlite_databases");
+    assert.equal(suite.getStatus().consistency, "sequential-coordinated-not-atomic");
     assert.equal(suite.getStatus().fileContentsIncluded, false);
     assert.equal(suite.getStatus().persistentStorageConfigured, false);
     assert.equal(suite.getStatus().remoteStorageConfigured, false);
     assert.equal(suite.getStatus().remoteStorageVerified, false);
-
     for (const id of ["core", "users"]) {
       const backup = result.results[id].backup;
       assert.equal(existsSync(backup.backupPath), true);
       assert.equal(backup.success, true);
     }
-  } finally {
-    await suite.close();
-    core.close();
-    users.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
+  } finally { await suite.close(); core.close(); users.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("supports upload-only remote storage while remote retention remains disabled", async () => {
-  const directory=mkdtempSync(join(tmpdir(),"balabase-backup-suite-upload-only-"));
-  const path=join(directory,"core.sqlite"),database=createDatabase(path,"core");
-  const uploads=[];
-  const objectStorage={async putObject({key,body}){const bytes=Buffer.from(body);uploads.push({key,bytes});return{key,sizeBytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};}};
-  const suite=createDatabaseBackupSuite({backupDirectory:join(directory,"backups"),objectStorage,environment:{BALABASE_BACKUP_ENABLED:"true"},targets:[{id:"core",adapter:{database},sourcePath:path}]});
+test("supports upload-only remote storage when no file-metadata target is registered", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-upload-only-"));
+  const path = join(directory, "core.sqlite"), database = createDatabase(path, "core");
+  const uploads = [];
+  const objectStorage = { async putObject({ key, body }) { const bytes = Buffer.from(body); uploads.push({ key, bytes }); return { key, sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; } };
+  const suite = createDatabaseBackupSuite({ backupDirectory: join(directory, "backups"), objectStorage, environment: { BALABASE_BACKUP_ENABLED: "true" }, targets: [{ id: "core", adapter: { database }, sourcePath: path }] });
   try {
-    const result=await suite.runOnce();
-    assert.equal(result.success,true,JSON.stringify(result.errors));
-    assert.equal(uploads.length,1);
-    assert.equal(suite.getStatus().persistentStorageConfigured,true);
-    assert.equal(suite.getStatus().remoteStorageConfigured,true);
-    assert.equal(suite.getStatus().remoteWriteVerified,true);
-    assert.equal(suite.getStatus().remoteReadVerified,false);
-    assert.equal(suite.getStatus().remoteStorageVerified,false);
-    assert.equal(suite.getStatus().remoteRetentionEnabled,false);
-    assert.equal(suite.getStatus().remoteRetentionAvailable,false);
-  } finally {await suite.close();database.close();rmSync(directory,{recursive:true,force:true});}
+    const result = await suite.runOnce();
+    assert.equal(result.success, true, JSON.stringify(result.errors));
+    assert.equal(uploads.length, 1);
+    assert.equal(suite.getStatus().persistentStorageConfigured, true);
+    assert.equal(suite.getStatus().remoteStorageConfigured, true);
+    assert.equal(suite.getStatus().remoteWriteVerified, true);
+    assert.equal(suite.getStatus().remoteReadVerified, false);
+    assert.equal(suite.getStatus().remoteStorageVerified, false);
+    assert.equal(result.backupSet, null);
+  } finally { await suite.close(); database.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("publishes a complete read-after-write-verified sequential backup set", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-backup-set-"));
+  const corePath = join(directory, "core.sqlite"), metaPath = join(directory, "metadata.sqlite");
+  const core = createDatabase(corePath, "core"), metadata = createDatabase(metaPath, "file-metadata");
+  const objects = new Map();
+  const objectStorage = {
+    async putObject({ key, body }) {
+      const bytes = Buffer.from(body), sha256 = createHash("sha256").update(bytes).digest("hex");
+      objects.set(key, bytes);
+      return { key, sizeBytes: bytes.length, sha256 };
+    },
+    async getObject({ key }) {
+      const body = objects.get(key);
+      if (!body) throw new Error("missing object " + key);
+      return { key, body, sizeBytes: body.length, sha256: createHash("sha256").update(body).digest("hex") };
+    }
+  };
+  const suite = createDatabaseBackupSuite({
+    backupDirectory: join(directory, "backups"),
+    objectStorage,
+    environment: { BALABASE_BACKUP_ENABLED: "true" },
+    targets: [
+      { id: "core", adapter: { database: core }, sourcePath: corePath },
+      {
+        id: "file-metadata", adapter: { database: metadata }, sourcePath: metaPath,
+        afterBackup: async ({ backup, manifestEntry }) => {
+          const key = "file-snapshots/" + manifestEntry.id + "/snapshot-manifest.json";
+          const body = Buffer.from(JSON.stringify({
+            version: 1, snapshotId: manifestEntry.id, remoteDatabaseBackupKey: backup.remoteObject.key,
+            databaseBackupSha256: backup.sha256, files: [], uploadedFiles: [], fileCount: 0, totalBytes: 0
+          }));
+          await objectStorage.putObject({ key, body, contentType: "application/json" });
+          return { success: true, snapshotId: manifestEntry.id, remoteSnapshot: { success: true, manifestKey: key, uploaded: [] } };
+        }
+      }
+    ]
+  });
+  try {
+    const result = await suite.runOnce();
+    assert.equal(result.success, true, JSON.stringify(result.errors));
+    assert.equal(result.backupSet.verified, true);
+    assert.equal(result.backupSet.targetCount, 2);
+    assert.equal(result.backupSet.consistency.atomicSnapshot, false);
+    assert.equal(suite.getStatus().remoteStorageVerified, true);
+    const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
+    const manifest = JSON.parse(manifestObject.body.toString("utf8"));
+    assert.deepEqual(manifest.targets.map(item => item.targetId), ["core", "file-metadata"]);
+    assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
+  } finally { await suite.close(); core.close(); metadata.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("rejects duplicate backup target IDs", () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-invalid-"));
-  const path = join(directory, "one.sqlite");
-  const database = createDatabase(path, "users");
-
+  const path = join(directory, "one.sqlite"), database = createDatabase(path, "users");
   try {
-    assert.throws(() => createDatabaseBackupSuite({
-      backupDirectory: join(directory, "backups"),
-      targets: [
-        { id: "core", adapter: { database }, sourcePath: path },
-        { id: "core", adapter: { database }, sourcePath: path }
-      ]
-    }), /Duplicate backup target ID/);
-  } finally {
-    database.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
+    assert.throws(() => createDatabaseBackupSuite({ backupDirectory: join(directory, "backups"), targets: [{ id: "core", adapter: { database }, sourcePath: path }, { id: "core", adapter: { database }, sourcePath: path }] }), /Duplicate backup target ID/);
+  } finally { database.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("rejects targets without a connected SQLite database", () => {
-  assert.throws(() => createDatabaseBackupSuite({
-    backupDirectory: "/tmp/balabase-backups",
-    targets: [{ id: "core", adapter: {}, sourcePath: "/tmp/core.sqlite" }]
-  }), /connected SQLite database/);
+  assert.throws(() => createDatabaseBackupSuite({ backupDirectory: "/tmp/balabase-backups", targets: [{ id: "core", adapter: {}, sourcePath: "/tmp/core.sqlite" }] }), /connected SQLite database/);
 });

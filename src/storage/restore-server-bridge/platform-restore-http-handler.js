@@ -10,6 +10,7 @@ const ROUTE = "/api/platform/database/restore";
 const ACTION = "platform.database.restore";
 const CONFIRMATION = "RESTORE_ALL_DATABASES";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const SHA256 = /^[a-f0-9]{64}$/i;
 
 function send(response, status, body) {
   if (response.headersSent || response.writableEnded) return;
@@ -72,8 +73,8 @@ async function readJson(request, maximumBytes) {
 
 function validateEnvelope(body) {
   const allowed = new Set([
-    "snapshotId",
-    "databaseBackups",
+    "backupSetId",
+    "backupSetSha256",
     "operatorReference",
     "confirmation"
   ]);
@@ -84,13 +85,13 @@ function validateEnvelope(body) {
       throw error;
     }
   }
-  if (typeof body.snapshotId !== "string" || !UUID.test(body.snapshotId)) {
-    const error = new Error("A valid snapshot ID is required.");
+  if (typeof body.backupSetId !== "string" || !UUID.test(body.backupSetId)) {
+    const error = new Error("A valid backup-set ID is required.");
     error.status = 400;
     throw error;
   }
-  if (!Array.isArray(body.databaseBackups) || body.databaseBackups.length < 1 || body.databaseBackups.length > 64) {
-    const error = new Error("A bounded database backup list is required.");
+  if (typeof body.backupSetSha256 !== "string" || !SHA256.test(body.backupSetSha256)) {
+    const error = new Error("A valid backup-set SHA-256 is required.");
     error.status = 400;
     throw error;
   }
@@ -105,8 +106,8 @@ function validateEnvelope(body) {
     throw error;
   }
   return Object.freeze({
-    snapshotId: body.snapshotId,
-    databaseBackups: body.databaseBackups,
+    backupSetId: body.backupSetId,
+    backupSetSha256: body.backupSetSha256.toLowerCase(),
     operatorReference: body.operatorReference.trim(),
     confirmation: CONFIRMATION
   });
@@ -164,8 +165,8 @@ export class PlatformRestoreHttpHandler {
       requestData = validateEnvelope(body);
       try {
         this.coordinator.validateRequest({
-          snapshotId: requestData.snapshotId,
-          databaseBackups: requestData.databaseBackups
+          backupSetId: requestData.backupSetId,
+          backupSetSha256: requestData.backupSetSha256
         });
       } catch (validationError) {
         validationError.status = 400;
@@ -185,7 +186,7 @@ export class PlatformRestoreHttpHandler {
         throw error;
       }
 
-      const resourceId = "platform:all-registered-databases:" + requestData.snapshotId;
+      const resourceId = "platform:all-registered-databases:" + requestData.backupSetId + ":" + requestData.backupSetSha256;
       authorization = await this.authorizationLifecycle.authorize({
         principalId,
         action: ACTION,
@@ -198,7 +199,7 @@ export class PlatformRestoreHttpHandler {
 
       const result = await this.coordinator.restore({
         request: {
-          snapshotId: requestData.snapshotId,
+          backupSetId: requestData.backupSetId,
           databaseBackups: requestData.databaseBackups
         },
         authorization
@@ -215,7 +216,7 @@ export class PlatformRestoreHttpHandler {
           await this.recordExecution({
             success: false,
             authorization,
-            resourceId: "platform:all-registered-databases:" + requestData.snapshotId,
+            resourceId: "platform:all-registered-databases:" + requestData.backupSetId + ":" + requestData.backupSetSha256,
             reason: String(error?.message ?? "Platform restore failed").slice(0, 400)
           });
         } catch {}

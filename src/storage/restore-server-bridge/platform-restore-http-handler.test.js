@@ -65,8 +65,8 @@ function harness(overrides = {}) {
   return { handler, calls };
 }
 const body = {
-  snapshotId,
-  databaseBackups: [{ targetId: "core", key: "database/core/a.sqlite", sha256: "a".repeat(64) }],
+  backupSetId: snapshotId,
+  backupSetSha256: "b".repeat(64),
   operatorReference: "incident-1",
   confirmation: "RESTORE_ALL_DATABASES"
 };
