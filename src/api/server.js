@@ -260,49 +260,6 @@ const migrationRecoveryAuditStore =
     databasePath: MIGRATION_RECOVERY_AUDIT_PATH
   });
 
-// VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
-const databaseBackupSuite = createDatabaseBackupSuite({
-  backupDirectory:
-    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
-  targets: [
-    {
-      id: "core",
-      adapter: databaseRuntime.provider,
-      sourcePath: DATABASE_PATH
-    },
-    {
-      id: "users",
-      adapter: { database: authenticationSystem.userStore.db },
-      sourcePath: USER_DATABASE_PATH
-    },
-    {
-      id: "sessions",
-      adapter: { database: authenticationSystem.sessionStore.db },
-      sourcePath: SESSION_DATABASE_PATH
-    },
-    {
-      id: "projects",
-      adapter: { database: authenticationSystem.projectStore.db },
-      sourcePath: PROJECTS_PATH
-    },
-    {
-      id: "file-metadata",
-      adapter: { database: rawFileStorage.database },
-      sourcePath: FILES_DATABASE_PATH
-    },
-    {
-      id: "file-quotas",
-      adapter: { database: fileStorageQuota.database },
-      sourcePath: FILE_QUOTAS_DATABASE_PATH
-    },
-    {
-      id: "migration-audit",
-      adapter: { database: migrationRecoveryAuditStore.database },
-      sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
-    }
-  ]
-});
-
 // RATE LIMITING
 
 const authenticationRateLimit =
@@ -404,6 +361,50 @@ if (migrationConfigurationRequested) {
     "Database shard migration services: Disabled"
   );
 }
+
+// VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
+const databaseBackupSuite = createDatabaseBackupSuite({
+  backupDirectory:
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+  targets: [
+    {
+      id: "core",
+      adapter: databaseRuntime.provider,
+      sourcePath: DATABASE_PATH
+    },
+    {
+      id: "users",
+      adapter: { database: authenticationSystem.userStore.db },
+      sourcePath: USER_DATABASE_PATH
+    },
+    {
+      id: "sessions",
+      adapter: { database: authenticationSystem.sessionStore.db },
+      sourcePath: SESSION_DATABASE_PATH
+    },
+    {
+      id: "projects",
+      adapter: { database: authenticationSystem.projectStore.db },
+      sourcePath: PROJECTS_PATH
+    },
+    {
+      id: "file-metadata",
+      adapter: { database: rawFileStorage.database },
+      sourcePath: FILES_DATABASE_PATH
+    },
+    {
+      id: "file-quotas",
+      adapter: { database: fileStorageQuota.database },
+      sourcePath: FILE_QUOTAS_DATABASE_PATH
+    },
+    {
+      id: "migration-audit",
+      adapter: { database: migrationRecoveryAuditStore.database },
+      sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
+    },
+    ...(migrationServices?.backupTargets ?? [])
+  ]
+});
 
 let shuttingDown = false;
 
