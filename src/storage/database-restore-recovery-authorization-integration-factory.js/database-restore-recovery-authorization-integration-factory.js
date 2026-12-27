@@ -1,24 +1,48 @@
 /*
  * BALABASE RESTORE RECOVERY AUTHORIZATION INTEGRATION FACTORY
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
 import {
-  DatabaseRestoreRecoveryAuthorizationEnforcer
-} from "./database-restore-recovery-authorization-enforcer.js";
+  DatabaseRestoreRecoveryAuthorizationProviderAdapter
+} from "./database-restore-recovery-authorization-provider-adapter.js";
 
 import {
-  DatabaseRestoreRecoveryRequestValidator
-} from "./database-restore-recovery-request-validator.js";
+  DatabaseRestoreRecoveryAuthorizationDecisionValidator
+} from "./database-restore-recovery-authorization-decision-validator.js";
 
 import {
-  DatabaseRestoreRecoveryDecisionValidator
-} from "./database-restore-recovery-decision-validator.js";
+  DatabaseRestoreRecoveryAuthorizationVerifier
+} from "./database-restore-recovery-authorization-verifier.js";
 
 import {
   DatabaseRestoreRecoveryResourceScopeValidator
 } from "./database-restore-recovery-resource-scope-validator.js";
+
+import {
+  DatabaseRestoreRecoveryAuthorizationRequestValidator
+} from "./database-restore-recovery-authorization-request-validator.js";
+
+import {
+  DatabaseRestoreRecoveryAuthorizationRevocationStore
+} from "./database-restore-recovery-authorization-revocation-store.js";
+
+import {
+  DatabaseRestoreRecoveryAuthorizationReplayStore
+} from "./database-restore-recovery-authorization-replay-store.js";
+
+import {
+  DatabaseRestoreRecoveryAuthorizationLifecycle
+} from "./database-restore-recovery-authorization-lifecycle.js";
+
+import {
+  DatabaseRestoreRecoveryRestoreAuthorizationEnforcer
+} from "./database-restore-recovery-restore-authorization-enforcer.js";
+
+import {
+  DatabaseRestoreRecoveryNotificationAuthorizationAdapter
+} from "./database-restore-recovery-notification-authorization-adapter.js";
 
 export class DatabaseRestoreRecoveryAuthorizationIntegrationFactory {
   static create(options = {}) {
@@ -28,7 +52,7 @@ export class DatabaseRestoreRecoveryAuthorizationIntegrationFactory {
       replayStorage,
       auditRecorder,
       permissionPolicy,
-      clock = () => Date.now(),
+      clock = Date.now,
       maximumLifetimeMs = 300000
     } = options;
 
@@ -37,88 +61,124 @@ export class DatabaseRestoreRecoveryAuthorizationIntegrationFactory {
       typeof provider.authorize !== "function" ||
       typeof provider.verify !== "function"
     ) {
-      throw new TypeError("A valid authorization provider is required.");
+      throw new TypeError("Trusted authorization provider required.");
     }
 
     if (
       !revocationStorage ||
-      typeof revocationStorage.get !== "function"
+      typeof revocationStorage.get !== "function" ||
+      typeof revocationStorage.put !== "function"
     ) {
-      throw new TypeError("Revocation storage is required.");
+      throw new TypeError("Persistent revocation storage required.");
     }
 
     if (
       !replayStorage ||
       typeof replayStorage.putIfAbsent !== "function"
     ) {
-      throw new TypeError("Replay storage is required.");
+      throw new TypeError("Atomic persistent replay storage required.");
     }
 
     if (
       !auditRecorder ||
       typeof auditRecorder.record !== "function"
     ) {
-      throw new TypeError("Audit recorder is required.");
+      throw new TypeError("Authorization audit recorder required.");
     }
 
     if (
       !permissionPolicy ||
       typeof permissionPolicy.allows !== "function"
     ) {
-      throw new TypeError("A permission policy is required.");
+      throw new TypeError("Authorization permission policy required.");
     }
 
-    const requestValidator =
-      new DatabaseRestoreRecoveryRequestValidator();
+    if (typeof clock !== "function") {
+      throw new TypeError("Valid clock required.");
+    }
+
+    if (
+      !Number.isSafeInteger(maximumLifetimeMs) ||
+      maximumLifetimeMs <= 0
+    ) {
+      throw new TypeError("Invalid maximum authorization lifetime.");
+    }
+
+    const providerAdapter =
+      new DatabaseRestoreRecoveryAuthorizationProviderAdapter({
+        provider
+      });
 
     const decisionValidator =
-      new DatabaseRestoreRecoveryDecisionValidator({
+      new DatabaseRestoreRecoveryAuthorizationDecisionValidator({
         clock,
         maximumLifetimeMs
       });
 
-    const resourceScopeValidator =
+    const scopeValidator =
       new DatabaseRestoreRecoveryResourceScopeValidator();
 
-    const enforcer = new DatabaseRestoreRecoveryAuthorizationEnforcer({
-      provider,
-      revocationStorage,
-      replayStorage,
-      auditRecorder,
-      permissionPolicy,
-      requestValidator,
-      decisionValidator,
-      resourceScopeValidator,
-      clock
-    });
+    const authorizationVerifier =
+      new DatabaseRestoreRecoveryAuthorizationVerifier({
+        permissionPolicy,
+        decisionValidator,
+        scopeValidator,
+        clock
+      });
+
+    const revocationStore =
+      new DatabaseRestoreRecoveryAuthorizationRevocationStore({
+        store: revocationStorage,
+        clock
+      });
+
+    const replayStore =
+      new DatabaseRestoreRecoveryAuthorizationReplayStore({
+        store: replayStorage,
+        clock
+      });
+
+    const requestValidator =
+      new DatabaseRestoreRecoveryAuthorizationRequestValidator();
+
+    const authorizationLifecycle =
+      new DatabaseRestoreRecoveryAuthorizationLifecycle({
+        providerAdapter,
+        authorizationVerifier,
+        revocationStore,
+        replayStore,
+        auditRecorder,
+        requestValidator,
+        clock
+      });
+
+    const restoreAuthorizationEnforcer =
+      new DatabaseRestoreRecoveryRestoreAuthorizationEnforcer({
+        authorizationProvider: authorizationLifecycle
+      });
+
+    const notificationAuthorizationAdapter =
+      new DatabaseRestoreRecoveryNotificationAuthorizationAdapter({
+        authorizationProvider: authorizationLifecycle
+      });
 
     return Object.freeze({
-      enforcer,
-
-      async enforce(request) {
-        return enforcer.enforce(request);
-      },
+      providerAdapter,
+      decisionValidator,
+      scopeValidator,
+      authorizationVerifier,
+      revocationStore,
+      replayStore,
+      requestValidator,
+      authorizationLifecycle,
+      restoreAuthorizationEnforcer,
+      notificationAuthorizationAdapter,
 
       async revoke(authorizationId, evidence = {}) {
-        if (
-          typeof authorizationId !== "string" ||
-          !authorizationId.trim()
-        ) {
-          throw new TypeError("authorizationId is required.");
-        }
-
-        const result = await revocationStorage.put(
+        return authorizationLifecycle.revoke(
           authorizationId,
           evidence
         );
-
-        auditRecorder.record({
-          eventType: "restore.authorization.revoked",
-          authorizationId,
-          evidence
-        });
-
-        return result;
       }
     });
   }
