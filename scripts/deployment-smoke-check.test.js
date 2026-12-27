@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   runApiBoundarySmokeCheck,
   runHealthSmokeCheck,
+  validateExpectedCommit,
   validateSmokeTarget
 } from "./deployment-smoke-check.js";
 
@@ -110,5 +111,72 @@ test("fails closed when a protected API endpoint is unavailable", async () => {
       })
     })),
     /expected 401/
+  );
+});
+
+
+const COMMIT_A = "a".repeat(40);
+const COMMIT_B = "b".repeat(40);
+
+test("accepts only full Git commit SHA values for deployment identity", () => {
+  assert.equal(validateExpectedCommit(COMMIT_A), COMMIT_A);
+  assert.equal(validateExpectedCommit(COMMIT_A.toUpperCase()), COMMIT_A);
+  assert.throws(() => validateExpectedCommit("abc123"), /full 40-character/);
+  assert.throws(() => validateExpectedCommit(undefined), /full 40-character/);
+});
+
+test("passes deployment identity when the live commit matches the expected commit", async () => {
+  const result = await runHealthSmokeCheck(
+    "https://api.example.com",
+    async () => ({
+      status: 200,
+      json: async () => ({
+        success: true,
+        service: "BalaBase",
+        status: "operational",
+        deployment: { commitSha: COMMIT_A }
+      })
+    }),
+    COMMIT_A
+  );
+
+  assert.equal(result.deployedCommitSha, COMMIT_A);
+});
+
+test("fails when the health response omits a valid deployed commit identity", async () => {
+  await assert.rejects(
+    runHealthSmokeCheck(
+      "https://api.example.com",
+      async () => ({
+        status: 200,
+        json: async () => ({
+          success: true,
+          service: "BalaBase",
+          status: "operational",
+          deployment: { commitSha: null }
+        })
+      }),
+      COMMIT_A
+    ),
+    /valid deployed commit SHA/
+  );
+});
+
+test("fails when the deployed commit differs from the expected PR head", async () => {
+  await assert.rejects(
+    runHealthSmokeCheck(
+      "https://api.example.com",
+      async () => ({
+        status: 200,
+        json: async () => ({
+          success: true,
+          service: "BalaBase",
+          status: "operational",
+          deployment: { commitSha: COMMIT_B }
+        })
+      }),
+      COMMIT_A
+    ),
+    /does not match expected commit/
   );
 });

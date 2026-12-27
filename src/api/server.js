@@ -83,6 +83,12 @@ import {
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 
+// Expose only a validated commit identifier; never expose the environment.
+const deploymentCommitSha =
+  /^[0-9a-f]{40}$/i.test(process.env.RENDER_GIT_COMMIT || "")
+    ? process.env.RENDER_GIT_COMMIT.toLowerCase()
+    : null;
+
 const ALLOWED_ORIGIN =
   process.env.BALABASE_ALLOWED_ORIGIN;
 
@@ -581,6 +587,10 @@ const server = createServer(
               status: healthy
                 ? "operational"
                 : "degraded",
+
+              deployment: {
+                commitSha: deploymentCommitSha
+              },
 
               backups: {
                 ...backupStatus

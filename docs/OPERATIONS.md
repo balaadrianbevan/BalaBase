@@ -52,4 +52,16 @@ The current repository provides service-level checks and operational components.
 
 ## Latest staging evidence — 2026-12-27
 
-The PR-head workflow [#973](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308263) successfully contacted `https://balabase-staging.onrender.com/health`; the endpoint returned HTTP 200 and `status: operational`. CodeQL [run #28](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308261) also passed. The current staging workflow checks service health only. The next smoke-check update adds read-only unauthenticated API-boundary probes for authentication, projects, and file storage. These probes must return HTTP 401 without sending cookies or creating records. They do not replace a successful authenticated user journey or a durable restore drill.
+The PR-head workflow [#974](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225695) passed the complete database test workflow on baseline commit `61d544d5be09e452ee2e1e0b48340d5fa6d6f946`. Its live staging checks confirmed HTTP 200 with `status: operational` and verified that the authentication, projects, and file-storage endpoints reject unauthenticated requests with HTTP 401. CodeQL [run #29](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225685) also passed on that baseline commit. At that point the health response did not yet expose the deployed commit SHA, so exact deployment identity was not proven. The deployment-identity update described above is pending its own CI and live run. These checks do not replace an authenticated user journey or a durable restore drill.
+
+
+## Deployment identity verification
+
+For Render Git-backed deployments, the backend reads the platform-provided `RENDER_GIT_COMMIT` value and exposes only a validated 40-character commit SHA at `GET /health` as `deployment.commitSha`. If the runtime value is absent or malformed, the health response reports a null commit identity; it does not expose other environment variables.
+
+The GitHub Actions live smoke check must set:
+
+- `BALABASE_SMOKE_BASE_URL` to the HTTPS staging origin.
+- `BALABASE_EXPECTED_COMMIT` to the exact source revision expected to be deployed. For pull requests, use `github.event.pull_request.head.sha`; for push runs, use `github.sha`.
+
+Run `npm run deployment:smoke` with both variables set. The check fails if the expected SHA is missing or malformed, the health response omits a valid deployed SHA, or the deployed SHA differs from the expected SHA. A successful match proves deployment identity for that check; it does not prove authenticated user workflows, persistent storage, disaster recovery, or production capacity. Do not publish secrets in health responses.

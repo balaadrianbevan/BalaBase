@@ -38,7 +38,8 @@ jobs:
           echo "Staging did not become healthy within the retry window."
           exit 1
 
-      - name: Verify live staging health contract
+      - name: Verify live staging health, API boundaries, and deployed commit
         env:
           BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
+          BALABASE_EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: node scripts/deployment-smoke-check.js

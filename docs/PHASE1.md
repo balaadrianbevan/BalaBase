@@ -75,21 +75,23 @@ A green CI run verifies the automated repository test command. A live health res
 
 - Repository: `balaadrianbevan/BalaBase`.
 - Branch: `fix/phase1-normalize-nested-module-paths`.
-- Commit: `32793da21d4feadedbba684fd39ed9426c6ab96f`.
+- Commit: `61d544d5be09e452ee2e1e0b48340d5fa6d6f946` (baseline before the deployment-identity change).
 - Pull request: [#2](https://github.com/balaadrianbevan/BalaBase/pull/2), open and unmerged.
-- Full database test workflow: [run #973](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308263) — **success**.
-- CodeQL Security Analysis: [run #28](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308261) — **success**.
+- Full database test workflow: [run #974](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225695) — **success**.
+- CodeQL Security Analysis: [run #29](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225685) — **success**.
 - Repository audit within the full workflow: **250 test files registered; no known nested-path patterns**.
 - Live staging health: the workflow verified `https://balabase-staging.onrender.com/health` returned HTTP 200 with `status: operational`.
-- The workflow's staging step is health-only. It does not perform authentication or protected API checks, and its logs do not independently prove the deployed binary's exact commit SHA.
+- The baseline workflow also ran read-only unauthenticated boundary probes against authentication, projects, and file storage; all three were required to return HTTP 401 without cookies or credentials.
+- The baseline health payload did not expose the deployed commit SHA, so the workflow could not yet prove that Render was running the exact PR-head revision. The six-file deployment-identity change is prepared separately and its live verification remains pending until its checks run.
 
 ## Remaining external release gates
 
 | Gate | Current evidence |
 | --- | --- |
 | Latest PR CI and CodeQL | Passed on commit `32793da21d4feadedbba684fd39ed9426c6ab96f`. |
-| Live staging health | Passed on the staging URL; deployed commit identity remains unverified. |
-| Live authentication/API boundary checks | Not yet included in the currently passing workflow; next change adds unauthenticated-boundary probes without creating accounts or modifying data. |
+| Live staging health | Passed on the staging URL for baseline commit `61d544d5`. |
+| Live authentication/API boundary checks | Baseline workflow verified three unauthenticated endpoints returned HTTP 401; no authenticated user journey has been tested. |
+| Exact deployed commit identity | Pending the deployment-identity change and a successful live workflow run on its updated PR head. |
 | Durable database-and-file restore drill | Not completed. Render Free uses ephemeral local storage; no durable isolated volume, restored service, measured RPO/RTO, or operator record is available. |
 | Independent security review | Not completed. Automated CodeQL is not an independent review of application design or deployed infrastructure. |
 

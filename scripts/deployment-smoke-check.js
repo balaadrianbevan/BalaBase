@@ -28,7 +28,19 @@ export function validateSmokeTarget(value) {
   return url.origin;
 }
 
-export async function runHealthSmokeCheck(baseUrl, fetchImplementation = fetch) {
+export function validateExpectedCommit(value) {
+  if (typeof value !== "string" || !/^[0-9a-f]{40}$/i.test(value)) {
+    throw new TypeError("BALABASE_EXPECTED_COMMIT must be a full 40-character Git commit SHA.");
+  }
+
+  return value.toLowerCase();
+}
+
+export async function runHealthSmokeCheck(
+  baseUrl,
+  fetchImplementation = fetch,
+  expectedCommit
+) {
   const origin = validateSmokeTarget(baseUrl);
   const response = await fetchImplementation(`${origin}/health`, {
     method: "GET",
@@ -52,12 +64,32 @@ export async function runHealthSmokeCheck(baseUrl, fetchImplementation = fetch) 
     throw new Error("Health endpoint did not report a fully operational BalaBase service.");
   }
 
+  let deployedCommitSha = null;
+
+  if (expectedCommit !== undefined) {
+    const expected = validateExpectedCommit(expectedCommit);
+    const actual = payload?.deployment?.commitSha;
+
+    if (typeof actual !== "string" || !/^[0-9a-f]{40}$/i.test(actual)) {
+      throw new Error("Health endpoint did not provide a valid deployed commit SHA.");
+    }
+
+    deployedCommitSha = actual.toLowerCase();
+
+    if (deployedCommitSha !== expected) {
+      throw new Error(
+        `Deployed commit ${deployedCommitSha} does not match expected commit ${expected}.`
+      );
+    }
+  }
+
   return Object.freeze({
     passed: true,
     origin,
     status: response.status,
     service: payload.service,
-    health: payload.status
+    health: payload.status,
+    ...(deployedCommitSha ? { deployedCommitSha } : {})
   });
 }
 
@@ -106,11 +138,14 @@ export async function runApiBoundarySmokeCheck(baseUrl, fetchImplementation = fe
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
   try {
     const baseUrl = process.env.BALABASE_SMOKE_BASE_URL;
-    const health = await runHealthSmokeCheck(baseUrl);
+    const expectedCommit = validateExpectedCommit(
+      process.env.BALABASE_EXPECTED_COMMIT
+    );
+    const health = await runHealthSmokeCheck(baseUrl, fetch, expectedCommit);
     const api = await runApiBoundarySmokeCheck(baseUrl);
 
     console.log(
-      `BalaBase smoke check passed: ${health.origin} returned HTTP ${health.status} and status ${health.health}; ${api.checked} protected API endpoints rejected unauthenticated requests with HTTP 401.`
+      `BalaBase smoke check passed: ${health.origin} returned HTTP ${health.status} and status ${health.health} on commit ${health.deployedCommitSha}; ${api.checked} protected API endpoints rejected unauthenticated requests with HTTP 401.`
     );
   } catch (error) {
     console.error(`BalaBase smoke check failed: ${error.message}`);
