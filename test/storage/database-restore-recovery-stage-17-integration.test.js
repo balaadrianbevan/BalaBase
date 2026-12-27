@@ -24,6 +24,7 @@ function createProvider(authorized = true) {
         resourceId: request.resourceId,
         operatorReference: request.operatorReference,
         authorized,
+        consumed: true,
         issuedAt: Date.now(),
         expiresAt: Date.now() + 60000
       };
@@ -69,7 +70,7 @@ test("rejects authorization denied by provider", async () => {
       resourceId: "database-1",
       operatorReference: "change-1"
     }),
-    /Authorization denied/
+    /Authorization was denied/
   );
 });
 
@@ -116,20 +117,19 @@ test("restore enforcer requires trusted authorization", async () => {
   assert.equal(result.authorized, true);
 });
 
-test("execution gate denies missing authorization", () => {
+test("execution gate denies missing authorization", async () => {
   const gate = new DatabaseRestoreRecoveryExecutionGate({
     authorizationVerifier: {
       verify() {
-        return {
-          authorized: false,
-          reasons: ["missing"]
-        };
+        return false;
       }
     }
   });
 
-  const result = gate.assess({
+  const result = await gate.assess({
     explicitlyRequested: true,
+    authorizationDecision: {},
+    expectedAuthorization: {},
     integrity: { valid: true },
     ownership: { owned: true }
   });
@@ -137,16 +137,16 @@ test("execution gate denies missing authorization", () => {
   assert.equal(result.permittedToConsider, false);
 });
 
-test("execution gate denies missing ownership", () => {
+test("execution gate denies missing ownership", async () => {
   const gate = new DatabaseRestoreRecoveryExecutionGate({
     authorizationVerifier: {
       verify() {
-        return { authorized: true };
+        return true;
       }
     }
   });
 
-  const result = gate.assess({
+  const result = await gate.assess({
     explicitlyRequested: true,
     authorizationDecision: {},
     expectedAuthorization: {},
