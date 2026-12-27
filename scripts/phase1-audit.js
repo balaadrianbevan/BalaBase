@@ -18,33 +18,43 @@ function collectTestFiles(directory, root, output = []) {
   return output;
 }
 
+function containsRepeatedDirectory(path, directoryName) {
+  const segments = path.split("/");
+  const first = segments.indexOf(directoryName);
+
+  return first !== -1 &&
+    segments.slice(first + 1).includes(directoryName);
+}
+
 export function analyzePhase1Repository({ testPaths, scripts, engine }) {
   const issues = [];
-  const scriptText = Object.values(scripts).join("\\n");
+  const scriptText = Object.values(scripts).join(" ");
 
   for (const path of testPaths) {
     if (!scriptText.includes(path)) {
       issues.push(`Unregistered test file: ${path}`);
     }
 
-    if (/(^|\\/)src\\/[^/]+\\/src\\//.test(path)) {
+    if (containsRepeatedDirectory(path, "src")) {
       issues.push(`Nested source path requires review: ${path}`);
     }
 
-    if (/(^|\\/)test\\/[^/]+\\/test\\//.test(path)) {
+    if (containsRepeatedDirectory(path, "test")) {
       issues.push(`Nested test path requires review: ${path}`);
     }
   }
 
-  const nodeVersion = typeof engine === "string"
-    ? engine.match(/>=\\s*(\\d+)\\.(\\d+)\\.(\\d+)/)
-    : null;
+  const versionText = typeof engine === "string"
+    ? engine.replace(/^>=\\s*/, "")
+    : "";
+  const version = versionText.split(".").map(Number);
+  const supported =
+    version.length >= 3 &&
+    version.every(Number.isFinite) &&
+    (version[0] > 22 ||
+      (version[0] === 22 && version[1] >= 13));
 
-  if (
-    !nodeVersion ||
-    Number(nodeVersion[1]) < 22 ||
-    (Number(nodeVersion[1]) === 22 && Number(nodeVersion[2]) < 13)
-  ) {
+  if (!supported) {
     issues.push("Node.js engine must require version 22.13.0 or newer.");
   }
 
@@ -84,7 +94,10 @@ export function auditPhase1Repository(rootDirectory = process.cwd()) {
   });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)
+) {
   const result = auditPhase1Repository();
 
   for (const issue of result.issues) {
