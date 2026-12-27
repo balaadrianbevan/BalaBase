@@ -1,68 +1,85 @@
-
 /*
- * BALABASE RECOVERY AUTHORIZATION VERIFIER
- * Version: 1.0.0
- *
- * Combines permission, decision and resource checks.
- * Denies access when any verification fails.
- *
- * Copyright (c) 2026 BALABASE
+ * BALABASE RESTORE RECOVERY AUTHORIZATION VERIFIER
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationVerifier {
-  constructor(options = {}) {
-    const {
-      permissionPolicy,
-      decisionValidator,
-      scopeValidator
-    } = options;
-
+  constructor({
+    permissionPolicy,
+    decisionValidator,
+    scopeValidator,
+    clock = Date.now
+  } = {}) {
     if (
       !permissionPolicy ||
-      typeof permissionPolicy.allows !== "function" ||
+      typeof permissionPolicy.allows !== "function"
+    ) {
+      throw new TypeError("Permission policy is required.");
+    }
+
+    if (
       !decisionValidator ||
-      typeof decisionValidator.validate !== "function" ||
+      typeof decisionValidator.validate !== "function"
+    ) {
+      throw new TypeError("Decision validator is required.");
+    }
+
+    if (
       !scopeValidator ||
       typeof scopeValidator.validate !== "function"
     ) {
-      throw new TypeError("Complete authorization dependencies required");
+      throw new TypeError("Resource scope validator is required.");
+    }
+
+    if (typeof clock !== "function") {
+      throw new TypeError("clock must be a function.");
     }
 
     this.permissionPolicy = permissionPolicy;
     this.decisionValidator = decisionValidator;
     this.scopeValidator = scopeValidator;
+    this.clock = clock;
   }
 
-  verify(decision, expected = {}) {
-    const reasons = [];
+  async verify(decision, expected = {}) {
+    try {
+      const allowed = await this.permissionPolicy.allows(
+        expected.action,
+        expected
+      );
 
-    if (!this.permissionPolicy.allows(expected.action)) {
-      reasons.push("permission-denied");
+      if (allowed !== true) {
+        return false;
+      }
+
+      const validation = this.decisionValidator.validate(
+        decision,
+        expected
+      );
+
+      if (!validation || validation.valid !== true) {
+        return false;
+      }
+
+      const scope = this.scopeValidator.validate(
+        decision,
+        expected
+      );
+
+      if (!scope || scope.valid !== true) {
+        return false;
+      }
+
+      const verifiedAt = this.clock();
+
+      if (!Number.isSafeInteger(verifiedAt)) {
+        return false;
+      }
+
+      return true;
+    } catch {
+      return false;
     }
-
-    const validation = this.decisionValidator.validate(
-      decision,
-      expected
-    );
-
-    if (!validation.valid) {
-      reasons.push(...validation.reasons);
-    }
-
-    const scope = this.scopeValidator.validate(
-      decision,
-      { resourceId: expected.resourceId }
-    );
-
-    if (!scope.valid) {
-      reasons.push(scope.reason);
-    }
-
-    return {
-      authorized: reasons.length === 0,
-      reasons,
-      verifiedAt: Date.now()
-    };
   }
 }
