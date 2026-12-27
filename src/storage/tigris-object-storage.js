@@ -78,7 +78,7 @@ export class TigrisObjectStorage {
     if (method === "PUT") headers["content-type"] = contentType;
     const signedHeaders = Object.keys(headers).sort().join(";");
     const canonicalHeaders = Object.keys(headers).sort().map(k => k + ":" + String(headers[k]).trim() + "\n").join("");
-    const canonicalRequest = [method, url.pathname, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+    const canonicalRequest = [method, url.pathname, "", canonicalHeaders + signedHeaders, payloadHash].join("\n");
     const scope = date + "/" + this.region + "/s3/aws4_request";
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const kDate = hmac("AWS4" + this.secretAccessKey, date);
