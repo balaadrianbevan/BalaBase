@@ -30,7 +30,7 @@ The `/health` response reports the aggregate under `backups`, with each database
 
 The database backup service uses SQLite's online backup API for each registered database, verifies each generated snapshot, and publishes it only after successful verification. Each database has a separate manifest and retention scope. The service rejects an existing destination and avoids replacing it.
 
-**Known release blockers:** database backups are separate operations, not one atomic cross-database snapshot. The file-content snapshot is tied to its verified file-metadata database backup and fails closed if referenced files are missing or changed. Optional migration history, execution-coordinator, and configured destination-shard databases are included when migration services are enabled. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
+**Known release blockers:** database backups are separate operations, not one atomic cross-database snapshot. The file-content snapshot is tied to its verified file-metadata database backup and fails closed if referenced files are missing, changed, duplicated, or accompanied by unexpected snapshot entries. The file snapshot service can verify and restore the content into a new isolated directory without overwriting an existing path. Optional migration history, execution-coordinator, and configured destination-shard databases are included when migration services are enabled. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
 
 ## Restore procedure
 
@@ -42,8 +42,9 @@ Perform restore drills in an isolated environment first.
 4. Restore to an isolated target path; do not overwrite the live source as part of a test.
 5. Run the restore authorization and recovery workflow. Do not bypass trusted-principal, project/resource scope, replay, revocation, audit, or operation-lock checks.
 6. Reconcile restore journals and recovery state.
-7. Start the application against the isolated restored data and verify health, authentication, project access, database reads/writes, and file metadata/content consistency.
-8. Record the backup identity, verification result, restore result, duration, operator, and any recovery gaps.
+7. Restore the matching file-content snapshot into a new, empty isolated storage directory using `DatabaseFileStorageBackupService.restoreSnapshot`; never point it at the live storage directory.
+8. Start the application against the isolated restored database and file directory and verify health, authentication, project access, database reads/writes, and file metadata/content consistency.
+9. Record the database backup identity, file snapshot ID, verification results, restore results, duration, operator, and any recovery gaps.
 
 ## Recovery safety
 
@@ -56,3 +57,10 @@ Perform restore drills in an isolated environment first.
 ## Drill evidence
 
 A production recovery drill is an environment-specific activity. Record the recovery point objective (RPO), recovery time objective (RTO), measured results, integrity evidence, and follow-up actions. Repository CI tests the restore components but cannot certify the durability of a real deployment's disks, volumes, backups, or operational process.
+
+
+## File-content restore component
+
+The file-content restore helper is deliberately a staging operation. It verifies the snapshot and its paired metadata database before creating a new target directory. It refuses existing destinations and refuses destinations that overlap the source file-storage directory, backup directory, or snapshot directory. Each copied file is checked again for its recorded size and SHA-256 digest. A failed copy removes the incomplete target directory.
+
+This helper does not atomically replace a running file-storage directory and does not by itself restore the paired SQLite database. Restore both into isolated paths, verify them together, and only then perform a separately approved deployment cutover. A CI pass is not a substitute for that real restore drill.
