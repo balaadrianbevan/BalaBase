@@ -69,3 +69,8 @@ This helper does not atomically replace a running file-storage directory and doe
 ## Latest staging verification — 2026-12-27
 
 The latest PR-head workflow [#972](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856472) passed the complete registered `npm test` chain and then contacted the live staging URL. The `/health` endpoint returned HTTP 200 with `status: operational`. This is a live health check, not a restore drill. Render Free's ephemeral filesystem cannot serve as durable backup storage, so the isolated database-and-file restore drill on persistent storage remains outstanding.
+
+
+## Remote backup verification evidence
+
+A configured remote provider is not proof of durable storage. The backup runtime reports provider configuration separately from upload acknowledgement and read-after-write verification. For a remote backup to be marked verified, BalaBase must retrieve the exact uploaded database object and independently match its SHA-256. A successful remote read-back still does not prove end-to-end recoverability: restore the paired file snapshot and database into isolated paths, validate their relationship and contents, and boot a restored service before recording a recovery drill as passed.

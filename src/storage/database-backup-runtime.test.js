@@ -141,6 +141,45 @@ test("executes remote retention after a verified backup only when enabled", asyn
   } finally { database.close(); rmSync(directory,{recursive:true,force:true}); }
 });
 
+test("verifies a remote database backup by reading the exact uploaded object back", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-remote-readback-"));
+  const sourcePath = join(directory, "core.sqlite");
+  const database = new DatabaseSync(sourcePath);
+  const objects = new Map();
+  const objectStorage = {
+    async putObject({ key, body }) {
+      const bytes = Buffer.from(body);
+      objects.set(key, bytes);
+      return { key, sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+    },
+    async getObject({ key }) {
+      const body = objects.get(key);
+      return { key, body, sizeBytes: body.length, sha256: createHash("sha256").update(body).digest("hex") };
+    }
+  };
+  try {
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE database_records (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL, data_json TEXT NOT NULL);");
+    const runtime = createDatabaseBackupRuntime({
+      adapter: { database },
+      sourcePath,
+      backupDirectory: join(directory, "backups"),
+      objectStorage,
+      targetId: "core",
+      environment: { BALABASE_BACKUP_ENABLED: "true" }
+    });
+    const result = await runtime.runOnce();
+    assert.equal(result.success, true);
+    assert.equal(runtime.getStatus().remoteStorageConfigured, true);
+    assert.equal(runtime.getStatus().remoteWriteVerified, true);
+    assert.equal(runtime.getStatus().remoteReadVerified, true);
+    assert.equal(runtime.getStatus().remoteStorageVerified, true);
+    await runtime.close();
+  } finally {
+    database.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("keeps upload-only object storage compatible when remote retention is disabled", async () => {
   const directory=mkdtempSync(join(tmpdir(),"balabase-upload-only-storage-"));
   const sourcePath=join(directory,"core.sqlite"),database=new DatabaseSync(sourcePath);
@@ -151,6 +190,10 @@ test("keeps upload-only object storage compatible when remote retention is disab
     const result=await runtime.runOnce();
     assert.equal(result.success,true);
     assert.equal(runtime.getStatus().persistentStorageConfigured,true);
+    assert.equal(runtime.getStatus().remoteStorageConfigured,true);
+    assert.equal(runtime.getStatus().remoteWriteVerified,true);
+    assert.equal(runtime.getStatus().remoteReadVerified,false);
+    assert.equal(runtime.getStatus().remoteStorageVerified,false);
     assert.equal(runtime.getStatus().remoteRetentionEnabled,false);
     assert.equal(runtime.getStatus().remoteRetentionAvailable,false);
     await runtime.close();

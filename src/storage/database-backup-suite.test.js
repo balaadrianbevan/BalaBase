@@ -54,6 +54,8 @@ test("backs up every registered SQLite store and reports exact coverage", async 
     assert.equal(suite.getStatus().scope, "registered_sqlite_databases");
     assert.equal(suite.getStatus().fileContentsIncluded, false);
     assert.equal(suite.getStatus().persistentStorageConfigured, false);
+    assert.equal(suite.getStatus().remoteStorageConfigured, false);
+    assert.equal(suite.getStatus().remoteStorageVerified, false);
 
     for (const id of ["core", "users"]) {
       const backup = result.results[id].backup;
@@ -79,6 +81,10 @@ test("supports upload-only remote storage while remote retention remains disable
     assert.equal(result.success,true,JSON.stringify(result.errors));
     assert.equal(uploads.length,1);
     assert.equal(suite.getStatus().persistentStorageConfigured,true);
+    assert.equal(suite.getStatus().remoteStorageConfigured,true);
+    assert.equal(suite.getStatus().remoteWriteVerified,true);
+    assert.equal(suite.getStatus().remoteReadVerified,false);
+    assert.equal(suite.getStatus().remoteStorageVerified,false);
     assert.equal(suite.getStatus().remoteRetentionEnabled,false);
     assert.equal(suite.getStatus().remoteRetentionAvailable,false);
   } finally {await suite.close();database.close();rmSync(directory,{recursive:true,force:true});}

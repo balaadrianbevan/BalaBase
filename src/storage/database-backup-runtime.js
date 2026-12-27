@@ -11,6 +11,7 @@
  */
 
 import { join, basename } from "node:path";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseBackupPolicy } from "./database-backup-policy.js";
 import { DatabaseBackupService } from "./database-backup-service.js";
@@ -101,6 +102,8 @@ export function createDatabaseBackupRuntime(options = {}) {
   let lastRemoteRetentionAt = null;
   let lastRemoteRetentionError = null;
   let lastRemoteRetentionResults = null;
+  let remoteWriteVerified = false;
+  let remoteReadVerified = false;
 
   const baseBackupService = options.backupService ?? new DatabaseBackupService();
   const targetId = options.targetId ?? "database";
@@ -108,6 +111,8 @@ export function createDatabaseBackupRuntime(options = {}) {
     async createBackup(backupOptions) {
       const result = await baseBackupService.createBackup(backupOptions);
       if (objectStorage) {
+        remoteWriteVerified = false;
+        remoteReadVerified = false;
         const key = "database/" + targetId + "/" + basename(result.backupPath);
         const remote = await objectStorage.putObject({
           key,
@@ -116,6 +121,16 @@ export function createDatabaseBackupRuntime(options = {}) {
         });
         result.remoteObject = { key: remote.key, sizeBytes: remote.sizeBytes, sha256: remote.sha256 };
         if (remote.sha256 !== result.sha256) throw new Error("Tigris backup checksum does not match the verified local backup.");
+        remoteWriteVerified = true;
+        if (typeof objectStorage.getObject === "function") {
+          const retrieved = await objectStorage.getObject({ key });
+          const retrievedBytes = Buffer.from(retrieved.body);
+          const retrievedSha256 = createHash("sha256").update(retrievedBytes).digest("hex");
+          if (retrievedSha256 !== result.sha256 || retrieved.sha256 !== retrievedSha256) {
+            throw new Error("Tigris read-after-write verification failed for the uploaded database backup.");
+          }
+          remoteReadVerified = true;
+        }
       }
       lastError = null;
       return result;
@@ -202,6 +217,10 @@ export function createDatabaseBackupRuntime(options = {}) {
         ...scheduler.getStatus(),
         scope: "core_database_only",
         persistentStorageConfigured: Boolean(objectStorage),
+        remoteStorageConfigured: Boolean(objectStorage),
+        remoteWriteVerified,
+        remoteReadVerified,
+        remoteStorageVerified: remoteWriteVerified && remoteReadVerified,
         remoteStorageProvider: objectStorage ? "tigris" : "local",
         lastSuccessAt,
         lastError,

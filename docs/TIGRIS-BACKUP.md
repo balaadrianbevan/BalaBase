@@ -42,3 +42,8 @@ Run `npm run test:tigris-object-storage` and `npm run test:tigris-remote-recover
 
 
 Upload-only S3-compatible providers remain supported while remote retention is disabled. List and delete capabilities are required only when `BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED=true`.
+
+
+## Backup verification status
+
+The health/status fields distinguish configuration from verified remote durability. `persistentStorageConfigured` and `remoteStorageConfigured` mean only that an object-storage provider was configured. `remoteWriteVerified` means the provider acknowledged the upload and returned the expected SHA-256. `remoteReadVerified` means BalaBase retrieved the exact uploaded database object and independently recalculated its SHA-256. `remoteStorageVerified` is true only when both write and read-back verification succeeded for the latest backup. Upload-only providers can remain configured and usable, but they do not qualify as read-back verified. This status is not a substitute for restoring the database and linked file snapshot into isolated paths and validating the restored service.
