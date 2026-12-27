@@ -79,7 +79,7 @@ test("does not start scheduled backups when explicitly disabled", () => {
 
     assert.equal(runtime.start(), false);
     assert.equal(runtime.getStatus().scheduled, false);
-    runtime.close();
+    await runtime.close();
   } finally {
     database.close();
     rmSync(directory, { recursive: true, force: true });
