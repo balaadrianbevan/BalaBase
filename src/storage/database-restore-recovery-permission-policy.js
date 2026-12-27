@@ -1,7 +1,6 @@
-
 /*
  * BALABASE RECOVERY PERMISSION POLICY
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Defines explicit permission requirements.
  * Unknown permissions are denied.
@@ -15,6 +14,7 @@ export class DatabaseRestoreRecoveryPermissionPolicy {
     this.permissions = new Set(
       options.permissions ?? [
         "database.restore",
+        "platform.database.restore",
         "database.recovery.assess",
         "database.recovery.execute",
         "notification.worker.execute",

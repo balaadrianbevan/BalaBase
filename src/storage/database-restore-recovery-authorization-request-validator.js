@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE AUTHORIZATION REQUEST VALIDATOR
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -55,6 +55,7 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
 
     const supportedActions = new Set([
       "database.restore",
+      "platform.database.restore",
       "notification.worker.execute"
     ]);
 
@@ -63,6 +64,17 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
       !supportedActions.has(request.action)
     ) {
       reasons.push("unsupported-action");
+    }
+
+    if (request.action === "platform.database.restore") {
+      if (request.confirmation !== "RESTORE_ALL_DATABASES") {
+        reasons.push("platform-restore-confirmation-required");
+      }
+      if (request.projectId !== undefined) {
+        reasons.push("platform-restore-must-not-have-project-scope");
+      }
+    } else if (request.confirmation !== undefined) {
+      reasons.push("unexpected-platform-restore-confirmation");
     }
 
     return Object.freeze({
