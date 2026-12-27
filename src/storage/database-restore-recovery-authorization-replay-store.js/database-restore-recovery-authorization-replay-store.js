@@ -1,73 +1,80 @@
 /*
- * BALABASE AUTHORIZATION REPLAY STORE
- * Version: 1.2.0
+ * BALABASE RESTORE AUTHORIZATION REPLAY STORE
+ * Version: 1.3.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationReplayStore {
-  constructor(options = {}) {
+  constructor({
+    store,
+    clock = Date.now
+  } = {}) {
     if (
-      !options.store ||
-      typeof options.store.putIfAbsent !== "function"
+      !store ||
+      typeof store.putIfAbsent !== "function"
     ) {
-      throw new TypeError("Atomic persistent store required");
+      throw new TypeError("Atomic persistent replay storage is required.");
     }
 
-    this.store = options.store;
-    this.clock = options.clock ?? Date.now;
-
-    if (typeof this.clock !== "function") {
-      throw new TypeError("clock must be a function");
+    if (typeof clock !== "function") {
+      throw new TypeError("clock must be a function.");
     }
+
+    this.store = store;
+    this.clock = clock;
   }
 
   async claim(authorizationId, options = {}) {
     if (
       typeof authorizationId !== "string" ||
-      !authorizationId.trim()
+      !authorizationId.trim() ||
+      authorizationId.length > 200
     ) {
-      throw new TypeError("authorizationId is required");
+      throw new TypeError("A valid authorizationId is required.");
     }
 
+    const now = this.clock();
+
     if (
+      !Number.isSafeInteger(now) ||
       !Number.isSafeInteger(options.expiresAt) ||
-      options.expiresAt <= 0
+      options.expiresAt <= now
     ) {
-      throw new TypeError("Valid expiresAt is required");
-    }
-
-    const claimedAt = this.clock();
-
-    if (
-      !Number.isSafeInteger(claimedAt) ||
-      options.expiresAt <= claimedAt
-    ) {
-      throw new Error("Authorization has expired");
+      throw new Error("Authorization has expired or has invalid timestamps.");
     }
 
     for (const field of [
       "principalId",
       "action",
       "resourceId",
-      "projectId",
       "operatorReference"
     ]) {
       if (
         typeof options[field] !== "string" ||
         !options[field].trim()
       ) {
-        throw new TypeError(`${field} is required`);
+        throw new TypeError(`${field} is required.`);
       }
+    }
+
+    if (
+      options.projectId !== undefined &&
+      (
+        typeof options.projectId !== "string" ||
+        !options.projectId.trim()
+      )
+    ) {
+      throw new TypeError("projectId is invalid.");
     }
 
     const record = Object.freeze({
       authorizationId,
-      claimedAt,
+      claimedAt: now,
       expiresAt: options.expiresAt,
       principalId: options.principalId,
       action: options.action,
       resourceId: options.resourceId,
-      projectId: options.projectId,
+      projectId: options.projectId ?? null,
       operatorReference: options.operatorReference
     });
 
@@ -77,7 +84,7 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
     );
 
     if (inserted !== true) {
-      throw new Error("Authorization replay detected");
+      throw new Error("Authorization replay detected.");
     }
 
     return record;
