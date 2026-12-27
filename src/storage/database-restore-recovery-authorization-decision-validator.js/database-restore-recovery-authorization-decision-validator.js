@@ -1,27 +1,27 @@
-
 /*
- * BALABASE AUTHORIZATION DECISION VALIDATOR
- * Version: 1.0.0
- *
- * Validates trusted authorization decisions.
- *
- * Copyright (c) 2026 BALABASE
+ * BALABASE RESTORE AUTHORIZATION DECISION VALIDATOR
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationDecisionValidator {
-  constructor(options = {}) {
-    this.clock = options.clock ?? Date.now;
-    this.maximumLifetimeMs =
-      options.maximumLifetimeMs ?? 300000;
+  constructor({
+    clock = Date.now,
+    maximumLifetimeMs = 300000
+  } = {}) {
+    if (typeof clock !== "function") {
+      throw new TypeError("clock must be a function.");
+    }
 
     if (
-      typeof this.clock !== "function" ||
-      !Number.isSafeInteger(this.maximumLifetimeMs) ||
-      this.maximumLifetimeMs <= 0
+      !Number.isSafeInteger(maximumLifetimeMs) ||
+      maximumLifetimeMs <= 0
     ) {
-      throw new TypeError("Invalid validator configuration");
+      throw new RangeError("Invalid maximum authorization lifetime.");
     }
+
+    this.clock = clock;
+    this.maximumLifetimeMs = maximumLifetimeMs;
   }
 
   validate(decision, expected = {}) {
@@ -53,28 +53,25 @@ export class DatabaseRestoreRecoveryAuthorizationDecisionValidator {
       }
     }
 
-    if (
-      expected.principalId !== undefined &&
-      decision.principalId !== expected.principalId
-    ) {
-      reasons.push("principal-mismatch");
-    }
-
-    if (
-      expected.action !== undefined &&
-      decision.action !== expected.action
-    ) {
-      reasons.push("action-mismatch");
-    }
-
-    if (
-      expected.resourceId !== undefined &&
-      decision.resourceId !== expected.resourceId
-    ) {
-      reasons.push("resource-mismatch");
+    for (const field of [
+      "principalId",
+      "action",
+      "resourceId",
+      "projectId"
+    ]) {
+      if (
+        expected[field] !== undefined &&
+        decision[field] !== expected[field]
+      ) {
+        reasons.push(`${field}-mismatch`);
+      }
     }
 
     const now = this.clock();
+
+    if (!Number.isSafeInteger(now) || now < 0) {
+      reasons.push("invalid-validation-clock");
+    }
 
     if (
       !Number.isSafeInteger(decision.issuedAt) ||
@@ -82,7 +79,7 @@ export class DatabaseRestoreRecoveryAuthorizationDecisionValidator {
       decision.expiresAt <= decision.issuedAt
     ) {
       reasons.push("invalid-lifetime");
-    } else {
+    } else if (Number.isSafeInteger(now)) {
       if (decision.issuedAt > now) {
         reasons.push("issued-in-future");
       }
@@ -99,10 +96,10 @@ export class DatabaseRestoreRecoveryAuthorizationDecisionValidator {
       }
     }
 
-    return {
+    return Object.freeze({
       valid: reasons.length === 0,
-      reasons,
-      validatedAt: now
-    };
+      reasons: Object.freeze(reasons),
+      validatedAt: Number.isSafeInteger(now) ? now : null
+    });
   }
 }
