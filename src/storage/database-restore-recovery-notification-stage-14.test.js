@@ -67,7 +67,15 @@ function setup() {
     new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock,
       executionStore,
-      heartbeat
+      heartbeat,
+      authorizationAdapter: {
+        async authorize() {
+          return {
+            authorized: true,
+            authorizationId: "stage14-test-authorization"
+          };
+        }
+      }
     });
 
   return {
@@ -79,11 +87,11 @@ function setup() {
   };
 }
 
-test("shutdown records a stopped execution and releases ownership", () => {
+test("shutdown records a stopped execution and releases ownership", async () => {
   const f = setup();
 
   try {
-    const started = f.coordinator.start();
+    const started = await f.coordinator.start();
 
     const shutdown =
       new DatabaseRestoreRecoveryNotificationWorkerShutdown({
@@ -100,11 +108,11 @@ test("shutdown records a stopped execution and releases ownership", () => {
   }
 });
 
-test("interruption assessment is read-only", () => {
+test("interruption assessment is read-only", async () => {
   const f = setup();
 
   try {
-    f.coordinator.start();
+    await f.coordinator.start();
 
     const assessor =
       new DatabaseRestoreRecoveryNotificationInterruptionAssessment({
@@ -128,7 +136,7 @@ test("interruption assessment is read-only", () => {
   }
 });
 
-test("recovery safety refuses consideration while worker lock exists", () => {
+test("recovery safety refuses consideration while worker lock exists", async () => {
   const f = setup();
 
   try {
