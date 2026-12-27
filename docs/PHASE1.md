@@ -125,3 +125,15 @@ These results supersede the earlier CI evidence above for the current pull-reque
 - [ ] Obtain an independent security review and record the reviewer, scope, findings, severity, and remediation status.
 
 **Current decision:** automated CI and CodeQL pass on the current PR head. Phase 1 production acceptance remains blocked until all three release gates above are evidenced. Do not treat mocked smoke-check tests or component-level restore tests as substitutes for those real-world activities.
+
+
+## Evidence log — automated core database backup runtime integration — 2026-12-27
+
+The backend now starts a scheduled, integrity-verified backup runtime for the core records database. It creates an initial backup at startup, records verified backup metadata, applies configured retention, exposes scheduler state at `/health`, and waits for active backup work during graceful shutdown.
+
+- Backup scope reported by health: `core_database_only`.
+- Backup persistence reported by health: `persistentStorageConfigured: false` until a durable external volume is configured and validated.
+- The new runtime test is registered in `npm test`.
+- The server storage-provider integration test verifies that the backup scheduler is visible and correctly scoped.
+
+This integration is not complete service disaster recovery. User, session, project, file-metadata, quota, migration-audit databases and uploaded file contents still need coordinated backup coverage. A real isolated restore drill and independent security review remain release gates. Do not mark Phase 1 production-ready based on this code integration or CI alone.
