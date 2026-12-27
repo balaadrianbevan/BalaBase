@@ -49,3 +49,23 @@ Place the service behind a trusted HTTPS reverse proxy or managed TLS edge. Conf
 - Review logs, access controls, storage permissions, TLS, firewall rules, and recovery ownership.
 
 A successful GitHub Actions run is not a deployment approval. Complete the environment checks above before routing real users to the service.
+
+## Automated deployment checks
+
+Before starting a production deployment, run:
+
+```sh
+npm run deployment:preflight
+```
+
+This validates the Node.js version, production mode, HTTPS browser origin, port, host, configured storage path values, and completeness of explicitly requested shard migration settings. It does not create directories, change permissions, inspect disk capacity, or prove that mounted volumes are persistent.
+
+After deploying to a non-production environment with HTTPS, run:
+
+```sh
+BALABASE_SMOKE_BASE_URL=https://your-staging-api.example.com npm run deployment:smoke
+```
+
+The smoke check performs a read-only GET request to `/health`. It requires HTTP 200 and the JSON fields `success: true`, `service: "BalaBase"`, and `status: "operational"`. It does not create accounts or write test data.
+
+A passing smoke check does not replace authentication/project authorization tests, file upload/download tests, a real isolated backup/restore drill, or an independent security review.
