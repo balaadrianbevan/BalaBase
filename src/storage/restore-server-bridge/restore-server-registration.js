@@ -105,3 +105,34 @@ export function createRestoreServerRegistration(options = {}) {
     }
   });
 }
+
+/*
+ * Backward-compatible manual registration adapter.
+ * Existing lifecycle callers can continue using register/unregister.
+ */
+export class RestoreServerRegistration {
+  constructor(options = {}) {
+    if (typeof options.handle !== "function") {
+      throw new TypeError("Restore request handler is required");
+    }
+    this.handleRestore = options.handle;
+    this.registered = false;
+  }
+
+  async handle(request, response) {
+    if (!this.registered) return false;
+    return this.handleRestore(request, response);
+  }
+
+  register() {
+    if (this.registered) {
+      throw new Error("Restore route is already registered");
+    }
+    this.registered = true;
+    return this;
+  }
+
+  unregister() {
+    this.registered = false;
+  }
+}
