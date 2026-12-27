@@ -145,6 +145,42 @@ async function run() {
       );
     });
 
+    await test("Persists and validates trusted authorization references", () => {
+      const authorizationPath = join(
+        root,
+        "authorization-operations.jsonl"
+      );
+      const authorizedJournal = new DatabaseRestoreOperationJournal({
+        filePath: authorizationPath
+      });
+
+      const record = authorizedJournal.append("started", {
+        destinationPath: join(root, "authorized.sqlite"),
+        authorizationId: "authorization-reference-1"
+      });
+
+      assert.equal(
+        record.authorizationId,
+        "authorization-reference-1"
+      );
+
+      const reopened = new DatabaseRestoreOperationJournal({
+        filePath: authorizationPath
+      });
+
+      assert.equal(
+        reopened.list()[0].authorizationId,
+        "authorization-reference-1"
+      );
+
+      assert.throws(
+        () => authorizedJournal.append("started", {
+          authorizationId: " "
+        }),
+        /Invalid restore authorization reference/
+      );
+    });
+
     await test("Rejects malformed complete journal records", () => {
       const corruptPath = join(root, "corrupt.jsonl");
 
