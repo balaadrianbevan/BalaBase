@@ -36,7 +36,7 @@ test("backs up every registered SQLite store and reports exact coverage", async 
 
   try {
     const result = await suite.runOnce();
-    assert.equal(result.success, true);
+    assert.equal(result.success, true, JSON.stringify(result.errors));
     assert.equal(Object.keys(result.results).length, 2);
     assert.equal(suite.getStatus().targetCount, 2);
     assert.equal(suite.getStatus().scope, "registered_sqlite_databases");
