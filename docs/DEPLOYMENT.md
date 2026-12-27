@@ -1,0 +1,51 @@
+# BalaBase Deployment Guide
+
+## Runtime
+
+- Node.js 22.13.0 or newer.
+- npm bundled with Node.js.
+- SQLite through Node.js `node:sqlite`.
+- A persistent writable volume for database files and file content.
+
+Install dependencies if the project later declares any, then run:
+
+```sh
+npm test
+npm start
+```
+
+The current package declares no third-party runtime dependencies. Run the full test command against the exact commit intended for deployment.
+
+## Required production configuration
+
+Set these values in the deployment environment, not in committed files:
+
+- `NODE_ENV=production`
+- `BALABASE_ALLOWED_ORIGIN=https://your-actual-application-origin`
+- `PORT` to the assigned service port, if required by the platform.
+- `HOST` to the platform-required bind address.
+- Persistent paths for the main database, project/authentication database, file metadata database, file quota database, file content directory, and migration recovery audit database.
+
+The server currently defaults to port 3000 and host 0.0.0.0. Confirm platform networking and firewall rules before exposing the service.
+
+## Data persistence
+
+The default data paths are documented in the root README. Mount persistent storage at the paths used by the process. Back up both SQLite database files and the file-content directory using a coordinated procedure. Protect the volume with least-privilege filesystem permissions.
+
+Do not place database files, uploaded user content, backups, credentials, or environment files in the Git repository.
+
+## Network and TLS
+
+Place the service behind a trusted HTTPS reverse proxy or managed TLS edge. Configure the exact allowed browser origin. Restrict direct access to the application port so clients cannot bypass the TLS edge or network policy.
+
+## Pre-deployment gate
+
+- Run `npm test` on the release commit.
+- Confirm the service starts with production configuration and refuses missing required production origin configuration.
+- Confirm `GET /health` reports healthy dependencies.
+- Verify registration/login/logout and project-scoped authorization using test accounts.
+- Verify file upload/download and quota enforcement using non-production data.
+- Complete a backup and restore drill into an isolated location.
+- Review logs, access controls, storage permissions, TLS, firewall rules, and recovery ownership.
+
+A successful GitHub Actions run is not a deployment approval. Complete the environment checks above before routing real users to the service.
