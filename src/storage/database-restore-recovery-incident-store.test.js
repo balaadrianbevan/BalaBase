@@ -24,11 +24,20 @@ const directory = mkdtempSync(
 );
 
 const filePath = join(directory, "incidents.json");
+let storeCounter = 0;
 
 function createStore(options = {}) {
+  const {
+    filePath: targetPath = join(
+      directory,
+      `incidents-${++storeCounter}.json`
+    ),
+    ...storeOptions
+  } = options;
+
   return new DatabaseRestoreRecoveryIncidentStore({
-    filePath,
-    ...options
+    filePath: targetPath,
+    ...storeOptions
   });
 }
 
@@ -46,7 +55,7 @@ try {
   });
 
   test("persists an active incident", () => {
-    const store = createStore();
+    const store = createStore({ filePath });
 
     store.activate({
       incidentKey: "DESTINATION_LOCKED",
@@ -54,7 +63,7 @@ try {
       destinationPath: "/tmp/database.sqlite"
     });
 
-    const reopened = createStore();
+    const reopened = createStore({ filePath });
 
     assert.equal(
       reopened.getActiveIncident().incidentKey,
