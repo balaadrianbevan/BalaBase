@@ -48,3 +48,8 @@ If health checks fail:
 ## Scope boundary
 
 The current repository provides service-level checks and operational components. It does not include proof of a live multi-region deployment, 24/7 on-call coverage, external monitoring integration, or tested capacity at large scale. Those are deployment and operations responsibilities beyond repository CI.
+
+
+## Latest staging evidence — 2026-12-27
+
+The PR-head workflow [#972](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856472) successfully woke `https://balabase-staging.onrender.com` and verified that its live `/health` endpoint returned HTTP 200 with `status: operational`. The workflow did not establish the exact deployed commit SHA or run authentication/protected API smoke checks. Durable storage and an isolated restore drill remain required; Render Free local storage is ephemeral.
