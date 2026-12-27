@@ -84,7 +84,9 @@ export function createDatabaseBackupRuntime(options = {}) {
   const objectStorage = options.objectStorage ?? null;
   const remoteRetentionEnabled = parseBoolean(environment.BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED, false, "BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED");
   if (remoteRetentionEnabled && !objectStorage) throw new TypeError("Tigris remote retention requires configured remote object storage.");
-  const remoteRetentionManager = options.remoteRetentionManager ?? (objectStorage ? new TigrisRemoteRetentionManager({objectStorage,clock:options.clock}) : null);
+  const remoteRetentionManager = remoteRetentionEnabled
+    ? (options.remoteRetentionManager ?? new TigrisRemoteRetentionManager({objectStorage,clock:options.clock}))
+    : null;
   const retentionManager = options.retentionManager ??
     new DatabaseBackupRetentionManager({
       manifest,
@@ -206,6 +208,7 @@ export function createDatabaseBackupRuntime(options = {}) {
         lastRetentionAt,
         lastRetentionError,
         remoteRetentionEnabled,
+        remoteRetentionAvailable: remoteRetentionManager !== null,
         lastRemoteRetentionAt,
         lastRemoteRetentionError,
         lastRemoteRetentionResults,
