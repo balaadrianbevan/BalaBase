@@ -1,11 +1,10 @@
 /*
  * BALABASE TIGRIS S3-COMPATIBLE OBJECT STORAGE
- * Version: 1.1.0
+ * Version: 1.1.1
  * S3 Signature V4 with bounded object listing and pagination.
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, createHmac } from "node:crypto";
-
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const hmac = (key, value) => createHmac("sha256", key).update(value).digest();
 const encode = value => encodeURIComponent(value).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
@@ -21,30 +20,34 @@ function canonicalQuery(url) {
     .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
     .map(([key, value]) => key + "=" + value).join("&");
 }
+function readTag(xml, tag) {
+  const open = "<" + tag + ">", close = "</" + tag + ">";
+  const start = xml.indexOf(open);
+  if (start < 0) return null;
+  const end = xml.indexOf(close, start + open.length);
+  return end < 0 ? null : xmlDecode(xml.slice(start + open.length, end));
+}
 function parseListXml(xml) {
   if (typeof xml !== "string" || !xml.includes("<ListBucketResult")) throw new Error("Tigris returned an invalid object-list response.");
-  const values = tag => [...xml.matchAll(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">", "g"))].map(match => xmlDecode(match[1]));
-  const keys = [...xml.matchAll(/<Contents>([\\s\\S]*?)<\\/Contents>/g)].map(match => {
-    const part = match[1];
-    const get = tag => {
-      const found = part.match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">"));
-      return found ? xmlDecode(found[1]) : null;
-    };
-    const size = get("Size");
-    return { key: get("Key"), lastModified: get("LastModified"), sizeBytes: size === null ? null : Number(size) };
-  }).filter(item => item.key !== null);
-  const truncated = values("IsTruncated")[0] === "true";
-  const token = values("NextContinuationToken")[0] ?? null;
-  if (truncated && !token) throw new Error("Tigris object listing is truncated without a continuation token.");
-  return { objects: keys, isTruncated: truncated, nextContinuationToken: token };
+  const objects = xml.split("<Contents>").slice(1).map(section => {
+    const part = section.split("</Contents>")[0] ?? "";
+    const key = readTag(part, "Key");
+    const lastModified = readTag(part, "LastModified");
+    const rawSize = readTag(part, "Size");
+    const sizeBytes = rawSize === null ? null : Number(rawSize);
+    if (!key || (sizeBytes !== null && (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0))) throw new Error("Tigris returned invalid object metadata.");
+    return { key, lastModified, sizeBytes };
+  });
+  const isTruncated = readTag(xml, "IsTruncated") === "true";
+  const nextContinuationToken = readTag(xml, "NextContinuationToken");
+  if (isTruncated && !nextContinuationToken) throw new Error("Tigris object listing is truncated without a continuation token.");
+  return { objects, isTruncated, nextContinuationToken };
 }
-
 export class TigrisObjectStorageError extends Error {
   constructor(message, code = "TIGRIS_STORAGE_ERROR", status = null) {
     super(message); this.name = "TigrisObjectStorageError"; this.code = code; this.status = status;
   }
 }
-
 export class TigrisObjectStorage {
   constructor(options = {}) {
     const endpoint = required(options.endpoint, "Tigris endpoint");
@@ -62,7 +65,6 @@ export class TigrisObjectStorage {
     this.maxListPages = options.maxListPages ?? 1000;
     if (!Number.isSafeInteger(this.maxListPages) || this.maxListPages < 1 || this.maxListPages > 10000) throw new TypeError("maxListPages must be between 1 and 10000.");
   }
-
   static fromEnvironment(environment = process.env, options = {}) {
     const enabled = String(environment.BALABASE_BACKUP_STORAGE_PROVIDER ?? "local").toLowerCase();
     if (enabled !== "tigris") return null;
@@ -75,7 +77,6 @@ export class TigrisObjectStorage {
       ...options
     });
   }
-
   objectUrl(key) {
     const safeKey = required(key, "Object key");
     if (safeKey.startsWith("/") || safeKey.split("/").some(part => !part || part === "." || part === "..")) throw new TypeError("Object key must be a relative path without traversal segments.");
@@ -84,14 +85,13 @@ export class TigrisObjectStorage {
     url.pathname = (url.pathname.replace(/\/$/, "") + path).replace(/\/+/g, "/");
     return url;
   }
-
   async request(method, key, body = null, contentType = "application/octet-stream", query = {}) {
     const url = key === null ? new URL(this.endpoint.toString()) : this.objectUrl(key);
     if (key === null) url.pathname = (url.pathname.replace(/\/$/, "") + "/" + encode(this.bucket)).replace(/\/+/g, "/");
     for (const [name, value] of Object.entries(query)) if (value !== null && value !== undefined) url.searchParams.set(name, String(value));
     const now = this.clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError("Invalid signing clock.");
-    const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const date = amzDate.slice(0, 8);
     const payloadHash = sha256(body ?? "");
     const headers = { host: url.host, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate };
@@ -108,15 +108,11 @@ export class TigrisObjectStorage {
     const signature = createHmac("sha256", kSigning).update(stringToSign).digest("hex");
     headers.authorization = "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
     let response;
-    try {
-      response = await this.fetch(url, { method, headers, body: method === "PUT" ? body : undefined, redirect: "error" });
-    } catch {
-      throw new TigrisObjectStorageError("Tigris request could not be completed.", "TIGRIS_NETWORK_ERROR");
-    }
+    try { response = await this.fetch(url, { method, headers, body: method === "PUT" ? body : undefined, redirect: "error" }); }
+    catch { throw new TigrisObjectStorageError("Tigris request could not be completed.", "TIGRIS_NETWORK_ERROR"); }
     if (!response.ok) throw new TigrisObjectStorageError("Tigris rejected the object-storage request (HTTP " + response.status + ").", "TIGRIS_HTTP_ERROR", response.status);
     return response;
   }
-
   async putObject({ key, body, contentType = "application/octet-stream" }) {
     if (!(Buffer.isBuffer(body) || body instanceof Uint8Array || typeof body === "string")) throw new TypeError("Object body must be bytes or a string.");
     const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
@@ -139,9 +135,7 @@ export class TigrisObjectStorage {
   async listObjects({ prefix = "", continuationToken = null, maxKeys = 1000 } = {}) {
     if (typeof prefix !== "string" || (prefix && (prefix.startsWith("/") || prefix.split("/").some(part => part === "..")))) throw new TypeError("Object prefix is invalid.");
     if (!Number.isSafeInteger(maxKeys) || maxKeys < 1 || maxKeys > 1000) throw new TypeError("maxKeys must be between 1 and 1000.");
-    const response = await this.request("GET", null, null, "application/octet-stream", {
-      "list-type": "2", prefix, "max-keys": maxKeys, "continuation-token": continuationToken
-    });
+    const response = await this.request("GET", null, null, "application/octet-stream", { "list-type": "2", prefix, "max-keys": maxKeys, "continuation-token": continuationToken });
     return parseListXml(await response.text());
   }
   async listAllObjects({ prefix = "", maxObjects = 10000 } = {}) {
