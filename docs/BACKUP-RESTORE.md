@@ -17,7 +17,7 @@ Configuration:
 - `BALABASE_BACKUP_MAX_AGE_DAYS`: maximum backup age (default 30).
 - `BALABASE_BACKUP_RATE`: SQLite backup transfer rate (default 100).
 
-The `/health` response reports the aggregate under `backups`, with each database's scheduler state under `backups.targets`. Its scope is `registered_sqlite_databases`.
+The `/health` response reports the aggregate under `backups`, with each database's scheduler state under `backups.targets`. Its scope is `registered_sqlite_databases`. The file-metadata backup also triggers a linked content snapshot under `file-contents/<snapshot-id>`; the snapshot manifest records the matching verified file-metadata database backup hash.
 
 ## Backup requirements
 
@@ -30,7 +30,7 @@ The `/health` response reports the aggregate under `backups`, with each database
 
 The database backup service uses SQLite's online backup API for each registered database, verifies each generated snapshot, and publishes it only after successful verification. Each database has a separate manifest and retention scope. The service rejects an existing destination and avoids replacing it.
 
-**Known release blockers:** uploaded file contents are not yet included in a coordinated snapshot with the file metadata database. Optional migration history, execution-coordinator, and configured destination-shard databases are included when migration services are enabled. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
+**Known release blockers:** database backups are separate operations, not one atomic cross-database snapshot. The file-content snapshot is tied to its verified file-metadata database backup and fails closed if referenced files are missing or changed. Optional migration history, execution-coordinator, and configured destination-shard databases are included when migration services are enabled. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
 
 ## Restore procedure
 
