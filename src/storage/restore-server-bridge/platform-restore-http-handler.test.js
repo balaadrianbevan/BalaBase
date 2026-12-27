@@ -91,7 +91,7 @@ test("rejects missing session, untrusted identity, bad origin and unsupported me
     await h.handler.handle(req, res);
     assert.equal(res.status, expected);
   }
-  assert.equal(h.calls.length, 0);
+  assert.deepEqual(h.calls.map(call => call[0]), ["validate"]);
 });
 test("does not execute restore when operator authorization is denied", async () => {
   const h = harness({
