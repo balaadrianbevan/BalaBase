@@ -55,6 +55,7 @@ export class DatabaseBackupScheduler {
     this.policy = options.policy;
     this.getAdapter = options.getAdapter;
     this.getSourcePath = options.getSourcePath;
+    this.getRequiredTables = options.getRequiredTables ?? (async () => undefined);
 
     this.clock = options.clock ?? (() => new Date());
     this.onError = options.onError ?? (() => {});
@@ -96,6 +97,7 @@ export class DatabaseBackupScheduler {
     try {
       const adapter = await this.getAdapter();
       const sourcePath = await this.getSourcePath();
+      const requiredTables = await this.getRequiredTables();
 
       if (typeof sourcePath !== "string" || !sourcePath.trim()) {
         throw new Error("A valid source database path is required.");
@@ -127,7 +129,8 @@ export class DatabaseBackupScheduler {
         adapter,
         sourcePath,
         destinationPath,
-        rate: this.policy.rate
+        rate: this.policy.rate,
+        requiredTables
       });
 
       if (
@@ -141,7 +144,8 @@ export class DatabaseBackupScheduler {
       const manifestEntry = await this.manifest.recordBackup({
         backupPath: backupResult.backupPath,
         sourcePath,
-        createdAt: backupResult.createdAt ?? createdAt.toISOString()
+        createdAt: backupResult.createdAt ?? createdAt.toISOString(),
+        requiredTables
       });
 
       if (this.afterBackup) {
