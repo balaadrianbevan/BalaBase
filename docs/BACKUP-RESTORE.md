@@ -74,3 +74,8 @@ The latest PR-head workflow [#972](https://github.com/balaadrianbevan/BalaBase/a
 ## Remote backup verification evidence
 
 A configured remote provider is not proof of durable storage. The backup runtime reports provider configuration separately from upload acknowledgement and read-after-write verification. For a remote backup to be marked verified, BalaBase must retrieve the exact uploaded database object and independently match its SHA-256. A successful remote read-back still does not prove end-to-end recoverability: restore the paired file snapshot and database into isolated paths, validate their relationship and contents, and boot a restored service before recording a recovery drill as passed.
+
+
+## Paired remote restore coordinator
+
+The Tigris paired-recovery coordinator stages the file-metadata SQLite backup and its exact linked file snapshot as one controlled operation. It requires trusted authorization context supplied by the existing restore runtime, verifies the database backup and its required `stored_files` table, and requires the remote file manifest to match the same backup object key and SHA-256. Destinations must be separate, new paths. A failed file restore removes the staged outputs created by that operation. The coordinator never performs deployment cutover; the returned result explicitly reports `cutoverPerformed: false`. A separate operator decision and application-level validation are still required.

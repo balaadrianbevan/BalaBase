@@ -1,3 +1,4 @@
+import { TigrisRemoteRecoveryCoordinator } from "../../../src/storage/tigris-remote-recovery-coordinator.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -127,4 +128,52 @@ test("closes runtime resources during shutdown", async () => {
 
   assert.equal(closed, true);
   assert.equal(runtime.stateManager.snapshot().state, "stopped");
+});
+
+test("runs paired Tigris recovery through trusted authorization and immutable runtime audit", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "balabase-runtime-tigris-"));
+  const calls = [];
+  const coordinator = new TigrisRemoteRecoveryCoordinator({
+    restoreService: {
+      async restoreDatabase(options) {
+        calls.push("database");
+        return { success: true, isolated: true, sha256: options.expectedSha256 };
+      },
+      async restoreFileSnapshot(options) {
+        calls.push("files");
+        return {
+          success: true, verified: true, isolated: true,
+          databaseBackupKey: options.databaseBackupKey,
+          databaseBackupSha256: options.databaseBackupSha256
+        };
+      }
+    }
+  });
+  try {
+    const { runtime, calls: runtimeCalls } = createRuntime({ restoreCoordinator: coordinator });
+    await runtime.lifecycle.start();
+    const result = await runtime.restore({
+      source: "trusted-server-context",
+      principalId: "operator-1",
+      projectId: "project-1",
+      action: "database:restore",
+      resourceId: "file-metadata",
+      operationId: "tigris-operation-1"
+    }, {
+      snapshotId: "12345678-1234-1234-1234-123456789abc",
+      databaseBackupKey: "database/file-metadata/backup.sqlite",
+      databaseBackupSha256: "a".repeat(64),
+      databaseDestinationPath: join(root, "metadata.sqlite"),
+      fileDestinationPath: join(root, "files")
+    });
+    assert.equal(result.cutoverPerformed, false);
+    assert.deepEqual(calls, ["database", "files"]);
+    assert.equal(runtimeCalls.authorization, 1);
+    assert.equal(runtimeCalls.audit.length, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
