@@ -97,7 +97,6 @@ export function createDatabaseBackupRuntime(options = {}) {
   const backupService = {
     async createBackup(backupOptions) {
       const result = await baseBackupService.createBackup(backupOptions);
-      lastSuccessAt = result.createdAt ?? new Date().toISOString();
       lastError = null;
       return result;
     }
@@ -115,7 +114,9 @@ export function createDatabaseBackupRuntime(options = {}) {
       lastError = error instanceof Error ? error.message : "Backup execution failed.";
       if (typeof options.onError === "function") options.onError(error);
     },
-    async afterBackup() {
+    async afterBackup({ backup }) {
+      lastSuccessAt = backup?.createdAt ?? new Date().toISOString();
+      lastError = null;
       try {
         retentionManager.prune({
           keepLast: policy.keepLast,
