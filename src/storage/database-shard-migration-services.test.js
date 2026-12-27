@@ -286,6 +286,28 @@ test(
         ["destination-one"]
       );
 
+      assert.deepEqual(
+        services.backupTargets.map(target => target.id),
+        ["migration-history", "migration-execution", "shard-1"]
+      );
+      assert.deepEqual(
+        services.backupTargets[0].requiredTables,
+        [
+          "shard_migration_history",
+          "shard_migration_recovery_claims",
+          "shard_migration_recovery_events"
+        ]
+      );
+      assert.deepEqual(
+        services.backupTargets[1].requiredTables,
+        [
+          "shard_migration_execution_epochs",
+          "shard_migration_execution_claims",
+          "shard_migration_execution_completions"
+        ]
+      );
+
+
       assert.equal(
         status.automaticRoutingEnabled,
         false
