@@ -41,6 +41,18 @@ test("creates, verifies, manifests and retains a core database backup", async ()
         BALABASE_BACKUP_INTERVAL_MS: "5000",
         BALABASE_BACKUP_KEEP_LAST: "3",
         BALABASE_BACKUP_MAX_AGE_DAYS: "7"
+      },
+      afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
+        assert.equal(backup.success, true);
+        assert.equal(typeof manifestEntry.id, "string");
+        assert.equal(
+          retainedEntries.some(entry => entry.id === manifestEntry.id),
+          true
+        );
+        return {
+          success: true,
+          snapshotId: manifestEntry.id
+        };
       }
     });
 
@@ -51,6 +63,11 @@ test("creates, verifies, manifests and retains a core database backup", async ()
     assert.equal(runtime.getStatus().scope, "core_database_only");
     assert.equal(runtime.getStatus().persistentStorageConfigured, false);
     assert.ok(runtime.getStatus().lastSuccessAt);
+    assert.equal(runtime.getStatus().fileContentsIncluded, true);
+    assert.equal(
+      runtime.getStatus().fileSnapshot.snapshotId,
+      result.manifestEntry.id
+    );
 
     await runtime.close();
   } finally {
