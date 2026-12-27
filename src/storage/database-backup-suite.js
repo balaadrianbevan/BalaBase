@@ -17,6 +17,21 @@ import { createDatabaseBackupRuntime } from "./database-backup-runtime.js";
 
 const TARGET_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 
+const DEFAULT_REQUIRED_TABLES = Object.freeze({
+  core: ["database_collections", "database_records"],
+  users: ["users"],
+  sessions: ["sessions"],
+  projects: ["projects", "project_members"],
+  "file-metadata": ["stored_files"],
+  "file-quotas": [
+    "project_file_quotas",
+    "project_file_usage",
+    "owner_file_quotas",
+    "file_upload_reservations"
+  ],
+  "migration-audit": ["database_shard_migration_recovery_audit"]
+});
+
 export function createDatabaseBackupSuite(options = {}) {
   if (typeof options.backupDirectory !== "string" || !options.backupDirectory.trim()) {
     throw new TypeError("A backup directory is required.");
@@ -48,6 +63,7 @@ export function createDatabaseBackupSuite(options = {}) {
     const runtime = createDatabaseBackupRuntime({
       adapter: target.adapter,
       sourcePath: target.sourcePath,
+      requiredTables: target.requiredTables ?? DEFAULT_REQUIRED_TABLES[target.id] ?? [],
       backupDirectory: join(options.backupDirectory, target.id),
       environment,
       ...(options.timerApi ? { timerApi: options.timerApi } : {}),
