@@ -95,6 +95,17 @@ export class DatabaseShardMigrationExecutionIntegration {
         ownerId
       });
     } catch (error) {
+      // Preserve the semantic conflict code across this integration
+      // boundary so callers can distinguish an active claim from
+      // infrastructure or persistence failures.
+      if (error?.code === "EXECUTION_ALREADY_CLAIMED") {
+        throw new DatabaseShardMigrationExecutionIntegrationError(
+          "Another execution process already owns this migration.",
+          "EXECUTION_ALREADY_CLAIMED",
+          error
+        );
+      }
+
       if (
         error instanceof
         DatabaseShardMigrationExecutionCoordinatorError
