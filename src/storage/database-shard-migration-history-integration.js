@@ -329,17 +329,22 @@ export class DatabaseShardMigrationHistoryIntegration {
 
     const history = this.getOwnedHistory(id, ownerId);
 
+    // A RUNNING history record is an active execution conflict, not
+    // an invalid terminal state. Check it before the PLANNED-only gate.
+    if (
+      history.status === "RUNNING" ||
+      this.activeExecutions.has(id)
+    ) {
+      throw new DatabaseShardMigrationHistoryIntegrationError(
+        "This migration is already executing.",
+        "MIGRATION_ALREADY_RUNNING"
+      );
+    }
+
     if (history.status !== "PLANNED") {
       throw new DatabaseShardMigrationHistoryIntegrationError(
         `Migration cannot execute from status ${history.status}.`,
         "INVALID_MIGRATION_STATE"
-      );
-    }
-
-    if (this.activeExecutions.has(id)) {
-      throw new DatabaseShardMigrationHistoryIntegrationError(
-        "This migration is already executing.",
-        "MIGRATION_ALREADY_RUNNING"
       );
     }
 
