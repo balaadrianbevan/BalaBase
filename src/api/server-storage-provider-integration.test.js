@@ -284,6 +284,18 @@ async function runTests() {
       );
     }
 
+    // Initial database backups and the linked file-content snapshot run
+    // asynchronously after the HTTP server becomes reachable.
+    for (
+      let attempt = 0;
+      attempt < 50 && body.backups?.fileContentsIncluded !== true;
+      attempt++
+    ) {
+      await delay(100);
+      const refreshed = await requestHttp(`${BASE_URL}/health`, 2000);
+      body = await refreshed.json();
+    }
+
     check("Server starts successfully", () => {
       assert.equal(response.status, 200);
     });
@@ -298,11 +310,12 @@ async function runTests() {
       assert.equal(body.backups.scheduledCount, 7);
       assert.equal(body.backups.targetCount, 7);
       assert.equal(body.backups.scope, "registered_sqlite_databases");
-      assert.equal(typeof body.backups.fileContentsIncluded, "boolean");
+      assert.equal(body.backups.fileContentsIncluded, true);
       assert.equal(
         body.backups.fileContentsIncluded,
         body.backups.targets["file-metadata"].fileContentsIncluded
       );
+      assert.equal(body.backups.fileSnapshot.success, true);
       assert.equal(body.backups.persistentStorageConfigured, false);
       for (const id of ["core", "users", "sessions", "projects", "file-metadata", "file-quotas", "migration-audit"]) {
         assert.equal(body.backups.targets[id].scheduled, true);
