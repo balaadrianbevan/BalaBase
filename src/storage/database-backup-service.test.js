@@ -21,6 +21,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync
 } from "node:fs";
 
@@ -235,6 +236,11 @@ test(
   "rejects a backup that fails SQLite schema verification",
   async () => {
     database.close();
+    database = null;
+
+    // Recreate a genuinely fresh SQLite file so the
+    // required tables from beforeEach cannot remain.
+    unlinkSync(sourcePath);
 
     database = createDatabase(
       sourcePath,
