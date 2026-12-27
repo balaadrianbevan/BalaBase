@@ -1,4 +1,5 @@
 import { TigrisRemoteRecoveryCoordinator } from "../../../src/storage/tigris-remote-recovery-coordinator.js";
+import { TigrisRemoteRecoveryWorkspaceManager } from "../../../src/storage/tigris-remote-recovery-workspace-manager.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -136,22 +137,39 @@ test("runs paired Tigris recovery through trusted authorization and immutable ru
   const { join } = await import("node:path");
   const root = mkdtempSync(join(tmpdir(), "balabase-runtime-tigris-"));
   const calls = [];
+  const workspaceManager = new TigrisRemoteRecoveryWorkspaceManager({
+    rootDirectory: join(root, "restore-workspaces")
+  });
   const coordinator = new TigrisRemoteRecoveryCoordinator({
+    workspaceManager,
     restoreService: {
       async restoreDatabase(options) {
         calls.push("database");
-        return { success: true, isolated: true, sha256: options.expectedSha256 };
+        return {
+          success: true,
+          isolated: true,
+          sha256: options.expectedSha256,
+          sizeBytes: 18,
+          integrityCheck: "ok",
+          requiredTablesPresent: true,
+          foreignKeyErrors: []
+        };
       },
       async restoreFileSnapshot(options) {
         calls.push("files");
         return {
-          success: true, verified: true, isolated: true,
+          success: true,
+          verified: true,
+          isolated: true,
           databaseBackupKey: options.databaseBackupKey,
-          databaseBackupSha256: options.databaseBackupSha256
+          databaseBackupSha256: options.databaseBackupSha256,
+          fileCount: 1,
+          totalBytes: 32
         };
       }
     }
   });
+
   try {
     const { runtime, calls: runtimeCalls } = createRuntime({ restoreCoordinator: coordinator });
     await runtime.lifecycle.start();
@@ -165,14 +183,20 @@ test("runs paired Tigris recovery through trusted authorization and immutable ru
     }, {
       snapshotId: "12345678-1234-1234-1234-123456789abc",
       databaseBackupKey: "database/file-metadata/backup.sqlite",
-      databaseBackupSha256: "a".repeat(64),
-      databaseDestinationPath: join(root, "metadata.sqlite"),
-      fileDestinationPath: join(root, "files")
+      databaseBackupSha256: "a".repeat(64)
     });
+
+    assert.equal(result.success, true);
+    assert.equal(result.isolated, true);
     assert.equal(result.cutoverPerformed, false);
+    assert.match(result.restoreWorkspaceId, /^restore-[A-Za-z0-9_-]{6}$/);
     assert.deepEqual(calls, ["database", "files"]);
     assert.equal(runtimeCalls.authorization, 1);
     assert.equal(runtimeCalls.audit.length, 2);
+    assert.equal(
+      workspaceManager.cleanup(result.restoreWorkspaceId),
+      true
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
