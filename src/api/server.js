@@ -26,6 +26,7 @@ import { createServer } from "node:http";
 import process from "node:process";
 
 import { createDatabaseBackupSuite } from "../storage/database-backup-suite.js";
+import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
 
 import {
   BalaBaseAuthenticationSystem
@@ -362,6 +363,13 @@ if (migrationConfigurationRequested) {
   );
 }
 
+// VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
+const fileStorageBackupService = new DatabaseFileStorageBackupService({
+  storagePath: FILES_STORAGE_PATH,
+  backupDirectory:
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups"
+});
+
 // VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
 const databaseBackupSuite = createDatabaseBackupSuite({
   backupDirectory:
@@ -390,7 +398,13 @@ const databaseBackupSuite = createDatabaseBackupSuite({
     {
       id: "file-metadata",
       adapter: { database: rawFileStorage.database },
-      sourcePath: FILES_DATABASE_PATH
+      sourcePath: FILES_DATABASE_PATH,
+      afterBackup: async ({ backup, manifestEntry }) =>
+        fileStorageBackupService.createSnapshot({
+          databaseBackupPath: backup.backupPath,
+          databaseBackupSha256: backup.sha256,
+          snapshotId: manifestEntry.id
+        })
     },
     {
       id: "file-quotas",
