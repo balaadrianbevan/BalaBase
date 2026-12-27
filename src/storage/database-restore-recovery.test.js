@@ -82,7 +82,22 @@ try {
   const database = new DatabaseSync(sourcePath);
 
   try {
+    // A valid BalaBase database backup must contain the
+    // platform's required collection and record tables.
     database.exec(`
+      CREATE TABLE database_collections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+      );
+
+      CREATE TABLE database_records (
+        id TEXT PRIMARY KEY,
+        collection_id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        FOREIGN KEY (collection_id)
+          REFERENCES database_collections(id)
+      );
+
       CREATE TABLE recovery_records (
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL
