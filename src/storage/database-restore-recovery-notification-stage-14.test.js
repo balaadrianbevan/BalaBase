@@ -140,7 +140,7 @@ test("recovery safety refuses consideration while worker lock exists", async () 
   const f = setup();
 
   try {
-    f.coordinator.start();
+    await f.coordinator.start();
 
     const assessor =
       new DatabaseRestoreRecoveryNotificationRecoverySafety({
