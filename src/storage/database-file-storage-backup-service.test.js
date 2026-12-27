@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -89,6 +89,41 @@ test("rejects a database backup hash mismatch", () => {
       databaseBackupSha256: "0".repeat(64),
       snapshotId: randomUUID()
     }), /hash does not match/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+
+test("detects modified snapshot contents", () => {
+  const f = createFixture();
+  try {
+    const result = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    writeFileSync(join(result.directoryPath, f.storedName), "changed");
+    assert.throws(
+      () => f.service.verifySnapshot(result.directoryPath),
+      /integrity verification failed/
+    );
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("prunes snapshot directories no longer referenced by retained database manifests", () => {
+  const f = createFixture();
+  try {
+    const result = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    const pruned = f.service.pruneSnapshots({ retainedSnapshotIds: [] });
+    assert.equal(pruned.removed, 1);
+    assert.equal(existsSync(result.directoryPath), false);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
