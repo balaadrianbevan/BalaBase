@@ -399,12 +399,17 @@ const databaseBackupSuite = createDatabaseBackupSuite({
       id: "file-metadata",
       adapter: { database: rawFileStorage.database },
       sourcePath: FILES_DATABASE_PATH,
-      afterBackup: async ({ backup, manifestEntry }) =>
-        fileStorageBackupService.createSnapshot({
+      afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
+        const snapshot = fileStorageBackupService.createSnapshot({
           databaseBackupPath: backup.backupPath,
           databaseBackupSha256: backup.sha256,
           snapshotId: manifestEntry.id
-        })
+        });
+        fileStorageBackupService.pruneSnapshots({
+          retainedSnapshotIds: retainedEntries.map(entry => entry.id)
+        });
+        return snapshot;
+      }
     },
     {
       id: "file-quotas",
