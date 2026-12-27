@@ -6,10 +6,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDatabaseBackupSuite } from "./database-backup-suite.js";
 
-function createDatabase(path, tableName) {
+function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
-  database.exec(`CREATE TABLE ${tableName} (id TEXT PRIMARY KEY, value TEXT NOT NULL);`);
-  database.prepare(`INSERT INTO ${tableName} (id, value) VALUES (?, ?)`).run("one", tableName);
+  if (storeType === "core") {
+    database.exec(`
+      CREATE TABLE database_collections (id TEXT PRIMARY KEY);
+      CREATE TABLE database_records (id TEXT PRIMARY KEY);
+      INSERT INTO database_collections (id) VALUES ('collection-1');
+      INSERT INTO database_records (id) VALUES ('record-1');
+    `);
+  } else {
+    database.exec(`
+      CREATE TABLE users (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO users (id, value) VALUES ('one', 'users');
+    `);
+  }
   return database;
 }
 
@@ -17,7 +28,7 @@ test("backs up every registered SQLite store and reports exact coverage", async 
   const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-"));
   const corePath = join(directory, "core.sqlite");
   const usersPath = join(directory, "users.sqlite");
-  const core = createDatabase(corePath, "core_records");
+  const core = createDatabase(corePath, "core");
   const users = createDatabase(usersPath, "users");
 
   const suite = createDatabaseBackupSuite({
@@ -59,7 +70,7 @@ test("backs up every registered SQLite store and reports exact coverage", async 
 test("rejects duplicate backup target IDs", () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-invalid-"));
   const path = join(directory, "one.sqlite");
-  const database = createDatabase(path, "records");
+  const database = createDatabase(path, "users");
 
   try {
     assert.throws(() => createDatabaseBackupSuite({
