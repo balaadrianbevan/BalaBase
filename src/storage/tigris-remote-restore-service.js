@@ -51,8 +51,12 @@ export class TigrisRemoteRestoreService {
     const { destination, parent } = validateDestination(options.destinationPath);
     const manifestKey = "file-snapshots/" + options.snapshotId + "/snapshot-manifest.json";
     const remoteManifest = await this.objectStorage.getObject({ key: manifestKey });
+    const manifestBytes = Buffer.from(remoteManifest.body);
+    if (remoteManifest.sha256 !== digest(manifestBytes)) throw new Error("Remote file snapshot manifest checksum verification failed.");
+    const maxManifestBytes = options.maxManifestBytes ?? 5 * 1024 * 1024;
+    if (!Number.isSafeInteger(maxManifestBytes) || maxManifestBytes < 1 || manifestBytes.length > maxManifestBytes) throw new Error("Remote file snapshot manifest exceeds the permitted size.");
     let manifest;
-    try { manifest = JSON.parse(remoteManifest.body.toString("utf8")); } catch { throw new Error("Remote file snapshot manifest is invalid JSON."); }
+    try { manifest = JSON.parse(manifestBytes.toString("utf8")); } catch { throw new Error("Remote file snapshot manifest is invalid JSON."); }
     if (!manifest || manifest.version !== 1 || manifest.snapshotId !== options.snapshotId || manifest.databaseBackupSha256 !== options.databaseBackupSha256 || manifest.remoteDatabaseBackupKey !== options.databaseBackupKey || !Array.isArray(manifest.files) || !Array.isArray(manifest.uploadedFiles) || manifest.files.length !== manifest.uploadedFiles.length || manifest.fileCount !== manifest.files.length) throw new Error("Remote file snapshot manifest does not match the paired database backup.");
     const entries = new Map();
     for (const file of manifest.files) {
@@ -60,8 +64,11 @@ export class TigrisRemoteRestoreService {
       entries.set(file.storedName, file);
     }
     const total = manifest.files.reduce((sum, file) => sum + file.sizeBytes, 0);
-    if (!Number.isSafeInteger(total) || manifest.totalBytes !== total) throw new Error("Remote file snapshot total size is invalid.");
+    const maxTotalBytes = options.maxTotalBytes ?? 2 * 1024 * 1024 * 1024;
+    const maxFileBytes = options.maxFileBytes ?? 512 * 1024 * 1024;
+    if (!Number.isSafeInteger(maxTotalBytes) || maxTotalBytes < 1 || !Number.isSafeInteger(maxFileBytes) || maxFileBytes < 1 || manifest.files.some(file => file.sizeBytes > maxFileBytes) || !Number.isSafeInteger(total) || total > maxTotalBytes || manifest.totalBytes !== total) throw new Error("Remote file snapshot total or per-file size is invalid.");
     const uploaded = new Map(manifest.uploadedFiles.map(item => [item?.key, item]));
+    if (uploaded.size !== manifest.files.length) throw new Error("Remote file snapshot contains duplicate or missing upload records.");
     for (const file of manifest.files) {
       const expectedKey = "file-snapshots/" + options.snapshotId + "/" + file.storedName;
       const remote = uploaded.get(expectedKey);
