@@ -53,7 +53,7 @@ npm run test:phase1:additional
 
 ## Phase 1 acceptance checklist
 
-**Repository implementation status:** complete for the automated Phase 1 software scope on commit `f0375f3d77ddb5cf65835cf830d76c9d898f79a1`. The complete GitHub Actions run #938 passed. The repository audit found 244 test files, no unregistered tests, no uninvoked test scripts, and no known accidental nested source/test paths.
+**Repository implementation status:** complete for the automated Phase 1 software scope on commit `f0375f3d77ddb5cf65835cf830d76c9d898f79a1`. The complete GitHub Actions run #938 passed. The repository audit found 244 test files, no unregistered tests, no uninvoked test scripts, and no known accidental nested source/test paths. Later deployment-preflight checks are also included in the full test command.
 
 **Production readiness status:** not yet certified. The final checklist item requires a real deployment-environment smoke test, a backup/restore drill on isolated persistent storage, and an independent security review. These cannot be truthfully marked complete by repository CI alone.
 

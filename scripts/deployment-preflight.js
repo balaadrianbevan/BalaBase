@@ -1,4 +1,6 @@
 import process from "node:process";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PATH_KEYS = [
   "BALABASE_DATABASE_PATH",
@@ -16,7 +18,7 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
 
   if (
     version.length < 3 ||
-    !version.every(Number.isFinite) ||
+    !version.every(Number.isInteger) ||
     version[0] < 22 ||
     (version[0] === 22 && version[1] < 13)
   ) {
@@ -29,7 +31,7 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
 
   const origin = env.BALABASE_ALLOWED_ORIGIN;
 
-  if (!origin) {
+  if (typeof origin !== "string" || !origin.trim()) {
     errors.push("BALABASE_ALLOWED_ORIGIN is required.");
   } else {
     try {
@@ -50,20 +52,29 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
     }
   }
 
-  const port = Number(env.PORT || 3000);
+  const portValue = env.PORT || "3000";
+  const port = Number(portValue);
 
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  if (
+    (typeof portValue === "string" && !/^\\d+$/.test(portValue)) ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  ) {
     errors.push("PORT must be an integer between 1 and 65535.");
   }
 
-  if (env.HOST !== undefined && !String(env.HOST).trim()) {
-    errors.push("HOST must not be empty when provided.");
+  if (
+    env.HOST !== undefined &&
+    (typeof env.HOST !== "string" || !env.HOST.trim() || /\\s/.test(env.HOST))
+  ) {
+    errors.push("HOST must be a non-empty hostname or IP address without whitespace.");
   }
 
   for (const key of PATH_KEYS) {
     const value = env[key];
 
-    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.includes("\0"))) {
+    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.includes("\\0"))) {
       errors.push(`${key} must be a non-empty filesystem path without null bytes.`);
     }
   }
@@ -75,8 +86,26 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
   );
 
   if (migrationRequested) {
-    if (!env.BALABASE_MIGRATION_SHARDS || !env.BALABASE_MIGRATION_SOURCE_SHARD_ID) {
+    const shardsValue = env.BALABASE_MIGRATION_SHARDS;
+    const sourceId = env.BALABASE_MIGRATION_SOURCE_SHARD_ID;
+
+    if (
+      typeof shardsValue !== "string" ||
+      !shardsValue.trim() ||
+      typeof sourceId !== "string" ||
+      !sourceId.trim()
+    ) {
       errors.push("Shard migration configuration is partial; provide shard configuration and source shard ID together.");
+    } else {
+      try {
+        const shards = JSON.parse(shardsValue);
+
+        if (!Array.isArray(shards) || shards.length === 0) {
+          errors.push("BALABASE_MIGRATION_SHARDS must be a non-empty JSON array.");
+        }
+      } catch {
+        errors.push("BALABASE_MIGRATION_SHARDS must contain valid JSON.");
+      }
     }
   }
 
@@ -86,7 +115,7 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
   });
 }
 
-if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const result = validateDeploymentEnvironment();
 
   if (!result.valid) {

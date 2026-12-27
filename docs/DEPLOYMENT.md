@@ -58,7 +58,7 @@ Before starting a production deployment, run:
 npm run deployment:preflight
 ```
 
-This validates the Node.js version, production mode, HTTPS browser origin, port, host, configured storage path values, and completeness of explicitly requested shard migration settings. It does not create directories, change permissions, inspect disk capacity, or prove that mounted volumes are persistent.
+This validates the Node.js version, production mode, HTTPS browser origin, strictly numeric port, host formatting, configured storage path values, and explicitly requested shard migration JSON (including a non-empty array and source shard ID). It does not prove that shard IDs exist in the configured topology, create directories, change permissions, inspect disk capacity, or prove that mounted volumes are persistent.
 
 After deploying to a non-production environment with HTTPS, run:
 
