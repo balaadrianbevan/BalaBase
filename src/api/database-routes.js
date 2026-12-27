@@ -1,0 +1,585 @@
+
+/*
+ * BALABASE DATABASE API ROUTES
+ * Module: Database HTTP Endpoints and Project Authorization
+ * Version: 1.3.0
+ * Created: 16 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import { PERMISSIONS } from "../security/permissions.js";
+
+const MAX_BODY_SIZE = 64 * 1024;
+
+export class DatabaseRouteError extends Error {
+  constructor(message, status = 400, code = "DATABASE_API_ERROR") {
+    super(message);
+    this.name = "DatabaseRouteError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function sendJSON(response, status, data) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  response.end(JSON.stringify(data));
+}
+
+async function readJSON(request) {
+  const contentType = request.headers["content-type"];
+
+  if (
+    typeof contentType !== "string" ||
+    !contentType.toLowerCase().startsWith("application/json")
+  ) {
+    throw new DatabaseRouteError(
+      "Content-Type must be application/json.",
+      415,
+      "UNSUPPORTED_MEDIA_TYPE"
+    );
+  }
+
+  const chunks = [];
+  let size = 0;
+
+  for await (const chunk of request) {
+    size += chunk.length;
+
+    if (size > MAX_BODY_SIZE) {
+      throw new DatabaseRouteError(
+        "Request body is too large.",
+        413,
+        "BODY_TOO_LARGE"
+      );
+    }
+
+    chunks.push(chunk);
+  }
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new DatabaseRouteError(
+      "Invalid JSON request body.",
+      400,
+      "INVALID_JSON"
+    );
+  }
+}
+
+function validateId(value, label) {
+  if (
+    typeof value !== "string" ||
+    value.trim().length === 0 ||
+    value.length > 128
+  ) {
+    throw new DatabaseRouteError(
+      `Invalid ${label}.`,
+      400,
+      "INVALID_IDENTIFIER"
+    );
+  }
+
+  return value;
+}
+
+function decodePathValue(value, label) {
+  try {
+    return validateId(decodeURIComponent(value), label);
+  } catch (error) {
+    if (error instanceof DatabaseRouteError) {
+      throw error;
+    }
+
+    throw new DatabaseRouteError(
+      `Invalid ${label}.`,
+      400,
+      "INVALID_IDENTIFIER"
+    );
+  }
+}
+
+function getSessionCookie(request) {
+  const cookieHeader = request.headers.cookie || "";
+
+  return cookieHeader
+    .split(";")
+    .map(part => part.trim())
+    .find(part =>
+      part.startsWith("balabase_session=") ||
+      part.startsWith("__Host-balabase_session=")
+    );
+}
+
+function getQueryOptions(searchParams) {
+  const allowed = new Set([
+    "search",
+    "limit",
+    "sortField",
+    "sortDirection"
+  ]);
+
+  for (const key of searchParams.keys()) {
+    if (!allowed.has(key)) {
+      throw new DatabaseRouteError(
+        `Unsupported query parameter: ${key}`,
+        400,
+        "INVALID_QUERY"
+      );
+    }
+  }
+
+  const options = {};
+
+  if (searchParams.has("search")) {
+    options.search = searchParams.get("search");
+  }
+
+  if (searchParams.has("limit")) {
+    const limit = Number(searchParams.get("limit"));
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new DatabaseRouteError(
+        "Limit must be between 1 and 100.",
+        400,
+        "INVALID_LIMIT"
+      );
+    }
+
+    options.limit = limit;
+  }
+
+  if (searchParams.has("sortField")) {
+    options.sort = {
+      field: searchParams.get("sortField"),
+      direction: searchParams.get("sortDirection") || "asc"
+    };
+
+    if (
+      !options.sort.field ||
+      !["asc", "desc"].includes(options.sort.direction)
+    ) {
+      throw new DatabaseRouteError(
+        "Invalid sorting options.",
+        400,
+        "INVALID_SORT"
+      );
+    }
+  } else if (searchParams.has("sortDirection")) {
+    throw new DatabaseRouteError(
+      "sortField is required with sortDirection.",
+      400,
+      "INVALID_SORT"
+    );
+  }
+
+  return options;
+}
+
+function getRequiredPermission(method, collectionId, recordId, pathname) {
+  if (!collectionId) {
+    if (method === "GET") return PERMISSIONS.COLLECTION_READ;
+    if (method === "POST") return PERMISSIONS.COLLECTION_CREATE;
+    return null;
+  }
+
+  if (!recordId && !pathname.endsWith("/records")) {
+    if (method === "GET") return PERMISSIONS.COLLECTION_READ;
+    if (method === "DELETE") return PERMISSIONS.COLLECTION_DELETE;
+    return null;
+  }
+
+  if (collectionId && !recordId) {
+    if (method === "GET") return PERMISSIONS.RECORD_READ;
+    if (method === "POST") return PERMISSIONS.RECORD_CREATE;
+    return null;
+  }
+
+  if (recordId) {
+    if (method === "GET") return PERMISSIONS.RECORD_READ;
+    if (method === "PATCH") return PERMISSIONS.RECORD_UPDATE;
+    if (method === "DELETE") return PERMISSIONS.RECORD_DELETE;
+  }
+
+  return null;
+}
+
+function getAuthorizationErrorStatus(error) {
+  const code = String(error.code || "").toUpperCase();
+
+  if (
+    code.includes("NOT_FOUND") ||
+    code.includes("PROJECT_NOT_FOUND")
+  ) {
+    return 404;
+  }
+
+  if (
+    code.includes("UNAVAILABLE") ||
+    code.includes("SERVICE_UNAVAILABLE")
+  ) {
+    return 503;
+  }
+
+  return 403;
+}
+
+export function createDatabaseRoutes(options = {}) {
+  const database = options.database;
+  const securityContextAuthenticator =
+    options.securityContextAuthenticator;
+  const projectAuthorization = options.projectAuthorization;
+
+  if (
+    !database ||
+    !securityContextAuthenticator ||
+    !projectAuthorization
+  ) {
+    throw new TypeError(
+      "Database, trusted security-context authenticator and project authorization are required."
+    );
+  }
+
+  if (
+    typeof securityContextAuthenticator.authenticateSession !== "function"
+  ) {
+    throw new TypeError(
+      "A valid trusted security-context authenticator is required."
+    );
+  }
+
+  if (typeof projectAuthorization.requireAccess !== "function") {
+    throw new TypeError(
+      "A valid project authorization service is required."
+    );
+  }
+
+  return async function databaseRoutes(request, response) {
+    try {
+      const url = new URL(request.url, "http://localhost");
+      const method = request.method;
+
+      const match = url.pathname.match(
+        /^\/api\/database\/projects\/([^/]+)\/collections(?:\/([^/]+))?(?:\/records(?:\/([^/]+))?)?$/
+      );
+
+      if (!match) {
+        sendJSON(response, 404, {
+          success: false,
+          error: "Database endpoint not found.",
+          code: "ENDPOINT_NOT_FOUND"
+        });
+        return;
+      }
+
+      // 1. Authenticate the request.
+      const cookie = getSessionCookie(request);
+
+      if (!cookie) {
+        throw new DatabaseRouteError(
+          "Authentication required.",
+          401,
+          "UNAUTHENTICATED"
+        );
+      }
+
+      let token;
+
+      try {
+        token = decodeURIComponent(
+          cookie.slice(cookie.indexOf("=") + 1)
+        );
+      } catch {
+        throw new DatabaseRouteError(
+          "Invalid authentication cookie.",
+          401,
+          "UNAUTHENTICATED"
+        );
+      }
+
+      let securityContext;
+
+      try {
+        securityContext =
+          await securityContextAuthenticator.authenticateSession(token);
+      } catch (error) {
+        const status =
+          Number.isInteger(error?.status) &&
+          error.status >= 400 &&
+          error.status <= 599
+            ? error.status
+            : 401;
+
+        throw new DatabaseRouteError(
+          status === 503
+            ? "Session verification is temporarily unavailable."
+            : "Invalid or expired session.",
+          status,
+          status === 503
+            ? "SESSION_VERIFICATION_UNAVAILABLE"
+            : "UNAUTHENTICATED"
+        );
+      }
+
+      if (!securityContext || typeof securityContext !== "object") {
+        throw new DatabaseRouteError(
+          "Invalid or expired session.",
+          401,
+          "UNAUTHENTICATED"
+        );
+      }
+
+      const projectId = decodePathValue(match[1], "project ID");
+      const collectionId = match[2]
+        ? decodePathValue(match[2], "collection ID")
+        : null;
+      const recordId = match[3]
+        ? decodePathValue(match[3], "record ID")
+        : null;
+
+      // 2. Determine the required permission.
+      const permission = getRequiredPermission(
+        method,
+        collectionId,
+        recordId,
+        url.pathname
+      );
+
+      if (!permission) {
+        sendJSON(response, 405, {
+          success: false,
+          error: "Method not allowed.",
+          code: "METHOD_NOT_ALLOWED"
+        });
+        return;
+      }
+
+      // 3. Verify project membership and permissions.
+      const access = await projectAuthorization.requireAccess({
+        securityContext,
+        projectId,
+        permission
+      });
+
+      if (
+        !access ||
+        access.authorized !== true ||
+        typeof access.ownerId !== "string"
+      ) {
+        throw new DatabaseRouteError(
+          "Project access could not be verified.",
+          403,
+          "PROJECT_ACCESS_DENIED"
+        );
+      }
+
+      // Use the trusted project owner's ID for storage.
+      // Never accept this ID from the HTTP request.
+      const storageOwnerId = validateId(
+        access.ownerId,
+        "project owner ID"
+      );
+
+      // 4. Handle collection endpoints.
+      if (!collectionId) {
+        if (method === "GET") {
+          const collections = await database.listCollections(
+            storageOwnerId,
+            projectId
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            collections
+          });
+          return;
+        }
+
+        if (method === "POST") {
+          const body = await readJSON(request);
+          const collection = await database.createCollection(
+            storageOwnerId,
+            projectId,
+            body
+          );
+
+          sendJSON(response, 201, {
+            success: true,
+            collection
+          });
+          return;
+        }
+      }
+
+      // 5. Handle individual collection endpoints.
+      if (
+        collectionId &&
+        !recordId &&
+        !url.pathname.endsWith("/records")
+      ) {
+        if (method === "GET") {
+          const collection = await database.getCollection(
+            storageOwnerId,
+            projectId,
+            collectionId
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            collection
+          });
+          return;
+        }
+
+        if (method === "DELETE") {
+          await database.deleteCollection(
+            storageOwnerId,
+            projectId,
+            collectionId
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            message: "Collection deleted."
+          });
+          return;
+        }
+      }
+
+      // 6. Handle collection records.
+      if (collectionId && recordId === null) {
+        if (method === "GET" && url.pathname.endsWith("/records")) {
+          const query = getQueryOptions(url.searchParams);
+          const records = await database.listRecords(
+            storageOwnerId,
+            projectId,
+            collectionId,
+            query
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            records
+          });
+          return;
+        }
+
+        if (method === "POST" && url.pathname.endsWith("/records")) {
+          const body = await readJSON(request);
+          const record = await database.createRecord(
+            storageOwnerId,
+            projectId,
+            collectionId,
+            body
+          );
+
+          sendJSON(response, 201, {
+            success: true,
+            record
+          });
+          return;
+        }
+      }
+
+      // 7. Handle individual records.
+      if (collectionId && recordId) {
+        if (method === "GET") {
+          const record = await database.getRecord(
+            storageOwnerId,
+            projectId,
+            collectionId,
+            recordId
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            record
+          });
+          return;
+        }
+
+        if (method === "PATCH") {
+          const body = await readJSON(request);
+          const record = await database.updateRecord(
+            storageOwnerId,
+            projectId,
+            collectionId,
+            recordId,
+            body
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            record
+          });
+          return;
+        }
+
+        if (method === "DELETE") {
+          await database.deleteRecord(
+            storageOwnerId,
+            projectId,
+            collectionId,
+            recordId
+          );
+
+          sendJSON(response, 200, {
+            success: true,
+            message: "Record deleted."
+          });
+          return;
+        }
+      }
+
+      sendJSON(response, 405, {
+        success: false,
+        error: "Method not allowed.",
+        code: "METHOD_NOT_ALLOWED"
+      });
+    } catch (error) {
+      if (error instanceof DatabaseRouteError) {
+        sendJSON(response, error.status, {
+          success: false,
+          error: error.message,
+          code: error.code
+        });
+        return;
+      }
+
+      if (error.name === "ProjectAuthorizationError") {
+        const status = getAuthorizationErrorStatus(error);
+
+        sendJSON(response, status, {
+          success: false,
+          error: status === 403
+            ? "You do not have permission to access this project."
+            : "Project access could not be completed.",
+          code: error.code || "PROJECT_ACCESS_DENIED"
+        });
+        return;
+      }
+
+      if (error.name === "PermissionError") {
+        sendJSON(response, 403, {
+          success: false,
+          error: "You do not have permission to perform this operation.",
+          code: error.code || "PERMISSION_DENIED"
+        });
+        return;
+      }
+
+      // Do not expose internal database errors.
+      sendJSON(response, 500, {
+        success: false,
+        error: "An internal database error occurred.",
+        code: "INTERNAL_DATABASE_ERROR"
+      });
+    }
+  };
+}

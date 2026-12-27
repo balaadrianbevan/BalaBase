@@ -1,0 +1,584 @@
+
+/*
+ * BALABASE PROJECT MANAGEMENT API
+ * Module: Trusted Project Creation, Retrieval, Updates and Deletion
+ * Version: 1.1.0
+ * Updated: 16 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ *
+ * SECURITY:
+ * - Requires a trusted security context.
+ * - Never trusts client-supplied user IDs.
+ * - Never trusts client-supplied roles.
+ * - Project authorization is permission-first.
+ * - Denies access when identity verification fails.
+ */
+
+import { PERMISSIONS } from "../security/permissions.js";
+
+import {
+  getTrustedUserId
+} from "../security/security-context.js";
+
+const MAX_BODY_SIZE = 16 * 1024;
+
+const INVALID_SESSION_CODES = new Set([
+  "INVALID_SESSION_TOKEN",
+  "INVALID_SESSION",
+  "SESSION_EXPIRED",
+  "INVALID_SESSION_IDENTITY"
+]);
+
+export class ProjectRouteError extends Error {
+  constructor(
+    message,
+    status = 400,
+    code = "PROJECT_API_ERROR"
+  ) {
+    super(message);
+
+    this.name = "ProjectRouteError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function sendJSON(response, status, data) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+
+  response.end(JSON.stringify(data));
+}
+
+function getSessionCookie(request) {
+  const cookieHeader = request.headers.cookie || "";
+
+  return cookieHeader
+    .split(";")
+    .map(part => part.trim())
+    .find(part =>
+      part.startsWith("balabase_session=") ||
+      part.startsWith("__Host-balabase_session=")
+    );
+}
+
+function validateId(value, label) {
+  if (
+    typeof value !== "string" ||
+    value.trim() === "" ||
+    value.length > 128 ||
+    value.includes("/")
+  ) {
+    throw new ProjectRouteError(
+      `Invalid ${label}.`,
+      400,
+      "INVALID_IDENTIFIER"
+    );
+  }
+
+  return value.trim();
+}
+
+async function readJSON(request) {
+  const contentType =
+    request.headers["content-type"] || "";
+
+  if (
+    !contentType.toLowerCase().startsWith(
+      "application/json"
+    )
+  ) {
+    throw new ProjectRouteError(
+      "Content-Type must be application/json.",
+      415,
+      "UNSUPPORTED_MEDIA_TYPE"
+    );
+  }
+
+  const chunks = [];
+  let size = 0;
+
+  for await (const chunk of request) {
+    size += chunk.length;
+
+    if (size > MAX_BODY_SIZE) {
+      throw new ProjectRouteError(
+        "Request body is too large.",
+        413,
+        "BODY_TOO_LARGE"
+      );
+    }
+
+    chunks.push(chunk);
+  }
+
+  try {
+    const body = JSON.parse(
+      Buffer.concat(chunks).toString("utf8")
+    );
+
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body)
+    ) {
+      throw new Error("Invalid body.");
+    }
+
+    return body;
+
+  } catch {
+    throw new ProjectRouteError(
+      "Invalid JSON request body.",
+      400,
+      "INVALID_JSON"
+    );
+  }
+}
+
+function decodeProjectId(value) {
+  try {
+    return validateId(
+      decodeURIComponent(value),
+      "project ID"
+    );
+
+  } catch (error) {
+    if (error instanceof ProjectRouteError) {
+      throw error;
+    }
+
+    throw new ProjectRouteError(
+      "Invalid project ID.",
+      400,
+      "INVALID_PROJECT_ID"
+    );
+  }
+}
+
+function authorizationStatus(error) {
+  const code = String(
+    error.code || ""
+  ).toUpperCase();
+
+  if (code.includes("NOT_FOUND")) return 404;
+
+  if (
+    code.includes("UNAVAILABLE") ||
+    code.includes("LOOKUP_FAILED") ||
+    code.includes("VERIFICATION_FAILED")
+  ) {
+    return 503;
+  }
+
+  if (
+    code.includes("INVALID_SECURITY_CONTEXT") ||
+    code.includes("IDENTITY_VERIFICATION_FAILED")
+  ) {
+    return 401;
+  }
+
+  return 403;
+}
+
+function authenticationStatus(error) {
+  if (
+    INVALID_SESSION_CODES.has(error.code)
+  ) {
+    return 401;
+  }
+
+  if (
+    error.status === 503 ||
+    error.code === "SESSION_VERIFICATION_FAILED" ||
+    error.code === "SECURITY_CONTEXT_UNAVAILABLE"
+  ) {
+    return 503;
+  }
+
+  return 401;
+}
+
+function sendAuthenticationError(response, error) {
+  const status = authenticationStatus(error);
+
+  sendJSON(response, status, {
+    success: false,
+    error: status === 503
+      ? "Authentication service is temporarily unavailable."
+      : "Invalid or expired session.",
+    code: status === 503
+      ? "AUTHENTICATION_UNAVAILABLE"
+      : "UNAUTHENTICATED"
+  });
+}
+
+export function createProjectRoutes(options = {}) {
+  const projectStore = options.projectStore;
+
+  const securityContextAuthenticator =
+    options.securityContextAuthenticator;
+
+  const projectAuthorization =
+    options.projectAuthorization;
+
+  if (
+    !projectStore ||
+    typeof projectStore.createProject !== "function" ||
+    typeof projectStore.listProjectsForMember !== "function" ||
+    typeof projectStore.getProject !== "function" ||
+    typeof projectStore.updateProjectName !== "function" ||
+    typeof projectStore.deleteProject !== "function"
+  ) {
+    throw new TypeError(
+      "A valid project store is required."
+    );
+  }
+
+  if (
+    !securityContextAuthenticator ||
+    typeof securityContextAuthenticator.authenticateSession !== "function"
+  ) {
+    throw new TypeError(
+      "A trusted security context authenticator is required."
+    );
+  }
+
+  if (
+    !projectAuthorization ||
+    typeof projectAuthorization.requireAccess !== "function"
+  ) {
+    throw new TypeError(
+      "A valid project authorization service is required."
+    );
+  }
+
+  return async function projectRoutes(request, response) {
+    try {
+      const url = new URL(
+        request.url,
+        "http://localhost"
+      );
+
+      const method = request.method;
+
+      if (
+        url.pathname !== "/api/projects" &&
+        !url.pathname.startsWith("/api/projects/")
+      ) {
+        throw new ProjectRouteError(
+          "Project endpoint not found.",
+          404,
+          "ENDPOINT_NOT_FOUND"
+        );
+      }
+
+      /*
+       * Authenticate every project request.
+       */
+      const cookie = getSessionCookie(request);
+
+      if (!cookie) {
+        throw new ProjectRouteError(
+          "Authentication required.",
+          401,
+          "UNAUTHENTICATED"
+        );
+      }
+
+      let token;
+
+      try {
+        token = decodeURIComponent(
+          cookie.slice(cookie.indexOf("=") + 1)
+        );
+
+      } catch {
+        throw new ProjectRouteError(
+          "Invalid authentication cookie.",
+          401,
+          "UNAUTHENTICATED"
+        );
+      }
+
+      /*
+       * The authenticator validates the session
+       * and returns an opaque trusted context.
+       */
+      let securityContext;
+
+      try {
+        securityContext =
+          await securityContextAuthenticator.authenticateSession(
+            token
+          );
+
+      } catch (error) {
+        sendAuthenticationError(response, error);
+        return;
+      }
+
+      /*
+       * Derive identity exclusively from the
+       * genuine server-created security context.
+       */
+      const trustedUserId =
+        getTrustedUserId(securityContext);
+
+      if (!trustedUserId) {
+        throw new ProjectRouteError(
+          "Authentication required.",
+          401,
+          "UNAUTHENTICATED"
+        );
+      }
+
+      const userId = validateId(
+        trustedUserId,
+        "user ID"
+      );
+
+      /*
+       * GET /api/projects
+       *
+       * Only the authenticated user can list
+       * projects belonging to their membership.
+       */
+      if (
+        url.pathname === "/api/projects" &&
+        method === "GET"
+      ) {
+        const projects =
+          await projectStore.listProjectsForMember(
+            userId
+          );
+
+        sendJSON(response, 200, {
+          success: true,
+          projects
+        });
+
+        return;
+      }
+
+      /*
+       * POST /api/projects
+       *
+       * Ownership is assigned from the trusted
+       * identity, never from the request body.
+       */
+      if (
+        url.pathname === "/api/projects" &&
+        method === "POST"
+      ) {
+        const body = await readJSON(request);
+
+        if (
+          Object.keys(body).some(
+            key => key !== "name"
+          )
+        ) {
+          throw new ProjectRouteError(
+            "Only the project name may be supplied.",
+            400,
+            "INVALID_PROJECT_FIELDS"
+          );
+        }
+
+        const project = await projectStore.createProject({
+          name: body.name,
+          ownerUserId: userId
+        });
+
+        sendJSON(response, 201, {
+          success: true,
+          project
+        });
+
+        return;
+      }
+
+      /*
+       * Project-specific routes.
+       */
+      const match = url.pathname.match(
+        /^\/api\/projects\/([^/]+)$/
+      );
+
+      if (!match) {
+        throw new ProjectRouteError(
+          "Project endpoint not found.",
+          404,
+          "ENDPOINT_NOT_FOUND"
+        );
+      }
+
+      const projectId = decodeProjectId(match[1]);
+
+      /*
+       * GET /api/projects/:projectId
+       */
+      if (method === "GET") {
+        await projectAuthorization.requireAccess({
+          securityContext,
+          projectId,
+          permission: PERMISSIONS.PROJECT_READ
+        });
+
+        const project =
+          await projectStore.getProject(projectId);
+
+        if (!project) {
+          throw new ProjectRouteError(
+            "Project not found.",
+            404,
+            "PROJECT_NOT_FOUND"
+          );
+        }
+
+        sendJSON(response, 200, {
+          success: true,
+          project
+        });
+
+        return;
+      }
+
+      /*
+       * PATCH /api/projects/:projectId
+       */
+      if (method === "PATCH") {
+        const access =
+          await projectAuthorization.requireAccess({
+            securityContext,
+            projectId,
+            permission: PERMISSIONS.PROJECT_UPDATE
+          });
+
+        const body = await readJSON(request);
+
+        if (
+          Object.keys(body).length !== 1 ||
+          !Object.hasOwn(body, "name")
+        ) {
+          throw new ProjectRouteError(
+            "Supply only the new project name.",
+            400,
+            "INVALID_PROJECT_FIELDS"
+          );
+        }
+
+        /*
+         * The identity passed to the project store
+         * comes from the authorization result.
+         */
+        const project =
+          await projectStore.updateProjectName(
+            projectId,
+            access.userId,
+            body.name
+          );
+
+        sendJSON(response, 200, {
+          success: true,
+          project
+        });
+
+        return;
+      }
+
+      /*
+       * DELETE /api/projects/:projectId
+       */
+      if (method === "DELETE") {
+        const access =
+          await projectAuthorization.requireAccess({
+            securityContext,
+            projectId,
+            permission: PERMISSIONS.PROJECT_DELETE
+          });
+
+        const result =
+          await projectStore.deleteProject(
+            projectId,
+            access.userId
+          );
+
+        sendJSON(response, 200, {
+          success: true,
+          message: "Project deleted successfully.",
+          result
+        });
+
+        return;
+      }
+
+      throw new ProjectRouteError(
+        "Method not allowed.",
+        405,
+        "METHOD_NOT_ALLOWED"
+      );
+
+    } catch (error) {
+      if (error instanceof ProjectRouteError) {
+        sendJSON(response, error.status, {
+          success: false,
+          error: error.message,
+          code: error.code
+        });
+
+        return;
+      }
+
+      if (
+        error.name === "ProjectAuthorizationError"
+      ) {
+        const status = authorizationStatus(error);
+
+        sendJSON(response, status, {
+          success: false,
+          error: status === 403
+            ? "You do not have permission to access this project."
+            : status === 401
+              ? "Authentication required."
+              : "Project access could not be completed.",
+          code: error.code || "PROJECT_ACCESS_DENIED"
+        });
+
+        return;
+      }
+
+      if (error.name === "ProjectStoreError") {
+        const code =
+          error.code || "PROJECT_STORE_ERROR";
+
+        const status =
+          code.includes("NOT_FOUND") ? 404 :
+          code.includes("ACCESS_DENIED") ? 403 :
+          code.includes("INVALID") ? 400 :
+          500;
+
+        sendJSON(response, status, {
+          success: false,
+          error: status === 500
+            ? "The project operation could not be completed."
+            : error.message,
+          code
+        });
+
+        return;
+      }
+
+      sendJSON(response, 500, {
+        success: false,
+        error: "An internal project error occurred.",
+        code: "INTERNAL_PROJECT_ERROR"
+      });
+    }
+  };
+}

@@ -1,0 +1,249 @@
+
+/*
+ * BALABASE AUTHENTICATION SYSTEM
+ * Module: Independent Authentication and Trusted Session Integration
+ * Version: 1.3.0
+ * Updated: 16 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ *
+ * Runtime: Node.js 22.13+
+ * Storage: Independent SQLite databases
+ *
+ * SECURITY:
+ * - Raw session manager remains private.
+ * - Protected APIs receive trusted session validation.
+ * - Invalid and revoked sessions are rejected.
+ * - Public session interface cannot create or revoke sessions.
+ */
+
+import { SQLiteUserStore } from "./sqlite-user-store.js";
+import { SQLiteSessionStore } from "./sqlite-session-store.js";
+import { SQLiteProjectStore } from "./sqlite-project-store.js";
+import { BalaBaseSessionManager } from "./session-manager.js";
+import { BalaBaseRegistrationService } from "./registration-service.js";
+import { BalaBaseLoginService } from "./login-service.js";
+import { BalaBaseLogoutService } from "./logout-service.js";
+
+import {
+  BalaBaseProjectAuthorization
+} from "./project-authorization.js";
+
+import {
+  BalaBaseSecurityContext,
+  getTrustedUserId
+} from "./security-context.js";
+
+const INVALID_SESSION_CODES = new Set([
+  "INVALID_SESSION_TOKEN",
+  "INVALID_SESSION",
+  "SESSION_EXPIRED",
+  "INVALID_SESSION_IDENTITY"
+]);
+
+function createTrustedSessionInterfaces(rawSessionManager) {
+  const securityContext =
+    new BalaBaseSecurityContext(rawSessionManager);
+
+  const securityContextAuthenticator = Object.freeze({
+    async authenticateSession(token) {
+      return securityContext.authenticateSession(token);
+    }
+  });
+
+  const sessionManager = Object.freeze({
+    async validateSession(token) {
+      try {
+        const context =
+          await securityContext.authenticateSession(token);
+
+        const userId = getTrustedUserId(context);
+
+        if (!userId) {
+          return null;
+        }
+
+        return Object.freeze({ userId });
+      } catch (error) {
+        if (INVALID_SESSION_CODES.has(error.code)) {
+          return null;
+        }
+
+        // Verification failures must never grant access.
+        throw error;
+      }
+    }
+  });
+
+  return Object.freeze({
+    securityContextAuthenticator,
+    sessionManager
+  });
+}
+
+export class BalaBaseAuthenticationSystem {
+  constructor(options = {}) {
+    const userDatabase =
+      options.userDatabase ||
+      "./data/balabase-users.sqlite";
+
+    const sessionDatabase =
+      options.sessionDatabase ||
+      "./data/balabase-sessions.sqlite";
+
+    const projectDatabase =
+      options.projectDatabase ||
+      "./data/balabase-projects.sqlite";
+
+    this.userStore = null;
+    this.sessionStore = null;
+    this.projectStore = null;
+
+    this.sessionManager = null;
+    this.securityContextAuthenticator = null;
+    this.projectAuthorization = null;
+
+    this.registration = null;
+    this.login = null;
+    this.logout = null;
+
+    try {
+      // Independent user storage.
+      this.userStore = new SQLiteUserStore(
+        userDatabase
+      );
+
+      // Independent session storage.
+      this.sessionStore = new SQLiteSessionStore(
+        sessionDatabase
+      );
+
+      // Independent project ownership and membership.
+      this.projectStore = new SQLiteProjectStore(
+        projectDatabase
+      );
+
+      // Private raw session manager.
+      const rawSessionManager =
+        new BalaBaseSessionManager(
+          this.sessionStore
+        );
+
+      // Public validation interface backed by
+      // the trusted security context.
+      const trustedSessionInterfaces =
+        createTrustedSessionInterfaces(rawSessionManager);
+
+      this.sessionManager =
+        trustedSessionInterfaces.sessionManager;
+
+      this.securityContextAuthenticator =
+        trustedSessionInterfaces.securityContextAuthenticator;
+
+      // Registration service.
+      this.registration =
+        new BalaBaseRegistrationService(
+          this.userStore
+        );
+
+      // Login service uses the private manager
+      // to create sessions after successful login.
+      this.login =
+        new BalaBaseLoginService(
+          this.userStore,
+          rawSessionManager
+        );
+
+      // Logout service uses the private manager
+      // to revoke sessions.
+      this.logout =
+        new BalaBaseLogoutService(
+          rawSessionManager
+        );
+
+      // Project authorization service.
+      this.projectAuthorization =
+        new BalaBaseProjectAuthorization(
+          this.projectStore
+        );
+
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  async checkConnection() {
+    const usersConnected =
+      this.userStore.checkConnection();
+
+    const sessionsConnected =
+      await this.sessionStore.checkConnection();
+
+    const projectsConnected =
+      this.projectStore.checkConnection();
+
+    return {
+      success:
+        usersConnected === true &&
+        sessionsConnected === true &&
+        projectsConnected.success === true,
+
+      users: usersConnected,
+      sessions: sessionsConnected,
+      projects: projectsConnected
+    };
+  }
+
+  async authorizeProjectAccess(options = {}) {
+    if (!this.projectAuthorization) {
+      throw new Error(
+        "Project authorization is unavailable."
+      );
+    }
+
+    return this.projectAuthorization.requireAccess(
+      options
+    );
+  }
+
+  close() {
+    if (this.projectStore) {
+      try {
+        this.projectStore.close();
+      } catch {
+        // Ignore an already-closed database.
+      }
+
+      this.projectStore = null;
+    }
+
+    if (this.sessionStore) {
+      try {
+        this.sessionStore.close();
+      } catch {
+        // Ignore an already-closed database.
+      }
+
+      this.sessionStore = null;
+    }
+
+    if (this.userStore) {
+      try {
+        this.userStore.close();
+      } catch {
+        // Ignore an already-closed database.
+      }
+
+      this.userStore = null;
+    }
+
+    this.projectAuthorization = null;
+    this.sessionManager = null;
+    this.securityContextAuthenticator = null;
+    this.registration = null;
+    this.login = null;
+    this.logout = null;
+  }
+}

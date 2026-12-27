@@ -1,0 +1,922 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BalaBase</title>
+
+<style>
+:root {
+  --bg:#0b1220;
+  --panel:#121d2d;
+  --blue:#2774d8;
+  --blue2:#398df5;
+  --text:#edf3fc;
+  --muted:#94a5bb;
+  --border:#26364c;
+}
+* { box-sizing:border-box; }
+body {
+  margin:0;
+  font-family:Arial,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
+button,input,textarea { font:inherit; }
+button { cursor:pointer; }
+.hidden { display:none !important; }
+
+.auth-screen {
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:22px;
+  background:linear-gradient(135deg,#0a1220,#172b45);
+}
+.auth-card {
+  width:100%;
+  max-width:420px;
+  padding:30px;
+  background:#111d2e;
+  border:1px solid var(--border);
+  border-radius:18px;
+  box-shadow:0 20px 60px #0006;
+}
+.brand {
+  text-align:center;
+  font-size:29px;
+  font-weight:800;
+  letter-spacing:2px;
+}
+.motto {
+  text-align:center;
+  color:#9eb4d0;
+  margin:9px 0 28px;
+  font-size:13px;
+}
+input,textarea {
+  width:100%;
+  padding:14px;
+  color:var(--text);
+  background:#0b1524;
+  border:1px solid var(--border);
+  border-radius:9px;
+  outline:none;
+  margin:7px 0 15px;
+}
+input:focus,textarea:focus { border-color:var(--blue2); }
+textarea { min-height:110px; resize:vertical; }
+label { color:#c4d1e1; font-size:13px; }
+.primary {
+  background:linear-gradient(135deg,var(--blue),var(--blue2));
+  border:0;
+  color:white;
+  padding:13px 18px;
+  border-radius:9px;
+  font-weight:700;
+}
+.primary:disabled { opacity:.6; cursor:not-allowed; }
+.secondary {
+  background:#1c2b40;
+  border:1px solid var(--border);
+  color:var(--text);
+  padding:12px 16px;
+  border-radius:9px;
+}
+.danger {
+  background:#40202a;
+  border:1px solid #773442;
+  color:#ffb5bf;
+  padding:11px 15px;
+  border-radius:9px;
+}
+.full { width:100%; }
+.auth-switch {
+  color:#a9c9f4;
+  text-align:center;
+  margin-top:20px;
+  cursor:pointer;
+  font-size:13px;
+}
+.message {
+  color:#ffb7c0;
+  font-size:13px;
+  min-height:18px;
+  margin:4px 0 12px;
+}
+.success { color:#8ee0b0; }
+
+.app { min-height:100vh; display:flex; }
+.sidebar {
+  width:245px;
+  flex-shrink:0;
+  background:#101b2b;
+  border-right:1px solid var(--border);
+  padding:23px 15px;
+  display:flex;
+  flex-direction:column;
+}
+.side-brand {
+  font-size:22px;
+  font-weight:800;
+  letter-spacing:2px;
+  padding:4px 10px 28px;
+}
+.nav-label {
+  color:#74869e;
+  font-size:11px;
+  letter-spacing:1.5px;
+  padding:12px 10px;
+}
+.nav-btn {
+  display:block;
+  width:100%;
+  text-align:left;
+  color:#b7c6d9;
+  background:transparent;
+  border:0;
+  padding:13px 12px;
+  border-radius:8px;
+  margin:3px 0;
+}
+.nav-btn:hover,.nav-btn.active {
+  background:#1b3554;
+  color:white;
+}
+.sidebar-bottom { margin-top:auto; padding-top:25px; }
+.main { flex:1; min-width:0; }
+.topbar {
+  min-height:72px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:15px 25px;
+  border-bottom:1px solid var(--border);
+  background:#101a29;
+}
+.topbar small { color:var(--muted); }
+.content { max-width:1150px; margin:auto; padding:28px; }
+.heading { font-size:27px; font-weight:750; margin:0 0 8px; }
+.subheading { color:var(--muted); line-height:1.6; margin-bottom:25px; }
+.panel {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:13px;
+  padding:21px;
+}
+.stats {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+  gap:15px;
+  margin:23px 0;
+}
+.stat-number { font-size:29px; font-weight:800; margin-top:12px; }
+.muted { color:var(--muted); }
+.project-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(235px,1fr));
+  gap:15px;
+  margin-top:20px;
+}
+.project-card {
+  background:var(--panel);
+  border:1px solid var(--border);
+  padding:19px;
+  border-radius:12px;
+  transition:.2s;
+}
+.project-card:hover { border-color:#398df5; transform:translateY(-2px); }
+.project-card h3 { margin:0 0 9px; }
+.project-card p { color:var(--muted); font-size:13px; line-height:1.5; }
+.card-date { color:#8da6c4; font-size:12px; margin-top:12px; }
+.card-actions { display:flex; gap:8px; margin-top:17px; }
+.card-actions button { flex:1; }
+.workspace-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:22px;
+}
+.detail-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(210px,1fr));
+  gap:14px;
+  margin:20px 0;
+}
+.detail-box {
+  padding:17px;
+  background:#0c1726;
+  border:1px solid var(--border);
+  border-radius:10px;
+  overflow-wrap:anywhere;
+}
+.detail-box small {
+  color:var(--muted);
+  display:block;
+  margin-bottom:10px;
+}
+.detail-box strong { font-size:14px; }
+.section-title { font-size:17px; margin:0 0 16px; }
+.empty {
+  text-align:center;
+  padding:42px 15px;
+  color:var(--muted);
+  border:1px dashed #34445b;
+  border-radius:12px;
+  margin-top:18px;
+}
+.footer { color:#71839a; text-align:center; font-size:11px; padding:25px; }
+.mobile-menu { display:none; }
+
+@media(max-width:760px) {
+  .sidebar {
+    position:fixed;
+    z-index:10;
+    top:0;
+    bottom:0;
+    left:-260px;
+    transition:left .25s;
+  }
+  .sidebar.open { left:0; }
+  .mobile-menu { display:inline-block; }
+  .content { padding:20px 15px; }
+  .topbar { padding:13px 15px; }
+}
+</style>
+</head>
+
+<body>
+
+<section id="authScreen" class="auth-screen">
+  <div class="auth-card">
+    <div class="brand">BALABASE</div>
+    <div class="motto">Build With Wisdom</div>
+
+    <div id="loginForm">
+      <h2>Welcome Back</h2>
+      <p class="muted">Sign in to your BalaBase account.</p>
+      <label>Email address</label>
+      <input id="loginEmail" type="email" placeholder="Enter your email">
+      <label>Password</label>
+      <input id="loginPassword" type="password" placeholder="Enter your password">
+      <div id="loginMessage" class="message"></div>
+      <button class="primary full" id="loginButton" onclick="login()">Sign In</button>
+      <div class="auth-switch" onclick="showRegister()">Don't have an account? Create one</div>
+    </div>
+
+    <div id="registerForm" class="hidden">
+      <h2>Create Account</h2>
+      <p class="muted">Start building with BalaBase.</p>
+      <label>Your name</label>
+      <input id="registerName" type="text" placeholder="Enter your name">
+      <label>Email address</label>
+      <input id="registerEmail" type="email" placeholder="Enter your email">
+      <label>Password</label>
+      <input id="registerPassword" type="password" placeholder="Create a password">
+      <div id="registerMessage" class="message"></div>
+      <button class="primary full" id="registerButton" onclick="register()">Create Account</button>
+      <div class="auth-switch" onclick="showLogin()">Already have an account? Sign in</div>
+    </div>
+  </div>
+</section>
+
+<div id="app" class="app hidden">
+  <aside id="sidebar" class="sidebar">
+    <div class="side-brand">BALABASE</div>
+    <div class="nav-label">PLATFORM</div>
+    <button class="nav-btn active" onclick="showPage('overview')">Overview</button>
+    <button class="nav-btn" onclick="showPage('projects')">My Projects</button>
+    <div class="nav-label">ACCOUNT</div>
+    <button class="nav-btn" onclick="showPage('account')">My Account</button>
+    <div class="sidebar-bottom">
+      <button class="nav-btn" onclick="logout()">Sign Out</button>
+      <div class="footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="secondary mobile-menu" onclick="toggleSidebar()">☰</button>
+        <div>
+          <strong id="pageTitle">Overview</strong><br>
+          <small>Your development platform</small>
+        </div>
+      </div>
+      <small id="userEmail"></small>
+    </header>
+
+    <section class="content">
+      <div id="overviewPage">
+        <h1 class="heading">Welcome to BalaBase</h1>
+        <p class="subheading">Your platform for building and managing software projects.</p>
+        <div class="stats">
+          <div class="panel">
+            <div class="muted">Your Projects</div>
+            <div class="stat-number" id="overviewProjectCount">0</div>
+          </div>
+          <div class="panel">
+            <div class="muted">Account Status</div>
+            <div class="stat-number" style="font-size:20px">Connected</div>
+          </div>
+        </div>
+        <div class="panel">
+          <h2 class="section-title">Start building</h2>
+          <p class="muted">Create a project to begin managing your applications and services.</p>
+          <button class="primary" onclick="showPage('projects')">Go to My Projects</button>
+        </div>
+      </div>
+
+      <div id="projectsPage" class="hidden">
+        <div class="workspace-header">
+          <div>
+            <h1 class="heading">My Projects</h1>
+            <p class="subheading" style="margin:5px 0 0">Create and manage your software projects.</p>
+          </div>
+          <button class="primary" onclick="showCreateProject()">+ New Project</button>
+        </div>
+
+        <div id="createProjectPanel" class="panel hidden">
+          <h2 class="section-title">Create a project</h2>
+          <label>Project name</label>
+          <input id="newProjectName" maxlength="60" placeholder="Enter project name">
+          <label>Description</label>
+          <textarea id="newProjectDescription" maxlength="500" placeholder="What will this project do?"></textarea>
+          <div id="createMessage" class="message"></div>
+          <button class="primary" id="createButton" onclick="createProject()">Create Project</button>
+          <button class="secondary" onclick="hideCreateProject()">Cancel</button>
+        </div>
+
+        <div id="projectsList" class="project-grid"></div>
+      </div>
+
+      <div id="workspacePage" class="hidden">
+        <div class="workspace-header">
+          <button class="secondary" onclick="backToProjects()">← Back to Projects</button>
+          <button class="secondary" onclick="copyProjectId()">Copy Project ID</button>
+        </div>
+
+        <h1 class="heading" id="workspaceName">Project Workspace</h1>
+        <p class="subheading">Manage the details and settings of this project.</p>
+
+        <div class="detail-grid">
+          <div class="detail-box">
+            <small>Project ID</small>
+            <strong id="workspaceId"></strong>
+          </div>
+          <div class="detail-box">
+            <small>Created On</small>
+            <strong id="workspaceCreated"></strong>
+          </div>
+          <div class="detail-box">
+            <small>Last Updated</small>
+            <strong id="workspaceUpdated"></strong>
+          </div>
+          <div class="detail-box">
+            <small>Project Status</small>
+            <strong>Created</strong>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <h2 class="section-title">Project information</h2>
+          <label>Project name</label>
+          <input id="editProjectName" maxlength="60">
+          <label>Project description</label>
+          <textarea id="editProjectDescription" maxlength="500"></textarea>
+          <div id="editMessage" class="message"></div>
+          <button class="primary" id="saveProjectButton" onclick="saveProject()">Save Changes</button>
+        </div>
+
+        <div class="panel">
+          <h2 class="section-title">Project management</h2>
+          <p class="muted">This workspace is the foundation for future project services such as databases, storage and APIs.</p>
+          <button class="danger" onclick="deleteCurrentProject()">Delete This Project</button>
+        </div>
+      </div>
+
+      <div id="accountPage" class="hidden">
+        <h1 class="heading">My Account</h1>
+        <p class="subheading">Your BalaBase account information.</p>
+        <div class="panel">
+          <label>Account email</label>
+          <p id="accountEmail"></p>
+          <label>Account name</label>
+          <p id="accountName"></p>
+          <button class="secondary" onclick="logout()">Sign Out</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script type="module">
+import { initializeApp } from
+"https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut,
+  updateProfile
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+import {
+  getFirestore,
+  collection,
+  doc,
+  setDoc,
+  addDoc,
+  getDocs,
+  getDoc,
+  updateDoc,
+  deleteDoc,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCyPJbFi-83XYET84Jj2tNVVyH_LlOYzmw",
+  authDomain: "balabase-90eca.firebaseapp.com",
+  projectId: "balabase-90eca",
+  storageBucket: "balabase-90eca.firebasestorage.app",
+  messagingSenderId: "18349420318",
+  appId: "1:18349420318:web:de3b624f699bbb6e18230f"
+};
+
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+
+let currentUser = null;
+let currentProjectId = null;
+let currentProject = null;
+let projects = [];
+
+const $ = id => document.getElementById(id);
+
+function message(id,text,isSuccess=false) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = isSuccess ? "message success" : "message";
+}
+
+function formatDate(timestamp) {
+  if (!timestamp) return "Date unavailable";
+  const date = timestamp.toDate
+    ? timestamp.toDate()
+    : new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return date.toLocaleString();
+}
+
+window.showLogin = function() {
+  $("loginForm").classList.remove("hidden");
+  $("registerForm").classList.add("hidden");
+  message("loginMessage","");
+  message("registerMessage","");
+};
+
+window.showRegister = function() {
+  $("loginForm").classList.add("hidden");
+  $("registerForm").classList.remove("hidden");
+  message("loginMessage","");
+  message("registerMessage","");
+};
+
+window.login = async function() {
+  const email = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
+
+  if (!email || !password) {
+    message("loginMessage","Enter your email and password.");
+    return;
+  }
+
+  $("loginButton").disabled = true;
+  $("loginButton").textContent = "Signing in...";
+
+  try {
+    await signInWithEmailAndPassword(auth,email,password);
+  } catch(error) {
+    message("loginMessage",friendlyError(error));
+  } finally {
+    $("loginButton").disabled = false;
+    $("loginButton").textContent = "Sign In";
+  }
+};
+
+window.register = async function() {
+  const name = $("registerName").value.trim();
+  const email = $("registerEmail").value.trim();
+  const password = $("registerPassword").value;
+
+  if (!name || !email || !password) {
+    message("registerMessage","Complete all the fields.");
+    return;
+  }
+  if (password.length < 6) {
+    message("registerMessage","Password must contain at least 6 characters.");
+    return;
+  }
+
+  $("registerButton").disabled = true;
+  $("registerButton").textContent = "Creating account...";
+
+  try {
+    const result = await createUserWithEmailAndPassword(auth,email,password);
+    await updateProfile(result.user,{displayName:name});
+
+    await setDoc(doc(db,"users",result.user.uid),{
+      name,
+      email,
+      uid:result.user.uid,
+      createdAt:serverTimestamp()
+    },{merge:true});
+
+  } catch(error) {
+    message("registerMessage",friendlyError(error));
+  } finally {
+    $("registerButton").disabled = false;
+    $("registerButton").textContent = "Create Account";
+  }
+};
+
+function friendlyError(error) {
+  const errors = {
+    "auth/invalid-credential":"Email or password is incorrect.",
+    "auth/email-already-in-use":"This email already has an account.",
+    "auth/invalid-email":"Enter a valid email address.",
+    "auth/weak-password":"Choose a stronger password.",
+    "auth/network-request-failed":"Check your internet connection.",
+    "auth/too-many-requests":"Too many attempts. Try again later."
+  };
+  return errors[error.code] || error.message || "Something went wrong.";
+}
+
+onAuthStateChanged(auth,async user => {
+  currentUser = user;
+
+  if (user) {
+    $("authScreen").classList.add("hidden");
+    $("app").classList.remove("hidden");
+    $("userEmail").textContent = user.email || "";
+    $("accountEmail").textContent = user.email || "";
+    $("accountName").textContent = user.displayName || "BalaBase user";
+
+    try {
+      const profileRef = doc(db,"users",user.uid);
+      const profile = await getDoc(profileRef);
+
+      if (!profile.exists()) {
+        await setDoc(profileRef,{
+          uid:user.uid,
+          email:user.email,
+          name:user.displayName || "BalaBase user",
+          createdAt:serverTimestamp()
+        },{merge:true});
+      } else {
+        $("accountName").textContent =
+          profile.data().name || user.displayName || "BalaBase user";
+      }
+
+      await loadProjects();
+      showPage("overview",false);
+
+    } catch(error) {
+      alert("Could not load your BalaBase data: " + error.message);
+    }
+  } else {
+    $("app").classList.add("hidden");
+    $("authScreen").classList.remove("hidden");
+    currentUser = null;
+  }
+});
+
+window.logout = async function() {
+  if (!confirm("Are you sure you want to sign out?")) return;
+  await signOut(auth);
+};
+
+function getProjectsCollection() {
+  if (!currentUser) throw new Error("Please sign in first.");
+  return collection(db,"users",currentUser.uid,"projects");
+}
+
+async function loadProjects() {
+  if (!currentUser) return;
+
+  const snapshot = await getDocs(getProjectsCollection());
+  projects = snapshot.docs.map(item => ({
+    id:item.id,
+    ...item.data()
+  }));
+
+  displayProjects();
+  $("overviewProjectCount").textContent = projects.length;
+}
+
+function displayProjects() {
+  const container = $("projectsList");
+  container.innerHTML = "";
+
+  if (projects.length === 0) {
+    container.innerHTML = `
+      <div class="empty" style="grid-column:1/-1">
+        <h3>No projects yet</h3>
+        <p>Create your first project to get started.</p>
+      </div>`;
+    return;
+  }
+
+  projects.sort((a,b) => {
+    const at = a.createdAt?.seconds || 0;
+    const bt = b.createdAt?.seconds || 0;
+    return bt-at;
+  });
+
+  projects.forEach(project => {
+    const card = document.createElement("div");
+    card.className = "project-card";
+
+    const title = document.createElement("h3");
+    title.textContent = project.name || "Untitled project";
+
+    const description = document.createElement("p");
+    description.textContent =
+      project.description || "No description provided.";
+
+    const date = document.createElement("div");
+    date.className = "card-date";
+    date.textContent = "Created: " + formatDate(project.createdAt);
+
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+
+    const open = document.createElement("button");
+    open.className = "primary";
+    open.textContent = "Open";
+    open.onclick = () => openProject(project.id);
+
+    const remove = document.createElement("button");
+    remove.className = "secondary";
+    remove.textContent = "Delete";
+    remove.onclick = () => deleteProject(project.id);
+
+    actions.append(open,remove);
+    card.append(title,description,date,actions);
+    container.appendChild(card);
+  });
+}
+
+window.showCreateProject = function() {
+  $("createProjectPanel").classList.remove("hidden");
+  $("newProjectName").focus();
+};
+
+window.hideCreateProject = function() {
+  $("createProjectPanel").classList.add("hidden");
+  $("newProjectName").value = "";
+  $("newProjectDescription").value = "";
+  message("createMessage","");
+};
+
+window.createProject = async function() {
+  const name = $("newProjectName").value.trim();
+  const description = $("newProjectDescription").value.trim();
+
+  if (!name) {
+    message("createMessage","Enter a project name.");
+    return;
+  }
+
+  $("createButton").disabled = true;
+  $("createButton").textContent = "Creating...";
+
+  try {
+    await loadProjects();
+
+    const duplicate = projects.some(project =>
+      (project.name || "").trim().toLowerCase() === name.toLowerCase()
+    );
+
+    if (duplicate) {
+      message("createMessage","This project name already exists. Choose another name.");
+      return;
+    }
+
+    const projectRef = await addDoc(getProjectsCollection(),{
+      name,
+      description,
+      ownerUid:currentUser.uid,
+      createdAt:serverTimestamp(),
+      updatedAt:serverTimestamp()
+    });
+
+    await loadProjects();
+    hideCreateProject();
+    await openProject(projectRef.id);
+
+  } catch(error) {
+    message("createMessage","Could not create project: " + error.message);
+  } finally {
+    $("createButton").disabled = false;
+    $("createButton").textContent = "Create Project";
+  }
+};
+
+window.openProject = async function(projectId) {
+  try {
+    const projectRef = doc(
+      db,"users",currentUser.uid,"projects",projectId
+    );
+    const snapshot = await getDoc(projectRef);
+
+    if (!snapshot.exists()) {
+      alert("This project could not be found.");
+      await loadProjects();
+      return;
+    }
+
+    currentProjectId = projectId;
+    currentProject = {id:snapshot.id,...snapshot.data()};
+
+    $("workspaceName").textContent =
+      currentProject.name || "Untitled project";
+    $("workspaceId").textContent = projectId;
+    $("workspaceCreated").textContent =
+      formatDate(currentProject.createdAt);
+    $("workspaceUpdated").textContent =
+      formatDate(currentProject.updatedAt);
+
+    $("editProjectName").value = currentProject.name || "";
+    $("editProjectDescription").value =
+      currentProject.description || "";
+
+    message("editMessage","");
+    showPage("workspace");
+
+  } catch(error) {
+    alert("Could not open project: " + error.message);
+  }
+};
+
+window.saveProject = async function() {
+  if (!currentProjectId || !currentUser) return;
+
+  const name = $("editProjectName").value.trim();
+  const description = $("editProjectDescription").value.trim();
+
+  if (!name) {
+    message("editMessage","Project name cannot be empty.");
+    return;
+  }
+
+  const duplicate = projects.some(project =>
+    project.id !== currentProjectId &&
+    (project.name || "").trim().toLowerCase() === name.toLowerCase()
+  );
+
+  if (duplicate) {
+    message("editMessage","Another project already uses this name.");
+    return;
+  }
+
+  $("saveProjectButton").disabled = true;
+  $("saveProjectButton").textContent = "Saving...";
+
+  try {
+    const projectRef = doc(
+      db,"users",currentUser.uid,"projects",currentProjectId
+    );
+
+    await updateDoc(projectRef,{
+      name,
+      description,
+      updatedAt:serverTimestamp()
+    });
+
+    await loadProjects();
+
+    const refreshed = await getDoc(projectRef);
+    currentProject = {id:refreshed.id,...refreshed.data()};
+
+    $("workspaceName").textContent = name;
+    $("workspaceCreated").textContent =
+      formatDate(currentProject.createdAt);
+    $("workspaceUpdated").textContent =
+      formatDate(currentProject.updatedAt);
+
+    message("editMessage","Project changes saved successfully.",true);
+
+  } catch(error) {
+    message("editMessage","Could not save changes: " + error.message);
+  } finally {
+    $("saveProjectButton").disabled = false;
+    $("saveProjectButton").textContent = "Save Changes";
+  }
+};
+
+window.deleteProject = async function(projectId) {
+  const project = projects.find(item => item.id === projectId);
+  const name = project?.name || "this project";
+
+  if (!confirm(`Delete "${name}" permanently?`)) return;
+
+  try {
+    await deleteDoc(doc(
+      db,"users",currentUser.uid,"projects",projectId
+    ));
+
+    await loadProjects();
+
+    if (currentProjectId === projectId) {
+      currentProjectId = null;
+      currentProject = null;
+      showPage("projects");
+    }
+  } catch(error) {
+    alert("Could not delete project: " + error.message);
+  }
+};
+
+window.deleteCurrentProject = async function() {
+  if (!currentProjectId) return;
+  await deleteProject(currentProjectId);
+};
+
+window.copyProjectId = async function() {
+  if (!currentProjectId) return;
+
+  try {
+    await navigator.clipboard.writeText(currentProjectId);
+    alert("Project ID copied.");
+  } catch(error) {
+    alert("Copy is unavailable. Project ID: " + currentProjectId);
+  }
+};
+
+window.showPage = function(page,remember=true) {
+  const pages = ["overview","projects","workspace","account"];
+  if (!pages.includes(page)) return;
+
+  pages.forEach(p => {
+    $(`${p}Page`).classList.toggle("hidden",p !== page);
+  });
+
+  const titles = {
+    overview:"Overview",
+    projects:"My Projects",
+    workspace:"Project Workspace",
+    account:"My Account"
+  };
+
+  $("pageTitle").textContent = titles[page];
+  $("sidebar").classList.remove("open");
+};
+
+window.backToProjects = function() {
+  showPage("projects");
+};
+
+window.toggleSidebar = function() {
+  $("sidebar").classList.toggle("open");
+};
+
+// Browser and phone Back button navigation.
+history.replaceState(
+  {balabase:true,page:"overview"},
+  "",
+  "#overview"
+);
+
+const originalShowPage = window.showPage;
+
+window.showPage = function(page,remember=true) {
+  originalShowPage(page,remember);
+  if (remember) {
+    history.pushState(
+      {balabase:true,page},
+      "",
+      "#" + page
+    );
+  }
+};
+
+window.addEventListener("popstate",event => {
+  const page = event.state?.page;
+  if (page && $(page + "Page")) {
+    originalShowPage(page,false);
+  } else {
+    originalShowPage("overview",false);
+  }
+});
+</script>
+</body>
+</html>

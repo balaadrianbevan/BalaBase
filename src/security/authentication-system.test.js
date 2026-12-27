@@ -1,0 +1,147 @@
+
+/*
+ * BALABASE AUTHENTICATION SYSTEM TESTS
+ * Module: Full Authentication Integration
+ * Version: 1.0.0
+ * Created: 15 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import assert from "node:assert/strict";
+import {
+  mkdtempSync,
+  rmSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  BalaBaseAuthenticationSystem
+} from "./authentication-system.js";
+
+let passed = 0;
+let failed = 0;
+
+function test(name, callback) {
+  try {
+    callback();
+    console.log(`PASS: ${name}`);
+    passed++;
+  } catch (error) {
+    console.error(`FAIL: ${name}`);
+    console.error(error);
+    failed++;
+  }
+}
+
+async function runIntegrationTests() {
+  const directory = mkdtempSync(
+    path.join(tmpdir(), "balabase-auth-")
+  );
+
+  let system;
+
+  try {
+    system = new BalaBaseAuthenticationSystem({
+      userDatabase: path.join(directory, "users.sqlite"),
+      sessionDatabase: path.join(directory, "sessions.sqlite")
+    });
+
+    const connection = await system.checkConnection();
+
+    test("Connect to independent user database", () => {
+      assert.equal(connection.users, true);
+    });
+
+    test("Connect to independent session database", () => {
+      assert.equal(connection.sessions, true);
+    });
+
+    test("Both authentication databases are connected", () => {
+      assert.equal(connection.success, true);
+    });
+
+    const email = "integration@balabase.test";
+    const password = "BalaBase-Test-2026!";
+
+    const registration = await system.registration.register({
+      email,
+      password
+    });
+
+    test("Register a new BalaBase account", () => {
+      assert.equal(registration.success, true);
+      assert.equal(registration.user.email, email);
+      assert.ok(registration.user.id);
+    });
+
+    const login = await system.login.login({
+      email,
+      password
+    });
+
+    test("Log in using the registered account", () => {
+      assert.equal(login.success, true);
+      assert.equal(login.user.email, email);
+      assert.ok(login.session.token);
+    });
+
+    const activeSession =
+      await system.sessionManager.validateSession(
+        login.session.token
+      );
+
+    test("Validate the newly created session", () => {
+      assert.ok(activeSession);
+      assert.equal(
+        activeSession.userId,
+        registration.user.id
+      );
+    });
+
+    const logout = await system.logout.logout(
+      login.session.token
+    );
+
+    test("Log out and revoke the session", () => {
+      assert.equal(logout.success, true);
+    });
+
+    const revokedSession =
+      await system.sessionManager.validateSession(
+        login.session.token
+      );
+
+    test("Reject a session after logout", () => {
+      assert.equal(revokedSession, null);
+    });
+
+  } catch (error) {
+    console.error("AUTHENTICATION INTEGRATION ERROR:");
+    console.error(error);
+    failed++;
+  } finally {
+    if (system) {
+      system.close();
+    }
+
+    rmSync(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+
+  console.log("\nBALABASE AUTHENTICATION INTEGRATION RESULTS");
+  console.log(`Passed: ${passed}`);
+  console.log(`Failed: ${failed}`);
+
+  if (failed > 0) {
+    process.exitCode = 1;
+  } else {
+    console.log("ALL AUTHENTICATION INTEGRATION TESTS PASSED");
+  }
+}
+
+await runIntegrationTests();

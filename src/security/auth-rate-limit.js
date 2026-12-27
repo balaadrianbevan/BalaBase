@@ -1,0 +1,168 @@
+
+/*
+ * BALABASE AUTHENTICATION RATE LIMITING
+ * Module: Authentication Request Protection
+ * Version: 1.0.0
+ * Created: 16 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import {
+  BalaBaseRateLimiter
+} from "./rate-limiter.js";
+
+export const AUTH_RATE_LIMITS = Object.freeze({
+  login: Object.freeze({
+    path: "/api/auth/login",
+    method: "POST",
+    windowMs: 60_000,
+    maxRequests: 5
+  }),
+
+  registration: Object.freeze({
+    path: "/api/auth/register",
+    method: "POST",
+    windowMs: 60_000,
+    maxRequests: 3
+  })
+});
+
+export class BalaBaseAuthRateLimit {
+  constructor(options = {}) {
+    this.limiter =
+      options.limiter || new BalaBaseRateLimiter({
+        windowMs: 60_000,
+        maxRequests: 5,
+        maxKeys: 10_000
+      });
+
+    if (
+      typeof this.limiter.consume !== "function"
+    ) {
+      throw new TypeError(
+        "A valid rate limiter is required."
+      );
+    }
+
+    this.policies = options.policies || AUTH_RATE_LIMITS;
+  }
+
+  getPolicy(path, method) {
+    for (const policy of Object.values(this.policies)) {
+      if (
+        policy.path === path &&
+        policy.method === method
+      ) {
+        return policy;
+      }
+    }
+
+    return null;
+  }
+
+  getClientKey(request, path) {
+    const address = request.socket?.remoteAddress;
+
+    if (
+      typeof address !== "string" ||
+      address.length === 0
+    ) {
+      return null;
+    }
+
+    // Do not trust client-supplied forwarded IP headers.
+    return `${path}:${address}`;
+  }
+
+  check(request) {
+    const policy = this.getPolicy(
+      request.url,
+      request.method
+    );
+
+    if (!policy) {
+      return {
+        limited: false,
+        policy: null
+      };
+    }
+
+    const key = this.getClientKey(
+      request,
+      policy.path
+    );
+
+    if (!key) {
+      return {
+        limited: true,
+        status: 503,
+        message: "Request protection is unavailable."
+      };
+    }
+
+    const result = this.limiter.consume(key, {
+      windowMs: policy.windowMs,
+      maxRequests: policy.maxRequests
+    });
+
+    if (!result.allowed) {
+      return {
+        limited: true,
+        status: 429,
+        message: "Too many requests. Please try again later.",
+        retryAfterMs: result.retryAfterMs,
+        resetAt: result.resetAt
+      };
+    }
+
+    return {
+      limited: false,
+      policy,
+      remaining: result.remaining,
+      resetAt: result.resetAt
+    };
+  }
+
+  middleware(handler) {
+    if (typeof handler !== "function") {
+      throw new TypeError(
+        "A request handler is required."
+      );
+    }
+
+    return async (request, response) => {
+      const result = this.check(request);
+
+      if (result.limited) {
+        response.writeHead(result.status, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          ...(result.status === 429
+            ? {
+                "Retry-After": String(
+                  Math.max(
+                    1,
+                    Math.ceil(result.retryAfterMs / 1000)
+                  )
+                )
+              }
+            : {})
+        });
+
+        response.end(JSON.stringify({
+          success: false,
+          error: result.message,
+          code: result.status === 429
+            ? "RATE_LIMIT_EXCEEDED"
+            : "RATE_LIMIT_UNAVAILABLE"
+        }));
+
+        return;
+      }
+
+      return handler(request, response);
+    };
+  }
+}

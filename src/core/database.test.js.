@@ -1,0 +1,265 @@
+
+/*
+ * BALABASE DATABASE ENGINE TESTS
+ * Module: Core Database Tests
+ * Version: 1.0.0
+ * Created: 15 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import assert from "node:assert/strict";
+
+import {
+  createCollectionSchema,
+  validateRecordData
+} from "./schema.js";
+
+import {
+  searchRecords,
+  filterRecords,
+  sortRecords,
+  limitRecords,
+  executeQuery
+} from "./queries.js";
+
+import { BalaBaseDatabase } from "./database.js";
+
+// SIMPLE TEST RUNNER
+
+let passed = 0;
+let failed = 0;
+
+function test(name, callback) {
+  try {
+    callback();
+    passed++;
+    console.log("PASS:", name);
+  } catch (error) {
+    failed++;
+    console.error("FAIL:", name);
+    console.error(error.message);
+  }
+}
+
+// TEST SCHEMA
+
+const schema = createCollectionSchema([
+  {
+    name: "name",
+    type: "text",
+    required: true
+  },
+  {
+    name: "age",
+    type: "number",
+    required: true,
+    min: 0
+  },
+  {
+    name: "active",
+    type: "boolean",
+    required: true
+  }
+]);
+
+// SAMPLE RECORDS
+
+const records = [
+  {
+    id: "1",
+    name: "John",
+    age: 20,
+    active: true
+  },
+  {
+    id: "2",
+    name: "Mary",
+    age: 16,
+    active: false
+  },
+  {
+    id: "3",
+    name: "Peter",
+    age: 24,
+    active: true
+  }
+];
+
+// SCHEMA TESTS
+
+test("Create a valid collection schema", () => {
+  assert.equal(schema.fields.length, 3);
+  assert.equal(schema.schemaVersion, 1);
+});
+
+test("Reject duplicate field names", () => {
+  assert.throws(() =>
+    createCollectionSchema([
+      { name: "name", type: "text" },
+      { name: "name", type: "number" }
+    ])
+  );
+});
+
+test("Reject reserved field names", () => {
+  assert.throws(() =>
+    createCollectionSchema([
+      { name: "createdAt", type: "text" }
+    ])
+  );
+});
+
+// RECORD VALIDATION TESTS
+
+test("Accept a valid record", () => {
+  const result = validateRecordData(schema, {
+    name: "John",
+    age: 20,
+    active: true
+  });
+
+  assert.equal(result.valid, true);
+});
+
+test("Reject a record missing required fields", () => {
+  const result = validateRecordData(schema, {
+    name: "John"
+  });
+
+  assert.equal(result.valid, false);
+});
+
+test("Reject an invalid number", () => {
+  const result = validateRecordData(schema, {
+    name: "John",
+    age: "twenty",
+    active: true
+  });
+
+  assert.equal(result.valid, false);
+});
+
+test("Reject unknown fields", () => {
+  const result = validateRecordData(schema, {
+    name: "John",
+    age: 20,
+    active: true,
+    unknown: "value"
+  });
+
+  assert.equal(result.valid, false);
+});
+
+// SEARCH TESTS
+
+test("Search records by name", () => {
+  const result = searchRecords(records, "mary");
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].name, "Mary");
+});
+
+// FILTER TESTS
+
+test("Filter records by age", () => {
+  const result = filterRecords(records, [
+    {
+      field: "age",
+      operator: "greaterThanOrEqual",
+      value: 18
+    }
+  ]);
+
+  assert.equal(result.length, 2);
+});
+
+test("Filter records by Boolean value", () => {
+  const result = filterRecords(records, [
+    {
+      field: "active",
+      operator: "equals",
+      value: true
+    }
+  ]);
+
+  assert.equal(result.length, 2);
+});
+
+// SORT TESTS
+
+test("Sort records by age ascending", () => {
+  const result = sortRecords(records, {
+    field: "age",
+    direction: "asc"
+  });
+
+  assert.equal(result[0].name, "Mary");
+  assert.equal(result[2].name, "Peter");
+});
+
+test("Sort records by age descending", () => {
+  const result = sortRecords(records, {
+    field: "age",
+    direction: "desc"
+  });
+
+  assert.equal(result[0].name, "Peter");
+});
+
+// LIMIT TESTS
+
+test("Limit records to two results", () => {
+  const result = limitRecords(records, 2);
+
+  assert.equal(result.length, 2);
+});
+
+test("Reject an invalid limit", () => {
+  assert.throws(() =>
+    limitRecords(records, 0)
+  );
+});
+
+// COMPLETE QUERY TEST
+
+test("Execute combined search, filter, sort and limit", () => {
+  const result = executeQuery(records, {
+    filters: [
+      {
+        field: "age",
+        operator: "greaterThanOrEqual",
+        value: 18
+      }
+    ],
+    sort: {
+      field: "age",
+      direction: "desc"
+    },
+    limit: 1
+  });
+
+  assert.equal(result.length, 1);
+  assert.equal(result[0].name, "Peter");
+});
+
+// DATABASE SERVICE TEST
+
+test("Reject database construction without storage", () => {
+  assert.throws(() =>
+    new BalaBaseDatabase()
+  );
+});
+
+// FINAL REPORT
+
+console.log("\nBALABASE DATABASE TEST REPORT");
+console.log("-----------------------------");
+console.log("Passed:", passed);
+console.log("Failed:", failed);
+console.log("Total:", passed + failed);
+
+if (failed > 0) {
+  process.exitCode = 1;
+}

@@ -1,0 +1,196 @@
+/*
+ * BALABASE BACKUP HEALTH MONITOR TESTS
+ * Version: 1.0.0
+ *
+ * Tests backup health, missing backups,
+ * integrity failures and backup freshness.
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  mkdtempSync,
+  rmSync
+} from "node:fs";
+
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import {
+  verifySQLiteBackup
+} from "./database-backup-integrity.js";
+
+import {
+  DatabaseBackupHealthMonitor
+} from "./database-backup-health-monitor.js";
+
+let temporaryDirectory;
+let backupPath;
+let verification;
+
+async function createBackup() {
+  backupPath = join(
+    temporaryDirectory,
+    "health-test.sqlite"
+  );
+
+  const database = new DatabaseSync(backupPath);
+
+  try {
+    database.exec(`
+      CREATE TABLE database_collections (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+      );
+
+      CREATE TABLE database_records (
+        id TEXT PRIMARY KEY,
+        collection_id TEXT NOT NULL,
+        data TEXT NOT NULL
+      );
+    `);
+  } finally {
+    database.close();
+  }
+
+  verification = await verifySQLiteBackup(backupPath);
+}
+
+function createManifest(entries) {
+  return {
+    listBackups() {
+      return entries;
+    }
+  };
+}
+
+test.beforeEach(async () => {
+  temporaryDirectory = mkdtempSync(
+    join(tmpdir(), "balabase-health-test-")
+  );
+
+  await createBackup();
+});
+
+test.afterEach(() => {
+  rmSync(
+    temporaryDirectory,
+    {
+      recursive: true,
+      force: true
+    }
+  );
+});
+
+test(
+  "reports a verified recent backup as healthy",
+  async () => {
+    const now = new Date(
+      "2026-12-19T12:00:00.000Z"
+    );
+
+    const monitor = new DatabaseBackupHealthMonitor({
+      manifest: createManifest([
+        {
+          id: "backup-1",
+          backupPath,
+          sha256: verification.sha256,
+          createdAt: "2026-12-19T11:00:00.000Z"
+        }
+      ]),
+      clock: () => now
+    });
+
+    const result = await monitor.inspect();
+
+    assert.equal(result.status, "healthy");
+    assert.equal(result.backupCount, 1);
+    assert.equal(result.verifiedCount, 1);
+    assert.equal(result.failedCount, 0);
+    assert.equal(result.checks[0].hashMatches, true);
+  }
+);
+
+test(
+  "reports an empty backup manifest as critical",
+  async () => {
+    const monitor = new DatabaseBackupHealthMonitor({
+      manifest: createManifest([])
+    });
+
+    const result = await monitor.inspect();
+
+    assert.equal(result.status, "critical");
+    assert.equal(result.backupCount, 0);
+    assert.equal(result.verifiedCount, 0);
+  }
+);
+
+test(
+  "detects a missing backup file",
+  async () => {
+    const monitor = new DatabaseBackupHealthMonitor({
+      manifest: createManifest([
+        {
+          id: "missing-backup",
+          backupPath: join(
+            temporaryDirectory,
+            "missing.sqlite"
+          ),
+          sha256: "a".repeat(64),
+          createdAt: "2026-12-19T11:00:00.000Z"
+        }
+      ])
+    });
+
+    const result = await monitor.inspect();
+
+    assert.equal(result.status, "critical");
+    assert.equal(result.failedCount, 1);
+    assert.equal(result.checks[0].status, "failed");
+  }
+);
+
+test(
+  "detects a stale backup",
+  async () => {
+    const monitor = new DatabaseBackupHealthMonitor({
+      manifest: createManifest([
+        {
+          id: "old-backup",
+          backupPath,
+          sha256: verification.sha256,
+          createdAt: "2026-12-10T00:00:00.000Z"
+        }
+      ]),
+      maxAgeMs: 24 * 60 * 60 * 1000,
+      clock: () => new Date(
+        "2026-12-19T12:00:00.000Z"
+      )
+    });
+
+    const result = await monitor.inspect();
+
+    assert.equal(result.status, "degraded");
+    assert.equal(result.stale, true);
+    assert.equal(result.verifiedCount, 1);
+  }
+);
+
+test(
+  "rejects an invalid freshness threshold",
+  () => {
+    assert.throws(
+      () => new DatabaseBackupHealthMonitor({
+        manifest: createManifest([]),
+        maxAgeMs: 0
+      }),
+      /maxAgeMs/
+    );
+  }
+);

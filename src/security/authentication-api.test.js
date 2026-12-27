@@ -1,0 +1,302 @@
+
+/*
+ * BALABASE AUTHENTICATION API TESTS
+ * Module: HTTP Route Integration Tests
+ * Version: 1.0.0
+ * Created: 15 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+
+import {
+  createAuthenticationRoutes
+} from "../api/auth-routes.js";
+
+let passed = 0;
+let failed = 0;
+
+function test(name, callback) {
+  try {
+    callback();
+    console.log(`PASS: ${name}`);
+    passed++;
+  } catch (error) {
+    console.error(`FAIL: ${name}`);
+    console.error(error);
+    failed++;
+  }
+}
+
+async function runTests() {
+  let activeToken = null;
+  let registeredUser = null;
+
+  const user = {
+    id: "user-test-001",
+    email: "test@balabase.test",
+    status: "active"
+  };
+
+  const authenticationSystem = {
+    registration: {
+      async register({ email, password }) {
+        assert.ok(email);
+        assert.ok(password);
+
+        registeredUser = user;
+
+        return {
+          success: true,
+          message: "Account created.",
+          user
+        };
+      }
+    },
+
+    login: {
+      async login({ email, password }) {
+        assert.equal(email, user.email);
+        assert.equal(password, "BalaBase-Test-2026!");
+
+        activeToken = "test-session-token-123456789";
+
+        return {
+          success: true,
+          message: "Login successful.",
+          user,
+          session: {
+            token: activeToken,
+            expiresAt: Date.now() + 60000
+          }
+        };
+      }
+    },
+
+    logout: {
+      async logout(token) {
+        assert.equal(token, activeToken);
+        activeToken = null;
+
+        return {
+          success: true,
+          message: "Logged out."
+        };
+      }
+    },
+
+    sessionManager: {
+      async validateSession(token) {
+        if (token !== activeToken) return null;
+
+        return {
+          userId: user.id
+        };
+      }
+    },
+
+    userStore: {
+      getUserById(id) {
+        if (id !== user.id) return null;
+        return registeredUser;
+      }
+    }
+  };
+
+  const handler = createAuthenticationRoutes(
+    authenticationSystem,
+    {
+      secureCookies: false,
+      allowedOrigin: "http://localhost:3000"
+    }
+  );
+
+  const server = createServer((request, response) => {
+    handler(request, response);
+  });
+
+  await new Promise(resolve => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  const address = server.address();
+  const baseURL = `http://127.0.0.1:${address.port}`;
+
+  async function request(route, options = {}) {
+    return fetch(`${baseURL}${route}`, {
+      ...options,
+      headers: {
+        ...(options.headers || {})
+      }
+    });
+  }
+
+  try {
+    // Route creation
+    test("Create authentication route handler", () => {
+      assert.equal(typeof handler, "function");
+    });
+
+    // Unknown route
+    const unknown = await request("/api/auth/unknown");
+
+    test("Reject unknown routes", () => {
+      assert.equal(unknown.status, 404);
+    });
+
+    // Wrong HTTP method
+    const wrongMethod = await request("/api/auth/login");
+
+    test("Reject incorrect HTTP methods", () => {
+      assert.equal(wrongMethod.status, 405);
+    });
+
+    // Reject requests from unapproved origins
+    const badOrigin = await request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://unapproved.example"
+      },
+      body: JSON.stringify({})
+    });
+
+    test("Reject unapproved request origins", () => {
+      assert.equal(badOrigin.status, 403);
+    });
+
+    // Registration
+    const registration = await request(
+      "/api/auth/register",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000"
+        },
+        body: JSON.stringify({
+          email: user.email,
+          password: "BalaBase-Test-2026!"
+        })
+      }
+    );
+
+    const registrationBody = await registration.json();
+
+    test("Register an account through HTTP", () => {
+      assert.equal(registration.status, 201);
+      assert.equal(registrationBody.success, true);
+      assert.equal(registrationBody.user.email, user.email);
+      assert.equal(
+        registrationBody.user.password_hash,
+        undefined
+      );
+    });
+
+    // Login
+    const login = await request(
+      "/api/auth/login",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000"
+        },
+        body: JSON.stringify({
+          email: user.email,
+          password: "BalaBase-Test-2026!"
+        })
+      }
+    );
+
+    const loginBody = await login.json();
+    const cookie = login.headers.get("set-cookie");
+
+    test("Log in through HTTP", () => {
+      assert.equal(login.status, 200);
+      assert.equal(loginBody.success, true);
+      assert.ok(cookie);
+      assert.ok(cookie.includes("HttpOnly"));
+      assert.ok(cookie.includes("SameSite=Strict"));
+      assert.equal(
+        loginBody.sessionToken,
+        undefined
+      );
+    });
+
+    // Current user
+    const me = await request("/api/auth/me", {
+      headers: {
+        Cookie: cookie.split(";")[0]
+      }
+    });
+
+    const meBody = await me.json();
+
+    test("Retrieve the authenticated user", () => {
+      assert.equal(me.status, 200);
+      assert.equal(meBody.user.id, user.id);
+    });
+
+    // Missing session
+    const noSession = await request("/api/auth/me");
+
+    test("Reject requests without a session", () => {
+      assert.equal(noSession.status, 401);
+    });
+
+    // Logout
+    const logout = await request(
+      "/api/auth/logout",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000",
+          Cookie: cookie.split(";")[0]
+        },
+        body: JSON.stringify({})
+      }
+    );
+
+    test("Log out through HTTP", () => {
+      assert.equal(logout.status, 200);
+      assert.ok(
+        logout.headers.get("set-cookie").includes("Max-Age=0")
+      );
+    });
+
+    // Confirm session was revoked
+    const afterLogout = await request("/api/auth/me", {
+      headers: {
+        Cookie: cookie.split(";")[0]
+      }
+    });
+
+    test("Reject the session after HTTP logout", () => {
+      assert.equal(afterLogout.status, 401);
+    });
+
+  } catch (error) {
+    console.error("AUTHENTICATION API TEST ERROR:");
+    console.error(error);
+    failed++;
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+
+  console.log("\nBALABASE AUTHENTICATION API RESULTS");
+  console.log(`Passed: ${passed}`);
+  console.log(`Failed: ${failed}`);
+
+  if (failed > 0) {
+    process.exitCode = 1;
+  } else {
+    console.log("ALL AUTHENTICATION API TESTS PASSED");
+  }
+}
+
+await runTests();

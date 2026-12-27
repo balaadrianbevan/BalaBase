@@ -1,0 +1,204 @@
+
+/*
+ * BALABASE AUTH RATE LIMIT TESTS
+ * Module: Authentication Request Protection
+ * Version: 1.0.0
+ * Created: 16 December 2026
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import assert from "node:assert/strict";
+
+import {
+  BalaBaseAuthRateLimit,
+  AUTH_RATE_LIMITS
+} from "./auth-rate-limit.js";
+
+let passed = 0;
+let failed = 0;
+
+function test(name, callback) {
+  try {
+    callback();
+    console.log(`PASS: ${name}`);
+    passed++;
+  } catch (error) {
+    console.error(`FAIL: ${name}`);
+    console.error(error);
+    failed++;
+  }
+}
+
+test("Create authentication rate limiter", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  assert.ok(protection);
+});
+
+test("Define login rate limit", () => {
+  assert.equal(
+    AUTH_RATE_LIMITS.login.maxRequests,
+    5
+  );
+});
+
+test("Define registration rate limit", () => {
+  assert.equal(
+    AUTH_RATE_LIMITS.registration.maxRequests,
+    3
+  );
+});
+
+test("Recognize login endpoint", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  const policy = protection.getPolicy(
+    "/api/auth/login",
+    "POST"
+  );
+
+  assert.ok(policy);
+  assert.equal(policy.maxRequests, 5);
+});
+
+test("Ignore unrelated endpoints", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  const result = protection.getPolicy(
+    "/api/projects",
+    "POST"
+  );
+
+  assert.equal(result, null);
+});
+
+test("Allow requests within login limit", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  const request = {
+    url: "/api/auth/login",
+    method: "POST",
+    socket: {
+      remoteAddress: "127.0.0.11"
+    }
+  };
+
+  const result = protection.check(request);
+
+  assert.equal(result.limited, false);
+  assert.equal(result.remaining, 4);
+});
+
+test("Block requests exceeding login limit", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  const request = {
+    url: "/api/auth/login",
+    method: "POST",
+    socket: {
+      remoteAddress: "127.0.0.12"
+    }
+  };
+
+  for (let i = 0; i < 5; i++) {
+    protection.check(request);
+  }
+
+  const result = protection.check(request);
+
+  assert.equal(result.limited, true);
+  assert.equal(result.status, 429);
+  assert.ok(result.retryAfterMs > 0);
+});
+
+test("Use independent client addresses", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  const first = protection.check({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "127.0.0.13" }
+  });
+
+  const second = protection.check({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "127.0.0.14" }
+  });
+
+  assert.equal(first.limited, false);
+  assert.equal(second.limited, false);
+});
+
+test("Reject invalid limiter configuration", () => {
+  assert.throws(
+    () => new BalaBaseAuthRateLimit({
+      limiter: {}
+    }),
+    TypeError
+  );
+});
+
+test("Reject invalid middleware handler", () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  assert.throws(
+    () => protection.middleware(null),
+    TypeError
+  );
+});
+
+test("Return HTTP 429 from middleware", async () => {
+  const protection = new BalaBaseAuthRateLimit();
+
+  const request = {
+    url: "/api/auth/login",
+    method: "POST",
+    socket: {
+      remoteAddress: "127.0.0.15"
+    }
+  };
+
+  for (let i = 0; i < 5; i++) {
+    protection.check(request);
+  }
+
+  let statusCode;
+  let responseBody;
+  let responseHeaders;
+
+  const response = {
+    writeHead(status, headers) {
+      statusCode = status;
+      responseHeaders = headers;
+    },
+    end(body) {
+      responseBody = JSON.parse(body);
+    }
+  };
+
+  let handlerCalled = false;
+
+  const handler = protection.middleware(() => {
+    handlerCalled = true;
+  });
+
+  await handler(request, response);
+
+  assert.equal(statusCode, 429);
+  assert.equal(handlerCalled, false);
+  assert.equal(responseBody.code, "RATE_LIMIT_EXCEEDED");
+  assert.ok(responseHeaders["Retry-After"]);
+});
+
+console.log("\nBALABASE AUTH RATE LIMIT TEST RESULTS");
+console.log(`Passed: ${passed}`);
+console.log(`Failed: ${failed}`);
+
+if (failed > 0) {
+  process.exitCode = 1;
+} else {
+  console.log("ALL AUTH RATE LIMIT TESTS PASSED");
+}
