@@ -17,12 +17,13 @@ import {
   lstatSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync
 } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
 const STORED_NAME_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i;
@@ -31,6 +32,10 @@ function inside(directory, candidate) {
   const rel = relative(directory, candidate);
   return rel !== "" && rel !== ".." &&
     !rel.startsWith(`..${sep}`) && !rel.startsWith(sep);
+}
+
+function requireDirectoryEntries(path) {
+  return readdirSync(path, { withFileTypes: true });
 }
 
 function sha256(path) {
@@ -58,10 +63,13 @@ export class DatabaseFileStorageBackupService {
   }
 
   createSnapshot(options = {}) {
-    const databaseBackupPath = resolve(options.databaseBackupPath ?? "");
+    if (typeof options.databaseBackupPath !== "string" || !options.databaseBackupPath.trim()) {
+      throw new TypeError("A verified database backup path is required.");
+    }
+    const databaseBackupPath = resolve(options.databaseBackupPath);
     const snapshotId = options.snapshotId;
 
-    if (!databaseBackupPath || !existsSync(databaseBackupPath)) {
+    if (!existsSync(databaseBackupPath)) {
       throw new Error("A verified database backup is required.");
     }
     if (typeof snapshotId !== "string" || !/^[a-f0-9-]{16,64}$/i.test(snapshotId)) {
@@ -171,10 +179,46 @@ export class DatabaseFileStorageBackupService {
     }
   }
 
+  pruneSnapshots(options = {}) {
+    if (!Array.isArray(options.retainedSnapshotIds) ||
+        options.retainedSnapshotIds.some(id =>
+          typeof id !== "string" || !/^[a-f0-9-]{16,64}$/i.test(id)
+        )) {
+      throw new TypeError("retainedSnapshotIds must be an array of valid snapshot IDs.");
+    }
+
+    const root = join(this.backupDirectory, "file-contents");
+    if (!existsSync(root)) return { removed: 0 };
+    const rootInfo = lstatSync(root);
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+      throw new Error("File snapshot root must be a regular directory.");
+    }
+
+    const retained = new Set(options.retainedSnapshotIds);
+    let removed = 0;
+    for (const entry of requireDirectoryEntries(root)) {
+      if (!/^[a-f0-9-]{16,64}$/i.test(entry.name) || retained.has(entry.name)) {
+        continue;
+      }
+      const path = join(root, entry.name);
+      const info = lstatSync(path);
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        throw new Error("Snapshot retention refused to remove a non-directory entry.");
+      }
+      rmSync(path, { recursive: true, force: false });
+      removed++;
+    }
+    return { removed };
+  }
+
   verifySnapshot(snapshotDirectory) {
     const directory = resolve(snapshotDirectory);
     if (!inside(this.backupDirectory, directory)) {
       throw new Error("Snapshot directory is outside the configured backup directory.");
+    }
+    const directoryInfo = lstatSync(directory);
+    if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory()) {
+      throw new Error("Snapshot path must be a regular directory.");
     }
     regularFile(join(directory, "snapshot-manifest.json"), "Snapshot manifest");
     const manifest = JSON.parse(readFileSync(join(directory, "snapshot-manifest.json"), "utf8"));
@@ -182,12 +226,16 @@ export class DatabaseFileStorageBackupService {
       throw new Error("File snapshot manifest is invalid.");
     }
 
-    regularFile(manifest.databaseBackupPath, "Database backup");
-    if (sha256(manifest.databaseBackupPath) !== manifest.databaseBackupSha256) {
+    const databaseBackupPath = resolve(manifest.databaseBackupPath);
+    if (!inside(this.backupDirectory, databaseBackupPath)) {
+      throw new Error("Snapshot database backup is outside the configured backup directory.");
+    }
+    regularFile(databaseBackupPath, "Database backup");
+    if (sha256(databaseBackupPath) !== manifest.databaseBackupSha256) {
       throw new Error("Database backup hash verification failed.");
     }
 
-    const database = new DatabaseSync(manifest.databaseBackupPath, {
+    const database = new DatabaseSync(databaseBackupPath, {
       readOnly: true,
       timeout: 5000
     });
