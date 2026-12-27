@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PlatformRestoreHttpHandler } from "./platform-restore-http-handler.js";
+import { BalaBaseSecurityContext } from "../../security/security-context.js";
 
 const snapshotId = "12345678-1234-1234-1234-123456789abc";
 function request(body, options = {}) {
@@ -27,13 +28,14 @@ function response() {
 }
 function harness(overrides = {}) {
   const calls = [];
+  const authenticator = new BalaBaseSecurityContext({
+    async validateSession(token) {
+      assert.equal(token, "s".repeat(48));
+      return { userId: "operator-1", expiresAt: Date.now() + 60000 };
+    }
+  });
   const handler = new PlatformRestoreHttpHandler({
-    securityContextAuthenticator: {
-      async authenticateSession(token) {
-        assert.equal(token, "s".repeat(48));
-        return Object.freeze({ trusted: true });
-      }
-    },
+    securityContextAuthenticator: authenticator,
     authorizationLifecycle: {
       async authorize(input) {
         calls.push(["authorize", input]);
@@ -50,6 +52,7 @@ function harness(overrides = {}) {
       }
     },
     coordinator: {
+      validateRequest(input) { calls.push(["validate", input]); return input; },
       async restore(input) {
         calls.push(["restore", input]);
         return { success: true, isolated: true, cutoverPerformed: false };
@@ -71,10 +74,10 @@ test("routes authenticated platform restore through consumed operator authorizat
   const h = harness(), res = response();
   await h.handler.handle(request(body), res);
   assert.equal(res.status, 200);
-  assert.deepEqual(h.calls.map(c => c[0]), ["authorize", "restore", "audit"]);
-  assert.equal(h.calls[0][1].projectId, null);
-  assert.equal(h.calls[0][1].action, "platform.database.restore");
-  assert.equal(h.calls[1][1].authorization.consumed, true);
+  assert.deepEqual(h.calls.map(c => c[0]), ["validate", "authorize", "restore", "audit"]);
+  assert.equal(h.calls[1][1].projectId, null);
+  assert.equal(h.calls[1][1].action, "platform.database.restore");
+  assert.equal(h.calls[2][1].authorization.consumed, true);
   assert.equal(res.body.result.cutoverPerformed, false);
 });
 test("rejects missing session, untrusted identity, bad origin and unsupported methods", async () => {

@@ -44,6 +44,10 @@ export class BalaBaseRestoreRateLimit {
       return null;
     }
 
+    if (pathname === "/api/platform/database/restore") {
+      return "platform";
+    }
+
     const match = pathname.match(
       /^\/api\/database\/projects\/([^/]+)\/restore$/
     );

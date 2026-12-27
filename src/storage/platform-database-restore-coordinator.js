@@ -86,8 +86,12 @@ export class PlatformDatabaseRestoreCoordinator {
     this.targets = validateTargets(options.targets);
   }
 
+  validateRequest(input) {
+    return validateRequest(input, this.targets);
+  }
+
   async restore(input = {}) {
-    const request = validateRequest(input.request, this.targets);
+    const request = this.validateRequest(input.request);
     const authorization = validateAuthorization(input.authorization, request.snapshotId);
     const workspace = this.workspaceManager.create();
     if (!workspace || typeof workspace.id !== "string" || typeof workspace.directoryPath !== "string") {
@@ -95,9 +99,9 @@ export class PlatformDatabaseRestoreCoordinator {
     }
     const root = resolve(workspace.directoryPath);
     const databaseDirectory = join(root, "databases");
-    mkdirSync(databaseDirectory, { recursive: false, mode: 0o700 });
     const restored = {};
     try {
+      mkdirSync(databaseDirectory, { recursive: false, mode: 0o700 });
       for (const [targetId, target] of this.targets) {
         const backup = request.databaseBackups.get(targetId);
         const destinationPath = resolve(databaseDirectory, targetId + ".sqlite");

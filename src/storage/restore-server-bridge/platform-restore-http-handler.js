@@ -162,6 +162,10 @@ export class PlatformRestoreHttpHandler {
     try {
       const body = await readJson(request, this.maximumBodyBytes);
       requestData = validateEnvelope(body);
+      this.coordinator.validateRequest({
+        snapshotId: requestData.snapshotId,
+        databaseBackups: requestData.databaseBackups
+      });
       const token = cookieValue(request, this.cookieName);
       if (!token) {
         const error = new Error("Authentication is required.");
