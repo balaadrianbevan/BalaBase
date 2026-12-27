@@ -26,6 +26,12 @@ function createResponse() {
   };
 }
 
+const remoteRequest = {
+  snapshotId: "12345678-1234-1234-1234-123456789abc",
+  databaseBackupKey: "database/file-metadata/backup.sqlite",
+  databaseBackupSha256: "a".repeat(64)
+};
+
 function createHandler(overrides = {}) {
   const calls = {
     restore: 0,
@@ -37,15 +43,12 @@ function createHandler(overrides = {}) {
     runtime: {
       restore: async () => {
         calls.restore += 1;
-        return { restored: true };
+        return { restored: true, cutoverPerformed: false };
       }
     },
 
     bodyReader: {
-      read: async () => ({
-        backupPath: "/backups/database.sqlite",
-        destinationPath: "/data/database.sqlite"
-      })
+      read: async () => ({ ...remoteRequest })
     },
 
     requestValidator: {
@@ -68,7 +71,7 @@ function createHandler(overrides = {}) {
           action: "database.restore",
           operatorReference: "restore-test",
           securityContext: Object.freeze({ trusted: true }),
-          resourceId: "database-1",
+          resourceId: "file-metadata:snapshot-1",
           operationId: "operation-1"
         };
       }
@@ -80,7 +83,7 @@ function createHandler(overrides = {}) {
   return { handler, calls };
 }
 
-test("executes restore through the runtime", async () => {
+test("executes a validated remote snapshot restore through the runtime", async () => {
   const { handler, calls } = createHandler();
   const response = createResponse();
 
@@ -96,10 +99,7 @@ test("executes restore through the runtime", async () => {
   assert.equal(response.status, 200);
   assert.equal(calls.restore, 1);
   assert.equal(calls.context, 1);
-  assert.deepEqual(calls.restoreRequest, {
-    backupPath: "/backups/database.sqlite",
-    destinationPath: "/data/database.sqlite"
-  });
+  assert.deepEqual(calls.restoreRequest, remoteRequest);
 });
 
 test("rejects methods other than POST", async () => {

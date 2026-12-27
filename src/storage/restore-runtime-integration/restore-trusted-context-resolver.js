@@ -1,10 +1,14 @@
 /*
  * BALABASE RESTORE TRUSTED CONTEXT RESOLVER
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
 import { randomUUID } from "node:crypto";
+import {
+  getTrustedUserId,
+  isTrustedSecurityContext
+} from "../../security/security-context.js";
 
 export class RestoreTrustedContextResolver {
   constructor(options = {}) {
@@ -26,10 +30,21 @@ export class RestoreTrustedContextResolver {
       throw new Error("Trusted identity could not be established");
     }
 
-    const principalId = identity.principalId;
+    if (!isTrustedSecurityContext(identity.securityContext)) {
+      throw new Error("A genuine, unexpired trusted security context is required");
+    }
 
-    if (typeof principalId !== "string" || principalId.trim() === "") {
-      throw new Error("Authenticated principal is required");
+    const principalId = getTrustedUserId(identity.securityContext);
+
+    if (
+      typeof principalId !== "string" ||
+      principalId.trim() === "" ||
+      (
+        identity.principalId !== undefined &&
+        identity.principalId !== principalId
+      )
+    ) {
+      throw new Error("Authenticated principal does not match the trusted session");
     }
 
     if (
@@ -44,13 +59,6 @@ export class RestoreTrustedContextResolver {
       identity.resourceId.trim() === ""
     ) {
       throw new Error("Trusted restore resource is required");
-    }
-
-    if (
-      !identity.securityContext ||
-      typeof identity.securityContext !== "object"
-    ) {
-      throw new Error("Trusted security context is required");
     }
 
     if (

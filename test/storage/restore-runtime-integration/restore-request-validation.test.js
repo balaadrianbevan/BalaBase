@@ -2,50 +2,75 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  RestoreRequestValidator
-} from "../../../src/storage/restore-runtime-integration/restore-request-validator.js";
+  TigrisRemoteRestoreRequestValidator
+} from "../../../src/storage/restore-runtime-integration/tigris-remote-restore-request-validator.js";
 
 import {
   RestoreRouteMatcher
 } from "../../../src/storage/restore-runtime-integration/restore-route-matcher.js";
 
-test("accepts valid restore request", () => {
-  const validator = new RestoreRequestValidator();
+const validRequest = () => ({
+  snapshotId: "12345678-1234-1234-1234-123456789abc",
+  databaseBackupKey: "database/file-metadata/backup-2026.sqlite",
+  databaseBackupSha256: "A".repeat(64)
+});
 
-  const result = validator.validate({
-    backupPath: "/backups/database.sqlite",
-    destinationPath: "/data/database.sqlite",
-    offlineConfirmed: true
-  });
+test("accepts a valid remote snapshot request and normalizes its digest", () => {
+  const validator = new TigrisRemoteRestoreRequestValidator();
+  const result = validator.validate(validRequest());
 
-  assert.equal(result.offlineConfirmed, true);
+  assert.equal(result.snapshotId, "12345678-1234-1234-1234-123456789abc");
+  assert.equal(result.databaseBackupKey, "database/file-metadata/backup-2026.sqlite");
+  assert.equal(result.databaseBackupSha256, "a".repeat(64));
   assert.ok(Object.isFrozen(result));
 });
 
-test("rejects client-supplied identity fields", () => {
-  const validator = new RestoreRequestValidator();
+test("rejects caller-supplied filesystem paths", () => {
+  const validator = new TigrisRemoteRestoreRequestValidator();
 
   assert.throws(
     () => validator.validate({
-      backupPath: "/backups/database.sqlite",
-      destinationPath: "/data/database.sqlite",
-      principalId: "attacker",
-      role: "owner"
+      ...validRequest(),
+      destinationPath: "/var/data/restore.sqlite"
     }),
-    /Unsupported restore request field/
+    /Unsupported remote restore request field/
   );
 });
 
-test("rejects invalid SHA-256 values", () => {
-  const validator = new RestoreRequestValidator();
+test("rejects caller-supplied identity and authorization fields", () => {
+  const validator = new TigrisRemoteRestoreRequestValidator();
 
   assert.throws(
     () => validator.validate({
-      backupPath: "/backups/database.sqlite",
-      destinationPath: "/data/database.sqlite",
-      expectedSha256: "invalid"
+      ...validRequest(),
+      principalId: "attacker",
+      role: "owner",
+      projectId: "another-project"
     }),
-    /Invalid expected SHA-256/
+    /Unsupported remote restore request field/
+  );
+});
+
+test("rejects invalid snapshot IDs, object keys, and digests", () => {
+  const validator = new TigrisRemoteRestoreRequestValidator();
+
+  assert.throws(
+    () => validator.validate({ ...validRequest(), snapshotId: "../other" }),
+    /snapshot ID/
+  );
+  assert.throws(
+    () => validator.validate({
+      ...validRequest(),
+      databaseBackupKey: "database/users/other.sqlite"
+    }),
+    /object key/
+  );
+  assert.throws(
+    () => validator.validate({
+      ...validRequest(),
+      databaseBackupSha256: "invalid"
+    }),
+    /SHA-256/
   );
 });
 

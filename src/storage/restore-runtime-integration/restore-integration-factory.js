@@ -1,12 +1,12 @@
 /*
  * BALABASE RESTORE INTEGRATION FACTORY
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
 import { RestoreDependencyValidator } from "./restore-dependency-validator.js";
 import { RestoreRequestBodyReader } from "./restore-request-body-reader.js";
-import { RestoreRequestValidator } from "./restore-request-validator.js";
+import { TigrisRemoteRestoreRequestValidator } from "./tigris-remote-restore-request-validator.js";
 import { RestoreRouteMatcher } from "./restore-route-matcher.js";
 import { RestoreTrustedContextResolver } from "./restore-trusted-context-resolver.js";
 import { RestoreHttpHandler } from "./restore-http-handler.js";
@@ -33,7 +33,7 @@ export class RestoreIntegrationFactory {
       maximumBytes: dependencies.maximumBodyBytes
     });
 
-    const requestValidator = new RestoreRequestValidator();
+    const requestValidator = new TigrisRemoteRestoreRequestValidator();
     const routeMatcher = new RestoreRouteMatcher();
 
     const contextResolver = new RestoreTrustedContextResolver({
