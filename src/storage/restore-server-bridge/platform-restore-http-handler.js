@@ -200,7 +200,7 @@ export class PlatformRestoreHttpHandler {
       const result = await this.coordinator.restore({
         request: {
           backupSetId: requestData.backupSetId,
-          databaseBackups: requestData.databaseBackups
+          backupSetSha256: requestData.backupSetSha256
         },
         authorization
       });

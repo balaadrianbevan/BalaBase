@@ -59,7 +59,10 @@ export class PlatformRestoreServerRuntimeFactory {
         rootDirectory: options.workspaceDirectory ?? "./data/platform-restore-workspaces"
       });
       const coordinator = new PlatformDatabaseRestoreCoordinator({
-        restoreService, workspaceManager, targets: options.targets
+        objectStorage: options.objectStorage,
+        restoreService,
+        workspaceManager,
+        targets: options.targets
       });
       const handler = new PlatformRestoreHttpHandler({
         securityContextAuthenticator: options.securityContextAuthenticator,
