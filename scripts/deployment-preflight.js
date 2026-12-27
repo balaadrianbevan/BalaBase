@@ -56,7 +56,7 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
   const port = Number(portValue);
 
   if (
-    (typeof portValue === "string" && !/^\\d+$/.test(portValue)) ||
+    (typeof portValue === "string" && !/^\d+$/.test(portValue)) ||
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65535
@@ -66,7 +66,7 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
 
   if (
     env.HOST !== undefined &&
-    (typeof env.HOST !== "string" || !env.HOST.trim() || /\\s/.test(env.HOST))
+    (typeof env.HOST !== "string" || !env.HOST.trim() || /\s/.test(env.HOST))
   ) {
     errors.push("HOST must be a non-empty hostname or IP address without whitespace.");
   }
@@ -74,8 +74,8 @@ export function validateDeploymentEnvironment(env = process.env, runtimeVersion 
   for (const key of PATH_KEYS) {
     const value = env[key];
 
-    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.includes("\\0"))) {
-      errors.push(`${key} must be a non-empty filesystem path without null bytes.`);
+    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.includes("\0"))) {
+      errors.push(key + " must be a non-empty filesystem path without null bytes.");
     }
   }
 
@@ -120,7 +120,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 
   if (!result.valid) {
     for (const error of result.errors) {
-      console.error(`FAIL: ${error}`);
+      console.error("FAIL: " + error);
     }
 
     console.error("BalaBase production preflight failed.");
