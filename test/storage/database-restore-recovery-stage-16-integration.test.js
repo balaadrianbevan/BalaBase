@@ -249,25 +249,22 @@ test("runs notification delivery under exclusive ownership", async () => {
 test("does not execute delivery when ownership is unavailable", async () => {
   const environment = createEnvironment();
 
-  const first = await environment.coordinator.start({
-    principalId: "test-principal",
-    resourceId: "test-resource",
-    operatorReference: "stage-16-test"
-  });
+  // Simulate a different process holding the shared lock.
+  const externalOwner = environment.lock.acquire();
 
-  assert.equal(first.started, true);
+  assert.equal(externalOwner.acquired, true);
 
   const second = await environment.runner.runOnce();
 
   assert.equal(second.started, false);
+  assert.equal(second.reason, "already-locked");
   assert.equal(
     environment.records[0].status,
     "pending"
   );
 
-  environment.coordinator.finish({
-    status: "stopped"
-  });
+  assert.equal(environment.lock.inspect().exists, true);
+  environment.lock.release();
 });
 
 test("rejects a worker with an independent lifecycle store", () => {
