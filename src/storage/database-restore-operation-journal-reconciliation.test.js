@@ -87,7 +87,7 @@ async function run() {
           operationId: pending.operationId,
           reconciliationStatus: "restore-completed"
         }),
-        /evidence reference are required/
+        /evidence reference is required/
       );
     });
 
