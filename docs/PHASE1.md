@@ -68,3 +68,33 @@ Phase 1 is ready for completion review only when all of the following are true o
 - [ ] A deployment-environment smoke test, backup/restore drill, and security review are completed before production use.
 
 A green CI run verifies the automated repository test command. It does not, by itself, certify production scale, infrastructure redundancy, operational monitoring, or disaster recovery in a live deployment.
+
+
+## Evidence log — 2026-12-27
+
+### Automated CI
+
+- Repository: `balaadrianbevan/BalaBase`.
+- Pull request: [#2](https://github.com/balaadrianbevan/BalaBase/pull/2) (open; not merged).
+- Source commit tested: `369db7013e5d5fadd7c0a3dc2eb69013455bda09`.
+- GitHub Actions run: [#942 — BalaBase Database Tests](https://github.com/balaadrianbevan/BalaBase/actions/runs/52106450331).
+- Workflow conclusion: **success**.
+- Required job: `database-tests` — **success**.
+- Workflow command: `npm test`.
+- The deployment smoke-check unit suite reported 5 tests passed and 0 failed; these are tests of the checker, not a live staging endpoint.
+- The deployment preflight and integration tests are included in the same workflow.
+
+### External release gates — still outstanding
+
+| Gate | Evidence/status |
+| --- | --- |
+| Staging deployment | Not performed. No staging provider, deployment target, URL, or authorized deployment credentials are configured in the repository workflow evidence available for this review. |
+| Live staging smoke check | Not performed. The five passing tests above exercise mocked/local checker behavior; they do not contact a live BalaBase deployment. |
+| Real backup-and-restore disaster recovery drill | Not performed. Automated backup/restore tests exist, but no isolated persistent staging volume, actual backup artifact, restored instance, measured RPO/RTO, or drill operator record has been supplied. |
+| Independent security review | Not completed. Repository security documentation and automated tests are not an independent assessment. A qualified reviewer must assess the code and deployed environment and provide a findings report. |
+
+### Acceptance decision
+
+The automated repository CI gate is evidenced as passing on source commit `369db7013e5d5fadd7c0a3dc2eb69013455bda09`. **Phase 1 production acceptance remains blocked** until the staging deployment and live smoke test, isolated real backup/restore drill, and independent security review are completed and their evidence is added here. Re-run CI after any subsequent code change and record the final accepted commit.
+
+A passing CI run must not be represented as proof of live deployment, durable production storage, disaster recovery, or independent security assurance.
