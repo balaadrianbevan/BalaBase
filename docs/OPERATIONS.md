@@ -11,7 +11,7 @@
 
 ## Backup scheduler
 
-The backend schedules verified backups of seven baseline SQLite stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. If migration services are enabled, migration history, execution-coordinator, and destination-shard stores are registered as additional backup targets. Configure `BALABASE_BACKUP_DIRECTORY`, `BALABASE_BACKUP_INTERVAL_MS`, `BALABASE_BACKUP_KEEP_LAST`, `BALABASE_BACKUP_MAX_AGE_DAYS`, `BALABASE_BACKUP_RATE`, and `BALABASE_BACKUP_ENABLED` as needed. The `/health` response reports aggregate scheduler state under `backups`, with individual store state under `backups.targets`. Backups are separate per database and are not a single atomic cross-database snapshot. The file-metadata backup triggers a verified content snapshot linked by snapshot ID and database-backup hash. A local backup directory on Render Free is ephemeral and must not be treated as durable backup storage.
+The backend schedules verified backups of seven baseline SQLite stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. If migration services are enabled, migration history, execution-coordinator, and destination-shard stores are registered as additional backup targets. Configure `BALABASE_BACKUP_DIRECTORY`, `BALABASE_BACKUP_INTERVAL_MS`, `BALABASE_BACKUP_KEEP_LAST`, `BALABASE_BACKUP_MAX_AGE_DAYS`, `BALABASE_BACKUP_RATE`, and `BALABASE_BACKUP_ENABLED` as needed. The `/health` response reports aggregate scheduler state under `backups`, with individual store state under `backups.targets`. Backups are separate per database and are not a single atomic cross-database snapshot. The file-metadata backup triggers a verified content snapshot linked by snapshot ID and database-backup hash. The snapshot can be restored only to a new isolated directory; it will not overwrite the live storage directory or an existing destination. A local backup directory on Render Free is ephemeral and must not be treated as durable backup storage.
 
 ## Startup checks
 
@@ -41,7 +41,7 @@ If health checks fail:
 1. Review the release commit and changes.
 2. Require the complete GitHub Actions workflow to pass on that commit.
 3. Deploy to a non-production environment first.
-4. Run smoke tests and a backup/restore validation.
+4. Run smoke tests and a backup/restore validation, including the paired file-content snapshot restored to an isolated new directory.
 5. Promote only after operational and security checks pass.
 6. Keep a rollback plan that preserves database compatibility and backup evidence.
 
