@@ -98,3 +98,30 @@ A green CI run verifies the automated repository test command. It does not, by i
 The automated repository CI gate is evidenced as passing on source commit `369db7013e5d5fadd7c0a3dc2eb69013455bda09`. **Phase 1 production acceptance remains blocked** until the staging deployment and live smoke test, isolated real backup/restore drill, and independent security review are completed and their evidence is added here. Re-run CI after any subsequent code change and record the final accepted commit.
 
 A passing CI run must not be represented as proof of live deployment, durable production storage, disaster recovery, or independent security assurance.
+
+## Evidence log — latest security and regression verification — 2026-12-27
+
+### Current pull-request head
+
+- Branch: `fix/phase1-normalize-nested-module-paths`.
+- Commit: `dc78e091b867b2415fcd9f6f0e416d02b4352f11`.
+- Pull request: [#2](https://github.com/balaadrianbevan/BalaBase/pull/2), open and unmerged.
+- BalaBase Database Tests: [run #945](https://github.com/balaadrianbevan/BalaBase/actions/runs/52108266051) — completed successfully.
+- CodeQL Security Analysis: [run #3](https://github.com/balaadrianbevan/BalaBase/actions/runs/52108266055) — completed successfully.
+
+These results supersede the earlier CI evidence above for the current pull-request head. They establish that the repository's registered test workflow and CodeQL workflow passed on this commit; they do not establish live deployment or production security assurance.
+
+### Security configuration status
+
+- CodeQL workflow is present and its latest recorded run passed.
+- Weekly Dependabot update configuration is committed in `.github/dependabot.yml`.
+- Repository owner reports that Dependency graph and Dependabot alerts have been enabled in GitHub settings. This is owner-confirmed configuration, not independently verified alert inventory evidence.
+- No claim is made here that the repository has zero secret, dependency, or code-scanning alerts; the alert inventories were not independently inspected as part of this evidence update.
+
+### Remaining release gates
+
+- [ ] Deploy to a staging environment and record the actual staging URL, deployed commit, and live health/authentication/API smoke-check results.
+- [ ] Complete a backup-and-restore drill using isolated persistent storage; retain backup identity, integrity result, restored-service checks, operator record, and measured RPO/RTO.
+- [ ] Obtain an independent security review and record the reviewer, scope, findings, severity, and remediation status.
+
+**Current decision:** automated CI and CodeQL pass on the current PR head. Phase 1 production acceptance remains blocked until all three release gates above are evidenced. Do not treat mocked smoke-check tests or component-level restore tests as substitutes for those real-world activities.
