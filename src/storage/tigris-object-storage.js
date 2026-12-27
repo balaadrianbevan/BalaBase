@@ -1,7 +1,7 @@
 /*
  * BALABASE TIGRIS S3-COMPATIBLE OBJECT STORAGE
- * Version: 1.0.0
- * Uses AWS Signature Version 4 with Node.js built-ins.
+ * Version: 1.1.0
+ * S3 Signature V4 with bounded object listing and pagination.
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, createHmac } from "node:crypto";
@@ -9,10 +9,34 @@ import { createHash, createHmac } from "node:crypto";
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const hmac = (key, value) => createHmac("sha256", key).update(value).digest();
 const encode = value => encodeURIComponent(value).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+const xmlDecode = value => value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 
 function required(value, name) {
   if (typeof value !== "string" || !value.trim()) throw new TypeError(name + " is required.");
   return value.trim();
+}
+function canonicalQuery(url) {
+  return [...url.searchParams.entries()]
+    .map(([key, value]) => [encode(key), encode(value)])
+    .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]))
+    .map(([key, value]) => key + "=" + value).join("&");
+}
+function parseListXml(xml) {
+  if (typeof xml !== "string" || !xml.includes("<ListBucketResult")) throw new Error("Tigris returned an invalid object-list response.");
+  const values = tag => [...xml.matchAll(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">", "g"))].map(match => xmlDecode(match[1]));
+  const keys = [...xml.matchAll(/<Contents>([\\s\\S]*?)<\\/Contents>/g)].map(match => {
+    const part = match[1];
+    const get = tag => {
+      const found = part.match(new RegExp("<" + tag + ">([\\s\\S]*?)</" + tag + ">"));
+      return found ? xmlDecode(found[1]) : null;
+    };
+    const size = get("Size");
+    return { key: get("Key"), lastModified: get("LastModified"), sizeBytes: size === null ? null : Number(size) };
+  }).filter(item => item.key !== null);
+  const truncated = values("IsTruncated")[0] === "true";
+  const token = values("NextContinuationToken")[0] ?? null;
+  if (truncated && !token) throw new Error("Tigris object listing is truncated without a continuation token.");
+  return { objects: keys, isTruncated: truncated, nextContinuationToken: token };
 }
 
 export class TigrisObjectStorageError extends Error {
@@ -25,9 +49,7 @@ export class TigrisObjectStorage {
   constructor(options = {}) {
     const endpoint = required(options.endpoint, "Tigris endpoint");
     const url = new URL(endpoint);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-      throw new TypeError("Tigris endpoint must be a clean HTTPS URL.");
-    }
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new TypeError("Tigris endpoint must be a clean HTTPS URL.");
     this.endpoint = url;
     this.bucket = required(options.bucket, "Tigris bucket");
     if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(this.bucket)) throw new TypeError("Invalid Tigris bucket name.");
@@ -37,6 +59,8 @@ export class TigrisObjectStorage {
     this.fetch = options.fetch ?? globalThis.fetch;
     if (typeof this.fetch !== "function") throw new TypeError("A Fetch implementation is required.");
     this.clock = options.clock ?? (() => new Date());
+    this.maxListPages = options.maxListPages ?? 1000;
+    if (!Number.isSafeInteger(this.maxListPages) || this.maxListPages < 1 || this.maxListPages > 10000) throw new TypeError("maxListPages must be between 1 and 10000.");
   }
 
   static fromEnvironment(environment = process.env, options = {}) {
@@ -54,31 +78,27 @@ export class TigrisObjectStorage {
 
   objectUrl(key) {
     const safeKey = required(key, "Object key");
-    if (safeKey.startsWith("/") || safeKey.split("/").some(part => !part || part === "." || part === "..")) {
-      throw new TypeError("Object key must be a relative path without traversal segments.");
-    }
+    if (safeKey.startsWith("/") || safeKey.split("/").some(part => !part || part === "." || part === "..")) throw new TypeError("Object key must be a relative path without traversal segments.");
     const path = "/" + encode(this.bucket) + "/" + safeKey.split("/").map(encode).join("/");
     const url = new URL(this.endpoint.toString());
     url.pathname = (url.pathname.replace(/\/$/, "") + path).replace(/\/+/g, "/");
     return url;
   }
 
-  async request(method, key, body = null, contentType = "application/octet-stream") {
-    const url = this.objectUrl(key);
+  async request(method, key, body = null, contentType = "application/octet-stream", query = {}) {
+    const url = key === null ? new URL(this.endpoint.toString()) : this.objectUrl(key);
+    if (key === null) url.pathname = (url.pathname.replace(/\/$/, "") + "/" + encode(this.bucket)).replace(/\/+/g, "/");
+    for (const [name, value] of Object.entries(query)) if (value !== null && value !== undefined) url.searchParams.set(name, String(value));
     const now = this.clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError("Invalid signing clock.");
-    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
     const date = amzDate.slice(0, 8);
     const payloadHash = sha256(body ?? "");
-    const headers = {
-      host: url.host,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate
-    };
+    const headers = { host: url.host, "x-amz-content-sha256": payloadHash, "x-amz-date": amzDate };
     if (method === "PUT") headers["content-type"] = contentType;
     const signedHeaders = Object.keys(headers).sort().join(";");
     const canonicalHeaders = Object.keys(headers).sort().map(k => k + ":" + String(headers[k]).trim() + "\n").join("");
-    const canonicalRequest = [method, url.pathname, "", canonicalHeaders + signedHeaders, payloadHash].join("\n");
+    const canonicalRequest = [method, url.pathname, canonicalQuery(url), canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const scope = date + "/" + this.region + "/s3/aws4_request";
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const kDate = hmac("AWS4" + this.secretAccessKey, date);
@@ -86,44 +106,56 @@ export class TigrisObjectStorage {
     const kService = hmac(kRegion, "s3");
     const kSigning = hmac(kService, "aws4_request");
     const signature = createHmac("sha256", kSigning).update(stringToSign).digest("hex");
-    headers.authorization = "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + scope +
-      ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
-
+    headers.authorization = "AWS4-HMAC-SHA256 Credential=" + this.accessKeyId + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
     let response;
     try {
       response = await this.fetch(url, { method, headers, body: method === "PUT" ? body : undefined, redirect: "error" });
-    } catch (error) {
+    } catch {
       throw new TigrisObjectStorageError("Tigris request could not be completed.", "TIGRIS_NETWORK_ERROR");
     }
-    if (!response.ok) {
-      throw new TigrisObjectStorageError("Tigris rejected the object-storage request (HTTP " + response.status + ").",
-        "TIGRIS_HTTP_ERROR", response.status);
-    }
+    if (!response.ok) throw new TigrisObjectStorageError("Tigris rejected the object-storage request (HTTP " + response.status + ").", "TIGRIS_HTTP_ERROR", response.status);
     return response;
   }
 
   async putObject({ key, body, contentType = "application/octet-stream" }) {
-    if (!(Buffer.isBuffer(body) || body instanceof Uint8Array || typeof body === "string")) {
-      throw new TypeError("Object body must be bytes or a string.");
-    }
+    if (!(Buffer.isBuffer(body) || body instanceof Uint8Array || typeof body === "string")) throw new TypeError("Object body must be bytes or a string.");
     const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
     await this.request("PUT", key, bytes, contentType);
     return { success: true, key, sizeBytes: bytes.length, sha256: sha256(bytes) };
   }
-
   async getObject({ key }) {
     const response = await this.request("GET", key);
     const body = Buffer.from(await response.arrayBuffer());
     return { key, body, sizeBytes: body.length, sha256: sha256(body) };
   }
-
   async headObject({ key }) {
     const response = await this.request("HEAD", key);
     return { exists: true, key, etag: response.headers.get("etag") ?? null };
   }
-
   async deleteObject({ key }) {
     await this.request("DELETE", key);
     return { success: true, key };
+  }
+  async listObjects({ prefix = "", continuationToken = null, maxKeys = 1000 } = {}) {
+    if (typeof prefix !== "string" || (prefix && (prefix.startsWith("/") || prefix.split("/").some(part => part === "..")))) throw new TypeError("Object prefix is invalid.");
+    if (!Number.isSafeInteger(maxKeys) || maxKeys < 1 || maxKeys > 1000) throw new TypeError("maxKeys must be between 1 and 1000.");
+    const response = await this.request("GET", null, null, "application/octet-stream", {
+      "list-type": "2", prefix, "max-keys": maxKeys, "continuation-token": continuationToken
+    });
+    return parseListXml(await response.text());
+  }
+  async listAllObjects({ prefix = "", maxObjects = 10000 } = {}) {
+    if (!Number.isSafeInteger(maxObjects) || maxObjects < 1 || maxObjects > 1000000) throw new TypeError("maxObjects must be between 1 and 1000000.");
+    const objects = [];
+    let continuationToken = null;
+    for (let page = 0; page < this.maxListPages; page++) {
+      const result = await this.listObjects({ prefix, continuationToken });
+      objects.push(...result.objects);
+      if (objects.length > maxObjects) throw new Error("Tigris listing exceeded the configured object safety limit.");
+      if (!result.isTruncated) return objects;
+      if (result.nextContinuationToken === continuationToken) throw new Error("Tigris returned a repeated continuation token.");
+      continuationToken = result.nextContinuationToken;
+    }
+    throw new Error("Tigris listing exceeded the configured page safety limit.");
   }
 }
