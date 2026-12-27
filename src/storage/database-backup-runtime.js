@@ -1,0 +1,170 @@
+/*
+ * BALABASE CORE DATABASE BACKUP RUNTIME
+ * Version: 1.0.0
+ *
+ * Starts verified local backups for the core
+ * BalaBase records database and coordinates
+ * retention and graceful shutdown.
+ *
+ * This runtime does not claim to back up the
+ * other SQLite stores or uploaded file contents.
+ *
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import { join } from "node:path";
+import { DatabaseBackupPolicy } from "./database-backup-policy.js";
+import { DatabaseBackupService } from "./database-backup-service.js";
+import { DatabaseBackupManifest } from "./database-backup-manifest.js";
+import { DatabaseBackupScheduler } from "./database-backup-scheduler.js";
+import { DatabaseBackupRetentionManager } from "./database-backup-retention-manager.js";
+
+function parseBoolean(value, fallback, name) {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (["true", "1", "yes"].includes(String(value).toLowerCase())) return true;
+  if (["false", "0", "no"].includes(String(value).toLowerCase())) return false;
+  throw new TypeError(`${name} must be true or false.`);
+}
+
+function parsePositiveInteger(value, fallback, name, minimum = 1) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum) {
+    throw new TypeError(`${name} must be an integer of at least ${minimum}.`);
+  }
+  return parsed;
+}
+
+export function createDatabaseBackupRuntime(options = {}) {
+  const adapter = options.adapter;
+  const sourcePath = options.sourcePath;
+
+  if (!adapter?.database || typeof adapter.database.prepare !== "function") {
+    throw new TypeError("A connected SQLite storage adapter is required.");
+  }
+  if (typeof sourcePath !== "string" || !sourcePath.trim()) {
+    throw new TypeError("A core database source path is required.");
+  }
+
+  const environment = options.environment ?? process.env;
+  const backupDirectory =
+    options.backupDirectory ??
+    environment.BALABASE_BACKUP_DIRECTORY ??
+    "./data/backups";
+
+  const policy = options.policy ?? new DatabaseBackupPolicy({
+    enabled: parseBoolean(environment.BALABASE_BACKUP_ENABLED, true, "BALABASE_BACKUP_ENABLED"),
+    backupDirectory,
+    intervalMs: parsePositiveInteger(
+      environment.BALABASE_BACKUP_INTERVAL_MS,
+      24 * 60 * 60 * 1000,
+      "BALABASE_BACKUP_INTERVAL_MS",
+      1000
+    ),
+    keepLast: parsePositiveInteger(
+      environment.BALABASE_BACKUP_KEEP_LAST,
+      10,
+      "BALABASE_BACKUP_KEEP_LAST"
+    ),
+    maxAgeDays: parsePositiveInteger(
+      environment.BALABASE_BACKUP_MAX_AGE_DAYS,
+      30,
+      "BALABASE_BACKUP_MAX_AGE_DAYS"
+    ),
+    rate: parsePositiveInteger(
+      environment.BALABASE_BACKUP_RATE,
+      100,
+      "BALABASE_BACKUP_RATE"
+    )
+  });
+
+  const manifest = options.manifest ?? new DatabaseBackupManifest({
+    manifestPath: options.manifestPath ?? join(policy.backupDirectory, "manifest.json")
+  });
+  const retentionManager = options.retentionManager ??
+    new DatabaseBackupRetentionManager({
+      manifest,
+      backupDirectory: policy.backupDirectory
+    });
+
+  let lastSuccessAt = null;
+  let lastError = null;
+  let lastRetentionAt = null;
+  let lastRetentionError = null;
+
+  const baseBackupService = options.backupService ?? new DatabaseBackupService();
+  const backupService = {
+    async createBackup(backupOptions) {
+      const result = await baseBackupService.createBackup(backupOptions);
+      lastSuccessAt = result.createdAt ?? new Date().toISOString();
+      lastError = null;
+      return result;
+    }
+  };
+
+  const scheduler = new DatabaseBackupScheduler({
+    policy,
+    backupService,
+    manifest,
+    getAdapter: async () => adapter,
+    getSourcePath: async () => sourcePath,
+    timerApi: options.timerApi,
+    clock: options.clock,
+    onError(error) {
+      lastError = error instanceof Error ? error.message : "Backup execution failed.";
+      if (typeof options.onError === "function") options.onError(error);
+    },
+    async afterBackup() {
+      try {
+        retentionManager.prune({
+          keepLast: policy.keepLast,
+          maxAgeDays: policy.maxAgeDays
+        });
+        lastRetentionAt = new Date().toISOString();
+        lastRetentionError = null;
+      } catch (error) {
+        lastRetentionError = error instanceof Error
+          ? error.message
+          : "Backup retention failed.";
+      }
+    }
+  });
+
+  return Object.freeze({
+    policy,
+    manifest,
+    scheduler,
+    start() {
+      if (!policy.enabled) return false;
+      const started = scheduler.start();
+      if (started) {
+        scheduler.runOnce().catch(error => {
+          lastError = error instanceof Error ? error.message : "Initial backup failed.";
+        });
+      }
+      return started;
+    },
+    runOnce() {
+      return scheduler.runOnce().catch(error => {
+        lastError = error instanceof Error ? error.message : "Backup execution failed.";
+        throw error;
+      });
+    },
+    async close() {
+      scheduler.stop();
+      await scheduler.waitForIdle();
+    },
+    getStatus() {
+      return {
+        ...scheduler.getStatus(),
+        scope: "core_database_only",
+        persistentStorageConfigured: false,
+        lastSuccessAt,
+        lastError,
+        lastRetentionAt,
+        lastRetentionError
+      };
+    }
+  });
+}
