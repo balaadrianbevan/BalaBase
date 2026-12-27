@@ -44,3 +44,11 @@ If compromise is suspected, restrict access at the deployment edge, preserve rel
 ## Latest automated security evidence — 2026-12-27
 
 CodeQL Security Analysis [run #28](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308261) passed for PR-head commit `32793da21d4feadedbba684fd39ed9426c6ab96f`. This is automated static analysis evidence only. The staging smoke check is being strengthened to verify that authentication, project, and file-storage endpoints reject requests without a session. These probes are not a substitute for an authenticated authorization review, independent security assessment, or restore authorization review.
+
+## Platform-level recovery authorization boundary
+
+Global database recovery is distinct from project-scoped database restoration. A project owner, editor, or viewer does not become a platform operator by virtue of project membership.
+
+The `PlatformOperatorAuthorization` component accepts only genuine, unexpired BalaBase security contexts and checks the authenticated user ID against an explicit server-configured operator allowlist. It requires the exact `platform.database.restore` operation, an explicit `RESTORE_ALL_DATABASES` confirmation value, and an operator reference. Authorization decisions are short-lived and bound to the same operator and reference.
+
+The allowlist parser accepts `BALABASE_PLATFORM_OPERATOR_IDS` as a comma-separated list of user IDs. This setting is not yet wired into the native HTTP server or an all-database restore endpoint. The component is a tested authorization building block, not evidence that global restore is enabled. The existing project-scoped remote restore route remains project-scoped. Before enabling global recovery, the platform allowlist must be provisioned through a controlled deployment process, authorization must be integrated with persistent single-use/replay controls and audit, and the complete recovery workflow must be tested. Never put operator IDs or secrets in client-controlled request fields.
