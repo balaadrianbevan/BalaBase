@@ -152,3 +152,49 @@ test("reports scheduler state", () => {
   assert.equal(status.scheduled, false);
   assert.equal(status.stopped, true);
 });
+
+
+test("waits for an active backup to finish before shutdown", async () => {
+  let releaseBackup;
+  const { scheduler } = createFixture({
+    backupService: {
+      createBackup() {
+        return new Promise(resolve => {
+          releaseBackup = () => resolve({
+            success: true,
+            backupPath: "/tmp/balabase-test-backups/wait.sqlite"
+          });
+        });
+      }
+    }
+  });
+
+  const active = scheduler.runOnce();
+  await new Promise(resolve => setImmediate(resolve));
+
+  let idle = false;
+  const waiting = scheduler.waitForIdle().then(() => { idle = true; });
+
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(idle, false);
+
+  releaseBackup();
+  await active;
+  await waiting;
+
+  assert.equal(idle, true);
+  assert.equal(scheduler.getStatus().running, false);
+});
+
+test("runs post-backup maintenance after manifest recording", async () => {
+  const events = [];
+  const { scheduler } = createFixture({
+    afterBackup: async ({ manifestEntry }) => {
+      events.push(manifestEntry.id);
+    }
+  });
+
+  await scheduler.runOnce();
+
+  assert.deepEqual(events, ["test-backup-id"]);
+});
