@@ -245,6 +245,11 @@ async function runTests() {
           BALABASE_FILE_QUOTAS_DATABASE_PATH:
             join(directory, "quotas.sqlite"),
 
+          BALABASE_BACKUP_DIRECTORY:
+            join(directory, "backups"),
+
+          BALABASE_BACKUP_INTERVAL_MS: "3600000",
+
           BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
             join(directory, "migration-audit.sqlite")
         },
@@ -280,6 +285,13 @@ async function runTests() {
     check("Health response reports success", () => {
       assert.equal(body.success, true);
       assert.equal(body.status, "operational");
+    });
+
+    check("Core database backup scheduler is visible and scoped", () => {
+      assert.equal(body.backups.coreDatabase.enabled, true);
+      assert.equal(body.backups.coreDatabase.scheduled, true);
+      assert.equal(body.backups.coreDatabase.scope, "core_database_only");
+      assert.equal(body.backups.coreDatabase.persistentStorageConfigured, false);
     });
 
     check("Database reports healthy connection", () => {
