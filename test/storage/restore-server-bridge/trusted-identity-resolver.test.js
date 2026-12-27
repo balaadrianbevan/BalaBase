@@ -8,7 +8,8 @@ import {
 function createResolver(overrides = {}) {
   return new TrustedIdentityResolver({
     authenticate: async () => ({
-      principalId: "user-1"
+      principalId: "user-1",
+      securityContext: Object.freeze({ trusted: true })
     }),
     authorizeProject: async () => true,
     resolveResourceId: async () => "database-1",
@@ -27,6 +28,8 @@ test("resolves an authenticated project identity", async () => {
   assert.equal(result.principalId, "user-1");
   assert.equal(result.projectId, "project-1");
   assert.equal(result.resourceId, "database-1");
+  assert.equal(result.securityContext.trusted, true);
+  assert.match(result.operatorReference, /^restore-http:/);
 });
 
 test("rejects missing authenticated identity", async () => {

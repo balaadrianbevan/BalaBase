@@ -29,7 +29,8 @@ function createResponse() {
 function createHandler(overrides = {}) {
   const calls = {
     restore: 0,
-    context: 0
+    context: 0,
+    restoreRequest: null
   };
 
   const handler = new RestoreHttpHandler({
@@ -56,14 +57,17 @@ function createHandler(overrides = {}) {
     },
 
     contextResolver: {
-      resolve: async () => {
+      resolve: async (request, projectId, restoreRequest) => {
         calls.context += 1;
+        calls.restoreRequest = restoreRequest;
 
         return {
           source: "trusted-server-context",
           principalId: "user-1",
           projectId: "project-1",
-          action: "database:restore",
+          action: "database.restore",
+          operatorReference: "restore-test",
+          securityContext: Object.freeze({ trusted: true }),
           resourceId: "database-1",
           operationId: "operation-1"
         };
@@ -92,6 +96,10 @@ test("executes restore through the runtime", async () => {
   assert.equal(response.status, 200);
   assert.equal(calls.restore, 1);
   assert.equal(calls.context, 1);
+  assert.deepEqual(calls.restoreRequest, {
+    backupPath: "/backups/database.sqlite",
+    destinationPath: "/data/database.sqlite"
+  });
 });
 
 test("rejects methods other than POST", async () => {

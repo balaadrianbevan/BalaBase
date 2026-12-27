@@ -57,7 +57,9 @@ test("starts runtime and executes authorized restore", async () => {
       source: "trusted-server-context",
       principalId: "user-1",
       projectId: "project-1",
-      action: "database:restore",
+      action: "database.restore",
+      operatorReference: "restore-test",
+      securityContext: Object.freeze({ trusted: true }),
       resourceId: "database-1",
       operationId: "operation-1"
     },
@@ -90,7 +92,9 @@ test("does not execute restore when authorization fails", async () => {
         source: "trusted-server-context",
         principalId: "user-1",
         projectId: "project-1",
-        action: "database:restore",
+        action: "database.restore",
+      operatorReference: "restore-test",
+      securityContext: Object.freeze({ trusted: true }),
         resourceId: "database-1",
         operationId: "operation-2"
       },
@@ -177,7 +181,9 @@ test("runs paired Tigris recovery through trusted authorization and immutable ru
       source: "trusted-server-context",
       principalId: "operator-1",
       projectId: "project-1",
-      action: "database:restore",
+      action: "database.restore",
+      operatorReference: "restore-test",
+      securityContext: Object.freeze({ trusted: true }),
       resourceId: "file-metadata",
       operationId: "tigris-operation-1"
     }, {

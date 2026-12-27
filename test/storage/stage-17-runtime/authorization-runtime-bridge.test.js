@@ -19,7 +19,9 @@ test("rejects untrusted authorization context", async () => {
     bridge.authorize({
       principalId: "user-1",
       projectId: "project-1",
-      action: "database:restore",
+      action: "database.restore",
+      operatorReference: "restore-test",
+      securityContext: Object.freeze({ trusted: true }),
       resourceId: "database-1"
     }),
     /Untrusted authorization context/
@@ -38,9 +40,12 @@ test("accepts a consumed authorization decision", async () => {
 
   const result = await bridge.authorize({
     source: "trusted-server-context",
+    securityContext: Object.freeze({ trusted: true }),
     principalId: "user-1",
     projectId: "project-1",
-    action: "database:restore",
+    action: "database.restore",
+      operatorReference: "restore-test",
+      securityContext: Object.freeze({ trusted: true }),
     resourceId: "database-1"
   });
 

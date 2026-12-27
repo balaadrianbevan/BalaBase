@@ -13,6 +13,7 @@ import {
 
 function createLifecycle(options = {}) {
   const auditEvents = [];
+  const providerRequests = [];
   const claims = new Set();
   const revoked = new Set();
 
@@ -31,7 +32,10 @@ function createLifecycle(options = {}) {
   const lifecycle =
     new DatabaseRestoreRecoveryAuthorizationLifecycle({
       providerAdapter: {
-        authorize: async () => decision
+        authorize: async request => {
+          providerRequests.push(request);
+          return decision;
+        }
       },
 
       authorizationVerifier: {
@@ -79,6 +83,7 @@ function createLifecycle(options = {}) {
   return {
     lifecycle,
     auditEvents,
+    providerRequests,
     decision,
     revoked
   };
@@ -89,16 +94,18 @@ const request = {
   action: "database.restore",
   resourceId: "database-1",
   projectId: "project-1",
-  operatorReference: "maintenance-1"
+  operatorReference: "maintenance-1",
+  securityContext: Object.freeze({ trusted: true })
 };
 
 test("lifecycle consumes a verified authorization", async () => {
-  const { lifecycle, auditEvents } = createLifecycle();
+  const { lifecycle, auditEvents, providerRequests } = createLifecycle();
 
   const result = await lifecycle.authorize(request);
 
   assert.equal(result.authorized, true);
   assert.equal(result.consumed, true);
+  assert.equal(providerRequests[0].securityContext, request.securityContext);
 
   assert.ok(
     auditEvents.some(
