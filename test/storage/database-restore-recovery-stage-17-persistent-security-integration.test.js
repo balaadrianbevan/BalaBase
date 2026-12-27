@@ -24,13 +24,16 @@ import {
 test("persistent replay and revocation storage work together", async () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-security-"));
 
+  let replayStorage;
+  let revocationStorage;
+
   try {
-    const replayStorage =
+    replayStorage =
       new DatabaseRestoreRecoveryAuthorizationReplayStorage({
         filePath: join(directory, "replay.sqlite")
       });
 
-    const revocationStorage =
+    revocationStorage =
       new DatabaseRestoreRecoveryAuthorizationRevocationStorage({
         filePath: join(directory, "revocations.sqlite")
       });
@@ -68,14 +71,19 @@ test("persistent replay and revocation storage work together", async () => {
 
     await assert.rejects(
       replayStore.claim("auth-persistent-1", {
-        expiresAt: expiry
+        expiresAt: expiry,
+        principalId: "user-1",
+        action: "database.restore",
+        resourceId: "database-1",
+        projectId: "project-1",
+        operatorReference: "operator-1"
       }),
-      /replay detected/
+      /replay detected/i
     );
 
-    replayStorage.close();
-    revocationStorage.close();
   } finally {
+    replayStorage?.close();
+    revocationStorage?.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });
