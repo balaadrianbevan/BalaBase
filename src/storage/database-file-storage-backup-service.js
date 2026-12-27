@@ -17,7 +17,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -212,7 +211,7 @@ export class DatabaseFileStorageBackupService {
       remoteDatabaseBackupKey: options.databaseBackupKey ?? null,
       uploadedFiles: uploaded,
       verifiedAt: verified.checkedAt
-    }, null, 2) + "\\n");
+    }, null, 2) + "\n");
     const manifestResult = await options.objectStorage.putObject({
       key: "file-snapshots/" + manifest.snapshotId + "/snapshot-manifest.json",
       body: manifestBytes,

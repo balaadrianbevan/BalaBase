@@ -370,7 +370,10 @@ if (migrationConfigurationRequested) {
   );
 }
 
-// OPTIONAL DURABLE S3-COMPATIBLE BACKUP STORAGE (TIGRIS)\nconst backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);\n\n// VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
+// OPTIONAL DURABLE S3-COMPATIBLE BACKUP STORAGE (TIGRIS)
+const backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);
+
+// VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
 const fileStorageBackupService = new DatabaseFileStorageBackupService({
   storagePath: FILES_STORAGE_PATH,
   backupDirectory:
