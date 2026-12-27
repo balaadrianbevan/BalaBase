@@ -131,6 +131,7 @@ export function createDatabaseBackupSuite(options = {}) {
       let scheduledCount = 0;
       let runningCount = 0;
       let remoteRetentionEnabledCount = 0;
+      let remoteRetentionAvailableCount = 0;
       let remoteRetentionErrorCount = 0;
 
       for (const [id, runtime] of runtimes) {
@@ -140,6 +141,7 @@ export function createDatabaseBackupSuite(options = {}) {
         if (status.scheduled) scheduledCount++;
         if (status.running) runningCount++;
         if (status.remoteRetentionEnabled) remoteRetentionEnabledCount++;
+        if (status.remoteRetentionAvailable) remoteRetentionAvailableCount++;
         if (status.lastRemoteRetentionError) remoteRetentionErrorCount++;
       }
 
@@ -156,6 +158,8 @@ export function createDatabaseBackupSuite(options = {}) {
         remoteStorageProvider: options.objectStorage ? "tigris" : "local",
         remoteRetentionEnabled: remoteRetentionEnabledCount > 0,
         remoteRetentionEnabledCount,
+        remoteRetentionAvailable: remoteRetentionAvailableCount > 0,
+        remoteRetentionAvailableCount,
         remoteRetentionErrorCount,
         targets
       };
