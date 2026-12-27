@@ -46,18 +46,18 @@ function createVerifier() {
   });
 }
 
-test("accepts matching valid authorization", () => {
-  const result = createVerifier().verify(createDecision(), {
+test("accepts matching valid authorization", async () => {
+  const result = await createVerifier().verify(createDecision(), {
     principalId: "operator-1",
     action: "database.recovery.execute",
     resourceId: "database-1"
   });
 
-  assert.equal(result.authorized, true);
+  assert.equal(result, true);
 });
 
-test("rejects unapproved decisions", () => {
-  const result = createVerifier().verify(
+test("rejects unapproved decisions", async () => {
+  const result = await createVerifier().verify(
     createDecision({ authorized: false }),
     {
       principalId: "operator-1",
@@ -66,11 +66,11 @@ test("rejects unapproved decisions", () => {
     }
   );
 
-  assert.equal(result.authorized, false);
+  assert.equal(result, false);
 });
 
-test("rejects expired authorization", () => {
-  const result = createVerifier().verify(
+test("rejects expired authorization", async () => {
+  const result = await createVerifier().verify(
     createDecision({ expiresAt: now - 1 }),
     {
       principalId: "operator-1",
@@ -79,31 +79,31 @@ test("rejects expired authorization", () => {
     }
   );
 
-  assert.equal(result.authorized, false);
+  assert.equal(result, false);
 });
 
-test("rejects a different principal", () => {
-  const result = createVerifier().verify(createDecision(), {
+test("rejects a different principal", async () => {
+  const result = await createVerifier().verify(createDecision(), {
     principalId: "operator-2",
     action: "database.recovery.execute",
     resourceId: "database-1"
   });
 
-  assert.equal(result.authorized, false);
+  assert.equal(result, false);
 });
 
-test("rejects a different resource", () => {
-  const result = createVerifier().verify(createDecision(), {
+test("rejects a different resource", async () => {
+  const result = await createVerifier().verify(createDecision(), {
     principalId: "operator-1",
     action: "database.recovery.execute",
     resourceId: "database-2"
   });
 
-  assert.equal(result.authorized, false);
+  assert.equal(result, false);
 });
 
-test("rejects an action absent from the permission policy", () => {
-  const result = createVerifier().verify(
+test("rejects an action absent from the permission policy", async () => {
+  const result = await createVerifier().verify(
     createDecision({ action: "database.unknown" }),
     {
       principalId: "operator-1",
@@ -112,15 +112,15 @@ test("rejects an action absent from the permission policy", () => {
     }
   );
 
-  assert.equal(result.authorized, false);
+  assert.equal(result, false);
 });
 
-test("rejects missing authorization evidence", () => {
-  const result = createVerifier().verify(null, {
+test("rejects missing authorization evidence", async () => {
+  const result = await createVerifier().verify(null, {
     principalId: "operator-1",
     action: "database.recovery.execute",
     resourceId: "database-1"
   });
 
-  assert.equal(result.authorized, false);
+  assert.equal(result, false);
 });
