@@ -4,87 +4,74 @@
  * FOR THE GLORY OF YAHUAH
  */
 
-import { AuthorizationSchemaInitializer } from "./authorization-schema-initializer.js";
-import { AuthorizationDatabaseValidator } from "./authorization-database-validator.js";
-import { AuthorizationPersistenceConfig } from "./authorization-persistence-config.js";
-import { SQLiteAuthorizationRevocationAdapter } from "./sqlite-authorization-revocation-adapter.js";
-import { SQLiteAuthorizationReplayAdapter } from "./sqlite-authorization-replay-adapter.js";
-import { SQLiteAuthorizationAuditAdapter } from "./sqlite-authorization-audit-adapter.js";
-import { AuthorizationAuditChainVerifier } from "./authorization-audit-chain-verifier.js";
+import {
+  initializeRestoreAuthorizationSchema
+} from "./authorization-schema.js";
 
 import {
-  DatabaseRestoreRecoveryAuthorizationRevocationStore
-} from "../database-restore-recovery-authorization-revocation-store.js";
+  AuthorizationRevocationStorage
+} from "./authorization-revocation-storage.js";
 
 import {
-  DatabaseRestoreRecoveryAuthorizationReplayStore
-} from "../database-restore-recovery-authorization-replay-store.js";
+  AuthorizationReplayStorage
+} from "./authorization-replay-storage.js";
 
 import {
-  DatabaseRestoreRecoveryAuthorizationAuditRecorder
-} from "../database-restore-recovery-authorization-audit-recorder.js";
+  AuthorizationAuditRecorder
+} from "./authorization-audit-recorder.js";
 
 export class AuthorizationPersistenceFactory {
   static create(options = {}) {
-    const database = options.database;
+    const {
+      database,
+      config = {},
+      isProduction = false,
+      isPersistent = false,
+      clock = () => Date.now()
+    } = options;
 
-    AuthorizationDatabaseValidator.assertOpen(database);
-
-    const config = AuthorizationPersistenceConfig.create(
-      options.config
-    );
-
-    if (
-      options.isProduction === true &&
-      options.isPersistent !== true
-    ) {
-      throw new Error("Production requires persistent authorization storage");
+    if (!database || typeof database.prepare !== "function") {
+      throw new TypeError("A SQLite-compatible database is required.");
     }
 
-    database.exec(`PRAGMA busy_timeout = ${config.busyTimeoutMs}`);
+    if (typeof database.exec !== "function") {
+      throw new TypeError("Database exec() is required.");
+    }
 
-    AuthorizationSchemaInitializer.initialize(database);
+    if (isProduction && !isPersistent) {
+      throw new Error(
+        "Production restore authorization requires persistent storage."
+      );
+    }
 
-    const revocationStorage =
-      new SQLiteAuthorizationRevocationAdapter({ database });
+    if (typeof clock !== "function") {
+      throw new TypeError("clock must be a function.");
+    }
 
-    const replayStorage =
-      new SQLiteAuthorizationReplayAdapter({ database });
+    initializeRestoreAuthorizationSchema(database);
 
-    const auditStorage =
-      new SQLiteAuthorizationAuditAdapter({ database });
+    const revocationStorage = new AuthorizationRevocationStorage({
+      database,
+      clock
+    });
 
-    const clock = options.clock ?? Date.now;
+    const replayStorage = new AuthorizationReplayStorage({
+      database,
+      clock
+    });
 
-    const revocationStore =
-      new DatabaseRestoreRecoveryAuthorizationRevocationStore({
-        store: revocationStorage,
-        clock
-      });
-
-    const replayStore =
-      new DatabaseRestoreRecoveryAuthorizationReplayStore({
-        store: replayStorage,
-        clock
-      });
-
-    const auditRecorder =
-      new DatabaseRestoreRecoveryAuthorizationAuditRecorder({
-        auditStore: auditStorage,
-        clock
-      });
-
-    const auditVerifier = new AuthorizationAuditChainVerifier();
+    const auditRecorder = new AuthorizationAuditRecorder({
+      database,
+      clock
+    });
 
     return Object.freeze({
-      config,
       revocationStorage,
       replayStorage,
-      auditStorage,
-      revocationStore,
-      replayStore,
       auditRecorder,
-      auditVerifier
+      isPersistent: Boolean(isPersistent),
+      isProduction: Boolean(isProduction),
+      config: Object.freeze({ ...config })
     });
   }
 }
