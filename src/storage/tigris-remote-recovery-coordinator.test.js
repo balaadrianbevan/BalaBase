@@ -113,7 +113,7 @@ test("rejects missing authorization before creating a workspace or contacting st
   try {
     await assert.rejects(
       h.coordinator.restore({ request: request() }),
-      /Consumed authorization ID/
+      /consumed authorization decision/
     );
     assert.equal(h.calls.length, 0);
     assert.equal(readdirSync(h.workspaceManager.rootDirectory).length, 0);
