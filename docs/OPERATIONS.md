@@ -9,6 +9,10 @@
 5. Review authentication rate-limit events, authorization failures, storage quota rejections, and migration/recovery audit failures.
 6. Keep the Node.js runtime and host operating system patched.
 
+## Backup scheduler
+
+The backend schedules a verified backup of the core records database. Configure `BALABASE_BACKUP_DIRECTORY`, `BALABASE_BACKUP_INTERVAL_MS`, `BALABASE_BACKUP_KEEP_LAST`, `BALABASE_BACKUP_MAX_AGE_DAYS`, `BALABASE_BACKUP_RATE`, and `BALABASE_BACKUP_ENABLED` as needed. The `/health` response reports the scheduler under `backups.coreDatabase`. Its scope is core-database-only; it does not yet cover all authentication/project/file/quota/audit databases or uploaded file contents. A local backup directory on Render Free is ephemeral and must not be treated as durable backup storage.
+
 ## Startup checks
 
 - Confirm production environment variables are present.
@@ -19,7 +23,7 @@
 
 ## Shutdown and restart
 
-The HTTP server handles SIGTERM and SIGINT and attempts to close migration, authentication, database, file-storage, quota, and audit services. Use the platform's normal graceful termination period. Investigate shutdown errors before forcing termination.
+The HTTP server handles SIGTERM and SIGINT and waits for the core database backup scheduler to stop and any active backup to finish before closing migration, authentication, database, file-storage, quota, and audit services. Use the platform's normal graceful termination period. Investigate shutdown errors before forcing termination.
 
 ## Degraded service
 
