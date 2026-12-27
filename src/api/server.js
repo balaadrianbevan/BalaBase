@@ -861,9 +861,8 @@ const server = createServer(
 
       // REMOTE DATABASE RESTORE API (before general database routing)
       if (
-        pathname.match(
-          /^\\/api\\/database\\/projects\\/[^/]+\\/restore$/
-        )
+        pathname.startsWith("/api/database/projects/") &&
+        pathname.endsWith("/restore")
       ) {
         await restoreServerRegistration.handle(request, response);
         return;
