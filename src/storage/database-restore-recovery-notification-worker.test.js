@@ -239,7 +239,14 @@ try {
   });
 
   await test("records an audit event after successful delivery", async () => {
-    const record = outbox.enqueue({
+    // Use a dedicated outbox so pending records left by the
+    // per-run-limit test cannot be included in this audit run.
+    const auditOutbox =
+      new DatabaseRestoreRecoveryNotificationOutbox({
+        filePath: join(directory, "audit-outbox.json")
+      });
+
+    const record = auditOutbox.enqueue({
       dedupeKey: "worker-audit",
       type: "recovery-alert",
       payload: { message: "Audit test" }
@@ -249,7 +256,7 @@ try {
 
     const worker =
       new DatabaseRestoreRecoveryNotificationWorker({
-        outbox,
+        outbox: auditOutbox,
         notifier: { async notify() {} },
         auditStore: {
           append(event) {
