@@ -10,7 +10,8 @@
  * FOR THE GLORY OF YAHUAH
  */
 
-import { join } from "node:path";
+import { join, basename } from "node:path";
+import { readFileSync } from "node:fs";
 import { DatabaseBackupPolicy } from "./database-backup-policy.js";
 import { DatabaseBackupService } from "./database-backup-service.js";
 import { DatabaseBackupManifest } from "./database-backup-manifest.js";
@@ -92,9 +93,21 @@ export function createDatabaseBackupRuntime(options = {}) {
   let lastArtifactSnapshot = null;
 
   const baseBackupService = options.backupService ?? new DatabaseBackupService();
+  const objectStorage = options.objectStorage ?? null;
+  const targetId = options.targetId ?? "database";
   const backupService = {
     async createBackup(backupOptions) {
       const result = await baseBackupService.createBackup(backupOptions);
+      if (objectStorage) {
+        const key = "database/" + targetId + "/" + basename(result.backupPath);
+        const remote = await objectStorage.putObject({
+          key,
+          body: readFileSync(result.backupPath),
+          contentType: "application/vnd.sqlite3"
+        });
+        result.remoteObject = { key: remote.key, sizeBytes: remote.sizeBytes, sha256: remote.sha256 };
+        if (remote.sha256 !== result.sha256) throw new Error("Tigris backup checksum does not match the verified local backup.");
+      }
       lastError = null;
       return result;
     }
@@ -167,7 +180,8 @@ export function createDatabaseBackupRuntime(options = {}) {
       return {
         ...scheduler.getStatus(),
         scope: "core_database_only",
-        persistentStorageConfigured: false,
+        persistentStorageConfigured: Boolean(objectStorage),
+        remoteStorageProvider: objectStorage ? "tigris" : "local",
         lastSuccessAt,
         lastError,
         lastRetentionAt,

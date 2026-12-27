@@ -13,6 +13,7 @@
 import { DatabaseSync } from "node:sqlite";
 import {
   copyFileSync,
+  readFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -180,6 +181,53 @@ export class DatabaseFileStorageBackupService {
     }
   }
 
+
+
+  async uploadSnapshot(options = {}) {
+    if (!options.objectStorage || typeof options.objectStorage.putObject !== "function") {
+      throw new TypeError("A compatible remote object-storage provider is required.");
+    }
+    if (typeof options.directoryPath !== "string" || !options.directoryPath.trim()) {
+      throw new TypeError("A snapshot directory is required.");
+    }
+    const directory = resolve(options.directoryPath);
+    const verified = this.verifySnapshot(directory);
+    const manifest = JSON.parse(readFileSync(join(directory, "snapshot-manifest.json"), "utf8"));
+    const uploaded = [];
+    for (const file of manifest.files) {
+      const path = resolve(directory, file.storedName);
+      const bytes = readFileSync(path);
+      const result = await options.objectStorage.putObject({
+        key: "file-snapshots/" + manifest.snapshotId + "/" + file.storedName,
+        body: bytes,
+        contentType: "application/octet-stream"
+      });
+      if (result.sha256 !== file.sha256 || result.sizeBytes !== file.sizeBytes) {
+        throw new Error("Tigris file snapshot checksum verification failed: " + file.storedName);
+      }
+      uploaded.push({ key: result.key, sizeBytes: result.sizeBytes, sha256: result.sha256 });
+    }
+    const manifestBytes = Buffer.from(JSON.stringify({
+      ...manifest,
+      remoteDatabaseBackupKey: options.databaseBackupKey ?? null,
+      uploadedFiles: uploaded,
+      verifiedAt: verified.checkedAt
+    }, null, 2) + "\\n");
+    const manifestResult = await options.objectStorage.putObject({
+      key: "file-snapshots/" + manifest.snapshotId + "/snapshot-manifest.json",
+      body: manifestBytes,
+      contentType: "application/json"
+    });
+    return {
+      success: true,
+      provider: "tigris",
+      snapshotId: manifest.snapshotId,
+      fileCount: uploaded.length,
+      totalBytes: uploaded.reduce((sum, item) => sum + item.sizeBytes, 0),
+      manifestKey: manifestResult.key,
+      uploaded
+    };
+  }
 
   restoreSnapshot(options = {}) {
     if (

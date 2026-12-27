@@ -65,6 +65,8 @@ export function createDatabaseBackupSuite(options = {}) {
       adapter: target.adapter,
       sourcePath: target.sourcePath,
       backupService: target.backupService,
+      objectStorage: options.objectStorage,
+      targetId: target.id,
       afterBackup: target.afterBackup,
       requiredTables: target.requiredTables ?? DEFAULT_REQUIRED_TABLES[target.id] ?? [],
       backupDirectory: join(options.backupDirectory, target.id),
@@ -146,7 +148,8 @@ export function createDatabaseBackupSuite(options = {}) {
         scope: "registered_sqlite_databases",
         fileContentsIncluded: targets["file-metadata"]?.fileContentsIncluded === true,
         fileSnapshot: targets["file-metadata"]?.fileSnapshot ?? null,
-        persistentStorageConfigured: false,
+        persistentStorageConfigured: [...runtimes.values()].every(runtime => runtime.getStatus().persistentStorageConfigured),
+        remoteStorageProvider: options.objectStorage ? "tigris" : "local",
         targets
       };
     }

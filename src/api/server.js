@@ -27,6 +27,7 @@ import process from "node:process";
 
 import { createDatabaseBackupSuite } from "../storage/database-backup-suite.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
+import { TigrisObjectStorage } from "../storage/tigris-object-storage.js";
 
 import {
   BalaBaseAuthenticationSystem
@@ -369,7 +370,7 @@ if (migrationConfigurationRequested) {
   );
 }
 
-// VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
+// OPTIONAL DURABLE S3-COMPATIBLE BACKUP STORAGE (TIGRIS)\nconst backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);\n\n// VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
 const fileStorageBackupService = new DatabaseFileStorageBackupService({
   storagePath: FILES_STORAGE_PATH,
   backupDirectory:
@@ -380,6 +381,7 @@ const fileStorageBackupService = new DatabaseFileStorageBackupService({
 const databaseBackupSuite = createDatabaseBackupSuite({
   backupDirectory:
     process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+  objectStorage: backupObjectStorage,
   targets: [
     {
       id: "core",
@@ -411,10 +413,17 @@ const databaseBackupSuite = createDatabaseBackupSuite({
           databaseBackupSha256: backup.sha256,
           snapshotId: manifestEntry.id
         });
+        const remoteSnapshot = backupObjectStorage
+          ? await fileStorageBackupService.uploadSnapshot({
+              directoryPath: snapshot.directoryPath,
+              objectStorage: backupObjectStorage,
+              databaseBackupKey: backup.remoteObject?.key
+            })
+          : null;
         fileStorageBackupService.pruneSnapshots({
           retainedSnapshotIds: retainedEntries.map(entry => entry.id)
         });
-        return snapshot;
+        return { ...snapshot, remoteSnapshot };
       }
     },
     {
