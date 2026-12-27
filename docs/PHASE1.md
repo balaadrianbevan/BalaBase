@@ -1,0 +1,66 @@
+# Phase 1 — Backend and database foundation
+
+## Scope
+
+Phase 1 establishes the backend foundation that later BalaBase products depend on. The current repository contains implementations and tests across these areas:
+
+1. Authentication, trusted sessions, project identity, and project-scoped authorization.
+2. HTTP API routing, request validation, origin checks, rate limiting, and server lifecycle.
+3. SQLite storage, schema initialization, durability checks, serialized reads/writes, transaction management, and failure containment.
+4. File metadata/content storage, quotas, integrity verification, and reconciliation.
+5. Database transactions, concurrency control, tenant/project isolation, and mixed-workload stress coverage.
+6. Backup creation, manifests, verification, retention, restore validation, and recovery drills.
+7. Shard management, migration planning/execution controls, execution fencing, history, and recovery/audit evidence.
+8. Restore authorization, trusted-principal validation, request/resource binding, replay prevention, revocation, persistent audit, and runtime/server integration.
+
+## Runtime and storage
+
+- Node.js 22.13.0 or newer is required because the SQLite adapter uses `node:sqlite`.
+- SQLite is the currently integrated database provider.
+- The default main database is `./data/balabase-database.sqlite`; the server uses separate paths for projects, file metadata, quotas, migration history, and migration recovery audit.
+- Configure persistent volumes and file permissions before running outside a disposable development environment.
+- Production deployments must set `BALABASE_ALLOWED_ORIGIN`; production mode enables secure cookies.
+
+## Safety boundaries
+
+- Authentication and project authorization must use trusted server-side context, not client-supplied user IDs or roles.
+- Protected actions must fail closed when identity, permission, scope, replay, revocation, or audit checks cannot be verified.
+- Shard migration remains opt-in and requires explicit shard/source configuration.
+- Migration tooling does not automatically reroute application traffic, cut over reads/writes, or delete the source database.
+- Restore operations must use verified backups and authorization/recovery gates; never treat a successful file copy as proof of a valid restore.
+
+## Verification
+
+Run the complete registered suite from the repository root:
+
+```sh
+npm test
+```
+
+The command includes the standard database, authentication, API, storage, transaction, backup, recovery, sharding, migration, and restore suites, plus the additional Stage 17 authorization/runtime tests. GitHub Actions runs this same command for pull requests targeting `main` and pushes to `main`.
+
+For a targeted suite, run its corresponding npm script from `package.json`, for example:
+
+```sh
+npm run test:database
+npm run test:authentication-api
+npm run test:sqlite-adapter
+npm run test:database-transaction-manager
+npm run test:database-backup-restore
+npm run test:phase1:storage-database-shard-manager
+npm run test:phase1:additional
+```
+
+## Phase 1 acceptance checklist
+
+Phase 1 is ready for completion review only when all of the following are true on the same final commit:
+
+- [ ] All intended source files are in canonical, documented locations; no accidental nested duplicate module/test paths remain.
+- [ ] Every maintained test file is included in the complete test command or explicitly documented as a fixture/helper.
+- [ ] The complete GitHub Actions workflow passes without skipped required suites.
+- [ ] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact.
+- [ ] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
+- [ ] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
+- [ ] A deployment-environment smoke test, backup/restore drill, and security review are completed before production use.
+
+A green CI run verifies the automated repository test command. It does not, by itself, certify production scale, infrastructure redundancy, operational monitoring, or disaster recovery in a live deployment.
