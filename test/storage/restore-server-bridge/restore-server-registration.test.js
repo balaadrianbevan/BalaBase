@@ -91,6 +91,22 @@ test("unrelated routes are not consumed by restore registration", async () => {
   );
 });
 
+test("malformed nested restore paths are not claimed by registration", async () => {
+  const registration = createRestoreServerRegistration({ enabled: false });
+
+  for (const path of [
+    "/api/database/projects/project-1/extra/restore",
+    "/api/database/projects/project-1/restore/extra/restore",
+    "/api/database/projects/project-1/restore/extra"
+  ]) {
+    assert.equal(
+      await registration.handle(request(path), responseMock()),
+      false,
+      path
+    );
+  }
+});
+
 test("enabled registration rejects missing runtime and rate limiter", () => {
   assert.throws(
     () => createRestoreServerRegistration({ enabled: true }),

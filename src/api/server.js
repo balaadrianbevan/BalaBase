@@ -860,11 +860,12 @@ const server = createServer(
       }
 
       // REMOTE DATABASE RESTORE API (before general database routing)
-      if (
-        pathname.startsWith("/api/database/projects/") &&
-        pathname.endsWith("/restore")
-      ) {
+      // Let the exact route matcher decide whether this request is ours.
+      // Unmatched paths must continue to normal database routing/404 handling.
+      const restoreRouteHandled =
         await restoreServerRegistration.handle(request, response);
+
+      if (restoreRouteHandled) {
         return;
       }
 
