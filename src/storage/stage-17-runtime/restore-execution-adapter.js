@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE EXECUTION ADAPTER
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -39,7 +39,8 @@ export class RestoreExecutionAdapter {
         principalId: authorization.principalId,
         projectId: authorization.projectId,
         action: authorization.action,
-        resourceId: authorization.resourceId
+        resourceId: authorization.resourceId,
+        consumed: true
       }
     });
   }

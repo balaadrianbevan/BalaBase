@@ -1,6 +1,6 @@
 /*
  * BALABASE TIGRIS REMOTE RECOVERY COORDINATOR
- * Version: 1.1.0
+ * Version: 1.2.0
  * Coordinates paired database and file recovery in server-owned workspaces.
  * FOR THE GLORY OF YAHUAH
  */
@@ -28,10 +28,15 @@ function validateRequest(request) {
   });
 }
 function validateAuthorization(authorization) {
+  if (authorization?.consumed !== true) {
+    throw new Error("A consumed authorization decision is required.");
+  }
+
   return Object.freeze({
-    authorizationId: requireText(authorization?.authorizationId, "Consumed authorization ID"),
-    principalId: requireText(authorization?.principalId, "Trusted principal ID"),
-    projectId: requireText(authorization?.projectId, "Trusted project ID")
+    authorizationId: requireText(authorization.authorizationId, "Consumed authorization ID"),
+    principalId: requireText(authorization.principalId, "Trusted principal ID"),
+    projectId: requireText(authorization.projectId, "Trusted project ID"),
+    consumed: true
   });
 }
 function validateWorkspace(workspace) {
