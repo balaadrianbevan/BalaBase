@@ -25,6 +25,8 @@
 import { createServer } from "node:http";
 import process from "node:process";
 
+import { createDatabaseBackupRuntime } from "../storage/database-backup-runtime.js";
+
 import {
   BalaBaseAuthenticationSystem
 } from "../security/authentication-system.js";
@@ -219,6 +221,12 @@ const databaseRuntime =
   });
 
 const database = databaseRuntime.database;
+
+// CORE DATABASE BACKUP RUNTIME
+const databaseBackupRuntime = createDatabaseBackupRuntime({
+  adapter: databaseRuntime.provider,
+  sourcePath: DATABASE_PATH
+});
 
 // FILE STORAGE
 
@@ -487,6 +495,8 @@ const server = createServer(
               ? migrationServices.getStatus()
               : null;
 
+          const backupStatus = databaseBackupRuntime.getStatus();
+
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
@@ -504,6 +514,10 @@ const server = createServer(
               status: healthy
                 ? "operational"
                 : "degraded",
+
+              backups: {
+                coreDatabase: backupStatus
+              },
 
               databases: {
                 users: authenticationStatus.users,
@@ -759,6 +773,11 @@ async function shutdown(signal) {
 
     const services = [
       [
+        "Core database backup scheduler",
+        () => databaseBackupRuntime.close()
+      ],
+
+      [
         "Database shard migration services",
         () => migrationServices?.close()
       ],
@@ -883,6 +902,12 @@ server.listen(PORT, HOST, () => {
     migrationServices
       ? "Database shard migration API: Active"
       : "Database shard migration API: Disabled"
+  );
+
+  console.log(
+    databaseBackupRuntime.start()
+      ? "Core database backup scheduler: Active"
+      : "Core database backup scheduler: Disabled"
   );
 
   console.log("------------------------------------");
