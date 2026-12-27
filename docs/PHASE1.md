@@ -75,21 +75,22 @@ A green CI run verifies the automated repository test command. A live health res
 
 - Repository: `balaadrianbevan/BalaBase`.
 - Branch: `fix/phase1-normalize-nested-module-paths`.
-- Commit: `68068b663ad72c137a694102c27bf245aed69586`.
+- Commit: `32793da21d4feadedbba684fd39ed9426c6ab96f`.
 - Pull request: [#2](https://github.com/balaadrianbevan/BalaBase/pull/2), open and unmerged.
-- Full database test workflow: [run #972](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856472) — **success**.
-- CodeQL Security Analysis: [run #27](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856488) — **success**.
+- Full database test workflow: [run #973](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308263) — **success**.
+- CodeQL Security Analysis: [run #28](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308261) — **success**.
 - Repository audit within the full workflow: **250 test files registered; no known nested-path patterns**.
-- Live staging check: workflow woke `https://balabase-staging.onrender.com`; the live `/health` endpoint returned HTTP 200 and `status: operational`, and the smoke-check script passed.
-- The live workflow check did not perform authentication or protected API transaction tests, and its logs do not independently prove the deployed binary's exact commit SHA.
+- Live staging health: the workflow verified `https://balabase-staging.onrender.com/health` returned HTTP 200 with `status: operational`.
+- The workflow's staging step is health-only. It does not perform authentication or protected API checks, and its logs do not independently prove the deployed binary's exact commit SHA.
 
 ## Remaining external release gates
 
 | Gate | Current evidence |
 | --- | --- |
-| Latest PR CI and CodeQL | Passed on commit `68068b663ad72c137a694102c27bf245aed69586`. |
-| Live staging health | Passed against `https://balabase-staging.onrender.com/health`; deployed commit identity and auth/API smoke checks remain unverified. |
+| Latest PR CI and CodeQL | Passed on commit `32793da21d4feadedbba684fd39ed9426c6ab96f`. |
+| Live staging health | Passed on the staging URL; deployed commit identity remains unverified. |
+| Live authentication/API boundary checks | Not yet included in the currently passing workflow; next change adds unauthenticated-boundary probes without creating accounts or modifying data. |
 | Durable database-and-file restore drill | Not completed. Render Free uses ephemeral local storage; no durable isolated volume, restored service, measured RPO/RTO, or operator record is available. |
 | Independent security review | Not completed. Automated CodeQL is not an independent review of application design or deployed infrastructure. |
 
-**Acceptance decision:** Phase 1 automated software verification is passing. Phase 1 production acceptance remains blocked by durable restore validation and independent security review, with staging commit identity and authentication/API smoke checks also outstanding. Do not mark these real-world gates complete based on CI alone.
+**Acceptance decision:** Phase 1 automated repository verification and live health verification are passing. Production acceptance remains blocked by the durable restore drill and independent security review. Live authentication/API boundary checks and deployed-commit identity verification are also required before release.
