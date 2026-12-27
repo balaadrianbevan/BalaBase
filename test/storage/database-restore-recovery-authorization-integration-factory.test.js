@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 
 import {
   DatabaseRestoreRecoveryAuthorizationIntegrationFactory
-} from "../../../src/storage/database-restore-recovery-authorization-integration-factory.js/database-restore-recovery-authorization-integration-factory.js";
+} from "../../src/storage/database-restore-recovery-authorization-integration-factory.js";
 
 function createIntegration() {
   const revocations = new Map();
