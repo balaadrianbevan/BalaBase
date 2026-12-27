@@ -274,7 +274,11 @@ export function createDatabaseBackupSuite(options = {}) {
       let remoteRetentionErrorCount = 0;
       for (const [id, runtime] of runtimes) {
         const status = runtime.getStatus();
-        targets[id] = status;
+        targets[id] = {
+          ...status,
+          scheduled: timer !== null,
+          stopped: timer === null
+        };
         if (status.enabled) enabledCount++;
         if (status.running) runningCount++;
         if (status.remoteRetentionEnabled) remoteRetentionEnabledCount++;
