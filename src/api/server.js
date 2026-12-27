@@ -25,7 +25,7 @@
 import { createServer } from "node:http";
 import process from "node:process";
 
-import { createDatabaseBackupRuntime } from "../storage/database-backup-runtime.js";
+import { createDatabaseBackupSuite } from "../storage/database-backup-suite.js";
 
 import {
   BalaBaseAuthenticationSystem
@@ -91,6 +91,14 @@ const secureCookies =
 const DATABASE_PATH =
   process.env.BALABASE_DATABASE_PATH ||
   "./data/balabase-database.sqlite";
+
+const USER_DATABASE_PATH =
+  process.env.BALABASE_USERS_DATABASE_PATH ||
+  "./data/balabase-users.sqlite";
+
+const SESSION_DATABASE_PATH =
+  process.env.BALABASE_SESSIONS_DATABASE_PATH ||
+  "./data/balabase-sessions.sqlite";
 
 const PROJECTS_PATH =
   process.env.BALABASE_PROJECTS_PATH ||
@@ -197,6 +205,8 @@ if (migrationConfigurationRequested) {
 
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
+    userDatabase: USER_DATABASE_PATH,
+    sessionDatabase: SESSION_DATABASE_PATH,
     projectDatabase: PROJECTS_PATH
   });
 
@@ -221,12 +231,6 @@ const databaseRuntime =
   });
 
 const database = databaseRuntime.database;
-
-// CORE DATABASE BACKUP RUNTIME
-const databaseBackupRuntime = createDatabaseBackupRuntime({
-  adapter: databaseRuntime.provider,
-  sourcePath: DATABASE_PATH
-});
 
 // FILE STORAGE
 
@@ -255,6 +259,49 @@ const migrationRecoveryAuditStore =
   new DatabaseShardMigrationRecoveryAuditStore({
     databasePath: MIGRATION_RECOVERY_AUDIT_PATH
   });
+
+// VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
+const databaseBackupSuite = createDatabaseBackupSuite({
+  backupDirectory:
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+  targets: [
+    {
+      id: "core",
+      adapter: databaseRuntime.provider,
+      sourcePath: DATABASE_PATH
+    },
+    {
+      id: "users",
+      adapter: { database: authenticationSystem.userStore.db },
+      sourcePath: USER_DATABASE_PATH
+    },
+    {
+      id: "sessions",
+      adapter: { database: authenticationSystem.sessionStore.db },
+      sourcePath: SESSION_DATABASE_PATH
+    },
+    {
+      id: "projects",
+      adapter: { database: authenticationSystem.projectStore.db },
+      sourcePath: PROJECTS_PATH
+    },
+    {
+      id: "file-metadata",
+      adapter: { database: rawFileStorage.database },
+      sourcePath: FILES_DATABASE_PATH
+    },
+    {
+      id: "file-quotas",
+      adapter: { database: fileStorageQuota.database },
+      sourcePath: FILE_QUOTAS_DATABASE_PATH
+    },
+    {
+      id: "migration-audit",
+      adapter: { database: migrationRecoveryAuditStore.database },
+      sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
+    }
+  ]
+});
 
 // RATE LIMITING
 
@@ -495,7 +542,7 @@ const server = createServer(
               ? migrationServices.getStatus()
               : null;
 
-          const backupStatus = databaseBackupRuntime.getStatus();
+          const backupStatus = databaseBackupSuite.getStatus();
 
           const healthy =
             authenticationStatus.success === true &&
@@ -516,7 +563,7 @@ const server = createServer(
                 : "degraded",
 
               backups: {
-                coreDatabase: backupStatus
+                ...backupStatus
               },
 
               databases: {
@@ -773,8 +820,8 @@ async function shutdown(signal) {
 
     const services = [
       [
-        "Core database backup scheduler",
-        () => databaseBackupRuntime.close()
+        "Database backup suite",
+        () => databaseBackupSuite.close()
       ],
 
       [
@@ -905,9 +952,9 @@ server.listen(PORT, HOST, () => {
   );
 
   console.log(
-    databaseBackupRuntime.start()
-      ? "Core database backup scheduler: Active"
-      : "Core database backup scheduler: Disabled"
+    databaseBackupSuite.start()
+      ? "Database backup suite: Active"
+      : "Database backup suite: Disabled"
   );
 
   console.log("------------------------------------");
