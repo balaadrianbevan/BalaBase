@@ -16,6 +16,8 @@ export class Stage17RestoreExecutionRequestBuilder {
     ) {
       throw new TypeError("Authorization validator is required.");
     }
+
+    this.authorizationValidator = options.authorizationValidator;
   }
 
   build(context, authorization) {
