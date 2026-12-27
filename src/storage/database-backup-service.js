@@ -60,7 +60,8 @@ export class DatabaseBackupService {
       adapter,
       sourcePath,
       destinationPath,
-      rate = 100
+      rate = 100,
+      requiredTables
     } = options;
 
     if (
@@ -109,7 +110,8 @@ export class DatabaseBackupService {
       );
 
       const verification = await verifySQLiteBackup(
-        temporaryPath
+        temporaryPath,
+        { requiredTables }
       );
 
       if (!verification.valid) {
