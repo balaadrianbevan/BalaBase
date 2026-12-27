@@ -39,7 +39,7 @@ test("rejects missing authenticated identity", async () => {
 
   await assert.rejects(
     resolver.resolve({}, "project-1"),
-    /Authenticated identity/
+    /Authenticated trusted identity/
   );
 });
 

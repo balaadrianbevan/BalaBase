@@ -208,6 +208,7 @@
     "test:phase1:storage-restore-authorization-runtime-runtime-state": "node test/storage/restore-authorization-runtime/runtime-state.test.js",
     "test:phase1:storage-restore-runtime-integration-restore-dependency-validator": "node test/storage/restore-runtime-integration/restore-dependency-validator.test.js",
     "test:phase1:storage-restore-runtime-integration-restore-http-handler": "node test/storage/restore-runtime-integration/restore-http-handler.test.js",
+    "test:phase1:storage-restore-runtime-integration-restore-trusted-context-resolver": "node test/storage/restore-runtime-integration/restore-trusted-context-resolver.test.js",
     "test:phase1:storage-restore-runtime-integration-restore-request-validation": "node test/storage/restore-runtime-integration/restore-request-validation.test.js",
     "test:phase1:storage-restore-server-bridge-restore-origin-policy": "node test/storage/restore-server-bridge/restore-origin-policy.test.js",
     "test:phase1:storage-restore-server-bridge-restore-route-dispatcher": "node test/storage/restore-server-bridge/restore-route-dispatcher.test.js",
