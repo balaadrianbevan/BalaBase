@@ -34,10 +34,7 @@ function fixture() {
 
       authorizationVerifier: {
         verify() {
-          return {
-            authorized: true,
-            reasons: []
-          };
+          return true;
         }
       },
 
