@@ -17,8 +17,16 @@ function createLifecycle(overrides = {}) {
         validate(request) {
           if (!request.principalId || !request.action ||
               !request.resourceId || !request.operatorReference) {
-            throw new Error("Invalid request");
+            return {
+              valid: false,
+              reasons: ["required-field-missing"]
+            };
           }
+
+          return {
+            valid: true,
+            reasons: []
+          };
         }
       },
 
