@@ -1,54 +1,42 @@
-
 /*
- * BALABASE RECOVERY RESOURCE SCOPE VALIDATOR
+ * BALABASE RESTORE RECOVERY RESOURCE SCOPE VALIDATOR
  * Version: 1.0.0
- *
- * Prevents authorization across unrelated resources.
- *
- * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryResourceScopeValidator {
-  validate(context, resource = {}) {
-    if (!context || !resource) {
-      return {
-        valid: false,
-        reason: "context-and-resource-required"
-      };
+  validate(options = {}) {
+    const {
+      requestedResourceId,
+      decisionResourceId,
+      projectId
+    } = options;
+
+    if (
+      typeof requestedResourceId !== "string" ||
+      !requestedResourceId.trim()
+    ) {
+      throw new TypeError("requestedResourceId is required.");
     }
 
     if (
-      typeof context.resourceId !== "string" ||
-      typeof resource.resourceId !== "string"
+      typeof decisionResourceId !== "string" ||
+      !decisionResourceId.trim()
     ) {
-      return {
-        valid: false,
-        reason: "resource-identifiers-required"
-      };
+      throw new TypeError("decisionResourceId is required.");
     }
 
-    if (context.resourceId !== resource.resourceId) {
-      return {
-        valid: false,
-        reason: "resource-scope-mismatch"
-      };
+    if (requestedResourceId !== decisionResourceId) {
+      throw new Error("Authorization resource scope mismatch.");
     }
 
     if (
-      resource.projectId !== undefined &&
-      context.projectId !== undefined &&
-      resource.projectId !== context.projectId
+      typeof projectId !== "string" ||
+      !projectId.trim()
     ) {
-      return {
-        valid: false,
-        reason: "project-scope-mismatch"
-      };
+      throw new TypeError("A project scope is required.");
     }
 
-    return {
-      valid: true,
-      reason: null
-    };
+    return true;
   }
 }
