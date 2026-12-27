@@ -7,7 +7,6 @@
 export class RestoreAuthorizationRuntimeRequestValidator {
   static validate(request = {}) {
     const required = [
-      "securityContext",
       "principalId",
       "projectId",
       "resourceId",
