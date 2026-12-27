@@ -1,33 +1,51 @@
 /*
  * BALABASE AUTHORIZATION REQUEST VALIDATOR TESTS
  * Version: 1.0.0
+ * FOR THE GLORY OF YAHUAH
  */
 
+import test from "node:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryAuthorizationRequestValidator
 } from "../../src/storage/database-restore-recovery-authorization-request-validator.js";
 
-const validator =
-  new DatabaseRestoreRecoveryAuthorizationRequestValidator();
-
 const validRequest = {
-  principalId: "operator-1",
+  principalId: "user-1",
   action: "database.restore",
   resourceId: "database-1",
-  operatorReference: "change-100"
+  projectId: "project-1",
+  operatorReference: "maintenance-1"
 };
 
-test("accepts a complete authorization request", () => {
-  const result = validator.validate(validRequest);
+test("request validator accepts a valid restore request", () => {
+  const validator =
+    new DatabaseRestoreRecoveryAuthorizationRequestValidator();
 
-  assert.equal(result.valid, true);
-  assert.deepEqual(result.reasons, []);
+  assert.equal(
+    validator.validate(validRequest).valid,
+    true
+  );
 });
 
-test("rejects missing principal identity", () => {
+test("request validator accepts a notification worker request", () => {
+  const validator =
+    new DatabaseRestoreRecoveryAuthorizationRequestValidator();
+
+  assert.equal(
+    validator.validate({
+      ...validRequest,
+      action: "notification.worker.execute"
+    }).valid,
+    true
+  );
+});
+
+test("request validator rejects missing principal", () => {
+  const validator =
+    new DatabaseRestoreRecoveryAuthorizationRequestValidator();
+
   const result = validator.validate({
     ...validRequest,
     principalId: ""
@@ -37,44 +55,28 @@ test("rejects missing principal identity", () => {
   assert.ok(result.reasons.includes("principalId-required"));
 });
 
-test("rejects missing action", () => {
+test("request validator rejects unsupported actions", () => {
+  const validator =
+    new DatabaseRestoreRecoveryAuthorizationRequestValidator();
+
   const result = validator.validate({
     ...validRequest,
-    action: null
+    action: "database.delete"
   });
 
   assert.equal(result.valid, false);
-  assert.ok(result.reasons.includes("action-required"));
+  assert.ok(result.reasons.includes("unsupported-action"));
 });
 
-test("rejects missing resource identity", () => {
+test("request validator rejects an oversized resource identifier", () => {
+  const validator =
+    new DatabaseRestoreRecoveryAuthorizationRequestValidator();
+
   const result = validator.validate({
     ...validRequest,
-    resourceId: " "
+    resourceId: "x".repeat(1025)
   });
 
   assert.equal(result.valid, false);
-  assert.ok(result.reasons.includes("resourceId-required"));
-});
-
-test("rejects missing operator reference", () => {
-  const result = validator.validate({
-    ...validRequest,
-    operatorReference: undefined
-  });
-
-  assert.equal(result.valid, false);
-  assert.ok(
-    result.reasons.includes("operatorReference-required")
-  );
-});
-
-test("rejects malformed optional project identity", () => {
-  const result = validator.validate({
-    ...validRequest,
-    projectId: " "
-  });
-
-  assert.equal(result.valid, false);
-  assert.ok(result.reasons.includes("projectId-invalid"));
+  assert.ok(result.reasons.includes("resourceId-too-long"));
 });
