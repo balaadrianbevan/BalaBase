@@ -110,17 +110,17 @@ test("resource validator rejects mismatched resources", () => {
   const validator =
     new DatabaseRestoreRecoveryResourceScopeValidator();
 
-  assert.throws(
-    () => validator.validate(
-      {
-        resourceId: "database-b",
-        projectId: "project-1"
-      },
-      {
-        resourceId: "database-a",
-        projectId: "project-1"
-      }
-    ),
-    /scope mismatch/
+  const result = validator.validate(
+    {
+      resourceId: "database-b",
+      projectId: "project-1"
+    },
+    {
+      resourceId: "database-a",
+      projectId: "project-1"
+    }
   );
+
+  assert.equal(result.valid, false);
+  assert.ok(result.reasons.includes("resource-scope-mismatch"));
 });
