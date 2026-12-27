@@ -30,3 +30,19 @@ export const AUTHORIZATION_SCHEMA = Object.freeze([
   `CREATE INDEX IF NOT EXISTS idx_restore_auth_audit_time
     ON balabase_restore_authorization_audit(recorded_at)`
 ]);
+
+
+export function initializeRestoreAuthorizationSchema(database) {
+  if (!database || typeof database.exec !== "function") {
+    throw new TypeError("A SQLite-compatible database with exec() is required.");
+  }
+
+  for (const statement of AUTHORIZATION_SCHEMA) {
+    database.exec(statement);
+  }
+
+  return Object.freeze({
+    version: AUTHORIZATION_SCHEMA_VERSION,
+    initialized: true
+  });
+}
