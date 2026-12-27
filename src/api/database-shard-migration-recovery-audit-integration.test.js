@@ -309,8 +309,8 @@ test(
     assert.deepEqual(
       events.map(event => event.eventType),
       [
-        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
-        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
+        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED",
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
       ]
     );
 
