@@ -4,6 +4,21 @@
 
 The current implementation provides SQLite online backup creation, backup integrity verification, manifests, retention policy components, restore validation, recovery assessment, operation journals/locks, and authorization/audit controls. A verified backup is necessary but is not, by itself, proof that an application has been successfully restored.
 
+## Current automated backup integration
+
+The backend now starts a scheduled, integrity-verified backup runtime for the core BalaBase records database. It creates an initial backup at startup and repeats according to `BALABASE_BACKUP_INTERVAL_MS` (default: 24 hours). The backup manifest is stored in the configured backup directory, retention uses `BALABASE_BACKUP_KEEP_LAST` and `BALABASE_BACKUP_MAX_AGE_DAYS`, and shutdown waits for an active backup to finish.
+
+Configuration:
+
+- `BALABASE_BACKUP_ENABLED`: `true` or `false` (default `true`).
+- `BALABASE_BACKUP_DIRECTORY`: backup directory (default `./data/backups`).
+- `BALABASE_BACKUP_INTERVAL_MS`: interval in milliseconds (minimum 1000; default 86400000).
+- `BALABASE_BACKUP_KEEP_LAST`: number of recent backups to retain (default 10).
+- `BALABASE_BACKUP_MAX_AGE_DAYS`: maximum backup age (default 30).
+- `BALABASE_BACKUP_RATE`: SQLite backup transfer rate (default 100).
+
+The `/health` response reports this as `backups.coreDatabase`. Its scope is explicitly `core_database_only`; it is not a complete service backup.
+
 ## Backup requirements
 
 - Back up each persistent SQLite database used by the service, not only the main records database.
@@ -14,6 +29,8 @@ The current implementation provides SQLite online backup creation, backup integr
 - Preserve backup manifests and integrity evidence with the backup artifacts.
 
 The database backup service uses SQLite's online backup API, verifies the generated snapshot, and publishes it only after successful verification. The service rejects an existing destination and avoids replacing it.
+
+**Known release blocker:** the automated runtime currently backs up only the core records database. User, session, project, file-metadata, file-quota, migration-audit databases and uploaded file contents still require coordinated backup coverage. Render Free also has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
 
 ## Restore procedure
 
