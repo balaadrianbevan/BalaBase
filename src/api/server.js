@@ -30,6 +30,19 @@ import { DatabaseFileStorageBackupService } from "../storage/database-file-stora
 import { TigrisObjectStorage } from "../storage/tigris-object-storage.js";
 
 import {
+  RestoreServerRuntimeFactory
+} from "../storage/restore-server-bridge/restore-server-runtime-factory.js";
+
+import {
+  createRestoreServerRegistration
+} from "../storage/restore-server-bridge/restore-server-registration.js";
+
+import {
+  BalaBaseRestoreRateLimit
+} from "../security/restore-rate-limit.js";
+
+
+import {
   BalaBaseAuthenticationSystem
 } from "../security/authentication-system.js";
 
@@ -373,6 +386,58 @@ if (migrationConfigurationRequested) {
 // OPTIONAL DURABLE S3-COMPATIBLE BACKUP STORAGE (TIGRIS)
 const backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);
 
+const remoteRestoreEnabled =
+  process.env.BALABASE_REMOTE_RESTORE_ENABLED === "true";
+
+if (remoteRestoreEnabled && !backupObjectStorage) {
+  throw new Error(
+    "Remote restore requires the Tigris backup storage provider."
+  );
+}
+
+if (
+  remoteRestoreEnabled &&
+  secureCookies &&
+  (
+    !process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+    process.env.BALABASE_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT !== "true"
+  )
+) {
+  throw new Error(
+    "Production remote restore requires an explicitly configured persistent authorization database path and storage acknowledgement."
+  );
+}
+
+const restoreRuntime = remoteRestoreEnabled
+  ? RestoreServerRuntimeFactory.create({
+      objectStorage: backupObjectStorage,
+      securityContextAuthenticator,
+      projectAuthorization,
+      allowedOrigin: ALLOWED_ORIGIN,
+      secureCookies,
+      authorizationDatabasePath:
+        process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+        "./data/balabase-restore-authorization.sqlite",
+      workspaceDirectory:
+        process.env.BALABASE_RESTORE_WORKSPACE_DIRECTORY ||
+        "./data/restore-workspaces",
+      isProduction: secureCookies,
+      isPersistent:
+        process.env.BALABASE_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT === "true",
+      maximumBodyBytes: 65536
+    })
+  : null;
+
+const restoreServerRegistration = createRestoreServerRegistration({
+  enabled: remoteRestoreEnabled,
+  runtime: restoreRuntime,
+  rateLimiter: new BalaBaseRestoreRateLimit()
+});
+
+if (remoteRestoreEnabled) {
+  await restoreServerRegistration.start();
+}
+
 // VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
 const fileStorageBackupService = new DatabaseFileStorageBackupService({
   storagePath: FILES_STORAGE_PATH,
@@ -582,13 +647,17 @@ const server = createServer(
 
           const backupStatus = databaseBackupSuite.getStatus();
 
+          const restoreStatus =
+            await restoreServerRegistration.health();
+
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
             fileStatus.connected === true &&
             quotaStatus === true &&
             auditConnected &&
-            migrationConnected;
+            migrationConnected &&
+            (restoreStatus === null || restoreStatus.healthy === true);
 
           sendJSON(
             response,
@@ -606,6 +675,11 @@ const server = createServer(
 
               backups: {
                 ...backupStatus
+              },
+
+              remoteRestore: {
+                enabled: remoteRestoreEnabled,
+                ...(restoreStatus ? restoreStatus : {})
               },
 
               databases: {
@@ -785,6 +859,16 @@ const server = createServer(
         return;
       }
 
+      // REMOTE DATABASE RESTORE API (before general database routing)
+      if (
+        pathname.match(
+          /^\\/api\\/database\\/projects\\/[^/]+\\/restore$/
+        )
+      ) {
+        await restoreServerRegistration.handle(request, response);
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -861,6 +945,11 @@ async function shutdown(signal) {
      */
 
     const services = [
+      [
+        "Remote restore runtime",
+        () => restoreServerRegistration.close()
+      ],
+
       [
         "Database backup suite",
         () => databaseBackupSuite.close()
@@ -968,6 +1057,11 @@ server.listen(PORT, HOST, () => {
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
+  console.log(
+    remoteRestoreEnabled
+      ? "Tigris remote restore API: Active"
+      : "Tigris remote restore API: Disabled"
+  );
 
   console.log("Project authorization: Active");
 

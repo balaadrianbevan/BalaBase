@@ -57,3 +57,20 @@ The health/status fields distinguish configuration from verified remote durabili
 ## Server-generated restore workspaces
 
 The paired recovery coordinator requires `TigrisRemoteRecoveryWorkspaceManager`. It creates a unique private workspace below the configured restore-staging root and derives the database and file destinations itself. Restore requests accept only the snapshot ID, the paired file-metadata database object key, and its trusted SHA-256; client-supplied filesystem paths are rejected. If either restore fails, the coordinator removes the entire generated workspace. Successful restores remain isolated and return only a workspace ID, not filesystem paths. The workspace root must be a real directory and must not be a symbolic link. Configure its location as a server-owned path with suitable persistent capacity before enabling the operator workflow.
+
+
+## Native remote-restore API registration
+
+The remote restore route is registered in the native Node HTTP dispatcher before the general database API:
+
+- `POST /api/database/projects/:projectId/restore`
+- `BALABASE_REMOTE_RESTORE_ENABLED=true` is required to activate it.
+- Activation requires the Tigris provider to be configured and its startup health checks to pass.
+- Production activation additionally requires an explicit authorization database path and `BALABASE_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT=true`. This setting is an operator assertion; it is not proof that a persistent disk is attached. Verify the hosting disk configuration independently before enabling it.
+- The authorization database is separate from the application databases and contains the single-use authorization/revocation state and append-only audit chain.
+- The endpoint uses the existing HttpOnly session cookie, trusted security context, project-owner restore permission, strict application-origin validation, bounded JSON body, and restore rate limit.
+- If disabled or not ready, the restore route responds with HTTP 503 rather than falling through to the general database API.
+- Shutdown closes the restore runtime before the other application stores.
+- The endpoint currently restores only the paired file-metadata database and uploaded file snapshot into an isolated workspace. It does not restore every BalaBase database, and it never performs cutover.
+
+Do not enable this endpoint on an ephemeral filesystem. Do not treat a configured provider as proof of remote upload/read-back or successful restore. Complete a real isolated restore drill and record integrity, RPO and RTO before operational use.

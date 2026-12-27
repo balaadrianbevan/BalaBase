@@ -63,3 +63,10 @@ The current repository provides service-level checks and operational components.
 - [Database Tests #975](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317184): `npm test` passed, but the combined workflow failed at the live commit-identity check because staging did not yet return a valid deployed SHA.
 - [CodeQL #30](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317196): passed.
 - The next update adds bounded deployment polling. A passing health response from an older revision is not sufficient release evidence.
+
+
+## Remote restore endpoint
+
+The native HTTP server reserves `POST /api/database/projects/:projectId/restore` for the guarded Tigris restore runtime. The route is disabled by default and fails closed with HTTP 503 when disabled or not ready. It must only be enabled after Tigris credentials are configured privately and the separate restore-authorization SQLite database is placed on verified persistent storage. In production, configure `BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH` and set `BALABASE_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT=true` only after confirming the host's persistent disk mount. The latter is an operator declaration, not an automatic storage durability test.
+
+The endpoint uses trusted sessions, project-owner `database:restore` permission, origin validation, request-size limits, single-use authorization, append-only audit, and per-project/socket rate limiting. Its current recovery scope is limited to the file-metadata database and paired file snapshot; it does not constitute a full all-database recovery or an approved cutover.
