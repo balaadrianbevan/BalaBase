@@ -53,8 +53,9 @@ test("retention rejects prefixes outside supported backup namespaces", async () 
 test("retention skips a planned object when its size changes", async () => {
   let listings=0; const deleted=[];
   const old={key:"database/core/old.sqlite",lastModified:"2026-10-01T00:00:00Z",sizeBytes:10};
+  const newer={key:"database/core/new.sqlite",lastModified:"2026-12-26T00:00:00Z",sizeBytes:20};
   const changed={...old,sizeBytes:11};
-  const storage={listAllObjects:async()=>listings++===0?[old]:[changed],deleteObject:async({key})=>deleted.push(key)};
+  const storage={listAllObjects:async()=>listings++===0?[old,newer]:[changed,newer],deleteObject:async({key})=>deleted.push(key)};
   const manager=new TigrisRemoteRetentionManager({objectStorage:storage,clock:()=>new Date("2026-12-27T00:00:00Z")});
   const plan=await manager.plan({prefix:"database/core/",keepLast:1,maxAgeDays:30});
   const result=await manager.apply(plan,{confirm:true});
