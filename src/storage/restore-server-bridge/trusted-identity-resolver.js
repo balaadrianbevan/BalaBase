@@ -1,6 +1,6 @@
 /*
  * BALABASE TRUSTED IDENTITY RESOLVER
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -33,19 +33,39 @@ export class TrustedIdentityResolver {
       !identity.securityContext ||
       typeof identity.securityContext !== "object"
     ) {
-      throw new Error("Authenticated trusted identity is required");
+      const error = new Error("Authenticated trusted identity is required");
+      error.statusCode = 401;
+      throw error;
     }
 
-    const allowed = await this.authorizeProject({
-      principalId: identity.principalId,
-      securityContext: identity.securityContext,
-      projectId,
-      action: "database.restore",
-      permission: "database:restore"
-    });
+    let allowed;
+    try {
+      allowed = await this.authorizeProject({
+        principalId: identity.principalId,
+        securityContext: identity.securityContext,
+        projectId,
+        action: "database.restore",
+        permission: "database:restore"
+      });
+    } catch (cause) {
+      if (
+        cause?.code === "PERMISSION_DENIED" ||
+        cause?.code === "PROJECT_ACCESS_DENIED" ||
+        cause?.code === "PROJECT_NOT_FOUND"
+      ) {
+        const error = new Error("Project restore permission denied");
+        error.statusCode = 403;
+        error.code = "PROJECT_ACCESS_DENIED";
+        throw error;
+      }
+      throw cause;
+    }
 
     if (allowed !== true) {
-      throw new Error("Project restore permission denied");
+      const error = new Error("Project restore permission denied");
+      error.statusCode = 403;
+      error.code = "PROJECT_ACCESS_DENIED";
+      throw error;
     }
 
     const resourceId = await this.resolveResourceId({
