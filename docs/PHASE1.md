@@ -129,11 +129,11 @@ These results supersede the earlier CI evidence above for the current pull-reque
 
 ## Evidence log — automated core database backup runtime integration — 2026-12-27
 
-The backend now starts independent scheduled, integrity-verified backups for seven registered SQLite stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. Each store has a separate backup directory and manifest. The service records verified backup metadata, applies retention, exposes scheduler state at `/health`, and waits for active backup work during graceful shutdown.
+The backend now starts independent scheduled, integrity-verified backups for seven baseline SQLite stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. When migration services are enabled, migration history, execution coordination, and destination-shard databases are added. Each store has a separate backup directory and manifest. The service records verified backup metadata, applies retention, exposes scheduler state at `/health`, and waits for active backup work during graceful shutdown.
 
 - Backup scope reported by health: `registered_sqlite_databases` (seven configured stores).
 - Backup persistence reported by health: `persistentStorageConfigured: false` until a durable external volume is configured and validated.
 - The new runtime test is registered in `npm test`.
 - The server storage-provider integration test verifies that the backup scheduler is visible and correctly scoped.
 
-This integration is not complete service disaster recovery. Uploaded file contents and optional migration-history/execution-coordinator databases still need backup coverage. The independent SQLite files are backed up separately, not as one atomic cross-database snapshot. A real isolated restore drill and independent security review remain release gates. Do not mark Phase 1 production-ready based on this code integration or CI alone.
+This integration is not complete service disaster recovery. Uploaded file contents still need backup coverage. Separate per-database backups are not one atomic cross-database snapshot. The independent SQLite files are backed up separately, not as one atomic cross-database snapshot. A real isolated restore drill and independent security review remain release gates. Do not mark Phase 1 production-ready based on this code integration or CI alone.
