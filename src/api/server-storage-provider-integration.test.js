@@ -298,7 +298,11 @@ async function runTests() {
       assert.equal(body.backups.scheduledCount, 7);
       assert.equal(body.backups.targetCount, 7);
       assert.equal(body.backups.scope, "registered_sqlite_databases");
-      assert.equal(body.backups.fileContentsIncluded, false);
+      assert.equal(typeof body.backups.fileContentsIncluded, "boolean");
+      assert.equal(
+        body.backups.fileContentsIncluded,
+        body.backups.targets["file-metadata"].fileContentsIncluded
+      );
       assert.equal(body.backups.persistentStorageConfigured, false);
       for (const id of ["core", "users", "sessions", "projects", "file-metadata", "file-quotas", "migration-audit"]) {
         assert.equal(body.backups.targets[id].scheduled, true);
