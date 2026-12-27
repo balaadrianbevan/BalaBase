@@ -78,13 +78,30 @@ function createCoordinator(
 
   const lock = new DatabaseRestoreOperationLock();
 
+  const authorizationEnforcer =
+    options.authorizationEnforcer ?? {
+      async enforce(request) {
+        assert.equal(request.principalId, "user-test-1");
+        assert.equal(request.resourceId, "database-test-1");
+        assert.equal(
+          request.operatorReference,
+          "approved-maintenance"
+        );
+        return {
+          authorized: true,
+          authorizationId: "authorization-test-1"
+        };
+      }
+    };
+
   const coordinator = new DatabaseRestoreRecoveryCoordinator({
     restoreService: {
       restoreDatabase: restoreImplementation
     },
     policy,
     journal,
-    lock
+    lock,
+    authorizationEnforcer
   });
 
   return {
@@ -97,7 +114,11 @@ function createCoordinator(
 const validOptions = {
   backupPath: join(root, "backup.sqlite"),
   destinationPath: join(root, "destination.sqlite"),
-  confirmOfflineRestore: true
+  confirmOfflineRestore: true,
+  explicitlyRequested: true,
+  principalId: "user-test-1",
+  resourceId: "database-test-1",
+  operatorReference: "approved-maintenance"
 };
 
 async function run() {
@@ -126,6 +147,10 @@ async function run() {
       assert.equal(records.length, 2);
       assert.equal(records[0].state, "started");
       assert.equal(records[1].state, "succeeded");
+      assert.equal(
+        records[0].authorizationId,
+        "authorization-test-1"
+      );
       assert.equal(
         records[0].operationId,
         records[1].operationId
@@ -169,6 +194,27 @@ async function run() {
       );
 
       assert.equal(setup.journal.list().length, 1);
+    });
+
+    await test("Rejects a denied trusted authorization before journaling", async () => {
+      const denied = createCoordinator(
+        async () => ({ success: true }),
+        {
+          name: "authorization-denied",
+          authorizationEnforcer: {
+            async enforce() {
+              return { authorized: false };
+            }
+          }
+        }
+      );
+
+      await assert.rejects(
+        denied.coordinator.restore(validOptions),
+        /Restore authorization denied/
+      );
+      assert.equal(denied.journal.list().length, 0);
+      assert.equal(denied.lock.size, 0);
     });
 
     await test("Rejects restore without offline confirmation", async () => {
