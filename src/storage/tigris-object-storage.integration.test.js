@@ -14,6 +14,6 @@ test("uploads a verified SQLite backup to the configured remote object store", a
   const runtime = createDatabaseBackupRuntime({ adapter: { database }, sourcePath, backupDirectory: join(root, "backups"), objectStorage, targetId: "core", environment: { BALABASE_BACKUP_ENABLED: "true" } });
   try {
     const result = await runtime.runOnce(); assert.equal(result.success, true); assert.equal(uploads.length, 1); assert.match(uploads[0].key, /^database\/core\/balabase-/); assert.equal(uploads[0].sha256, result.backup.sha256); assert.equal(result.backup.remoteObject.key, uploads[0].key);
-    assert.equal(runtime.getStatus().persistentStorageConfigured, true); assert.equal(runtime.getStatus().remoteStorageProvider, "tigris");
+    assert.equal(runtime.getStatus().persistentStorageConfigured, true); assert.equal(runtime.getStatus().remoteStorageProvider, "tigris"); assert.equal(runtime.getStatus().remoteRetentionAvailable, false);
   } finally { await runtime.close(); database.close(); rmSync(root, { recursive: true, force: true }); }
 });
