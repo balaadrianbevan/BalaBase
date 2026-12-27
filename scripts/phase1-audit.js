@@ -44,8 +44,8 @@ export function analyzePhase1Repository({ testPaths, scripts, engine }) {
     }
   }
 
-  const versionText = typeof engine === "string"
-    ? engine.replace(/^>=\\s*/, "")
+  const versionText = typeof engine === "string" && engine.startsWith(">=")
+    ? engine.slice(2).trim()
     : "";
   const version = versionText.split(".").map(Number);
   const supported =
