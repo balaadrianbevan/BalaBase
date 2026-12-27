@@ -6,7 +6,7 @@ The current implementation provides SQLite online backup creation, backup integr
 
 ## Current automated backup integration
 
-The backend now starts a scheduled, integrity-verified backup runtime for the core BalaBase records database. It creates an initial backup at startup and repeats according to `BALABASE_BACKUP_INTERVAL_MS` (default: 24 hours). The backup manifest is stored in the configured backup directory, retention uses `BALABASE_BACKUP_KEEP_LAST` and `BALABASE_BACKUP_MAX_AGE_DAYS`, and shutdown waits for an active backup to finish.
+The backend now starts independent scheduled, integrity-verified SQLite backups for seven registered stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. Each store receives its own backup subdirectory and manifest. Initial backups begin at startup; scheduled backups repeat according to `BALABASE_BACKUP_INTERVAL_MS` (default: 24 hours). Retention uses `BALABASE_BACKUP_KEEP_LAST` and `BALABASE_BACKUP_MAX_AGE_DAYS`. Shutdown waits for active backup work to finish.
 
 Configuration:
 
@@ -17,7 +17,7 @@ Configuration:
 - `BALABASE_BACKUP_MAX_AGE_DAYS`: maximum backup age (default 30).
 - `BALABASE_BACKUP_RATE`: SQLite backup transfer rate (default 100).
 
-The `/health` response reports this as `backups.coreDatabase`. Its scope is explicitly `core_database_only`; it is not a complete service backup.
+The `/health` response reports the aggregate under `backups`, with each database's scheduler state under `backups.targets`. Its scope is `registered_sqlite_databases`.
 
 ## Backup requirements
 
@@ -28,9 +28,9 @@ The `/health` response reports this as `backups.coreDatabase`. Its scope is expl
 - Retain multiple known-good restore points and monitor storage capacity.
 - Preserve backup manifests and integrity evidence with the backup artifacts.
 
-The database backup service uses SQLite's online backup API, verifies the generated snapshot, and publishes it only after successful verification. The service rejects an existing destination and avoids replacing it.
+The database backup service uses SQLite's online backup API for each registered database, verifies each generated snapshot, and publishes it only after successful verification. Each database has a separate manifest and retention scope. The service rejects an existing destination and avoids replacing it.
 
-**Known release blocker:** the automated runtime currently backs up only the core records database. User, session, project, file-metadata, file-quota, migration-audit databases and uploaded file contents still require coordinated backup coverage. Render Free also has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
+**Known release blockers:** uploaded file contents are not yet included in a coordinated snapshot with the file metadata database. Any migration-history database introduced by optional migration configuration must also be added to the backup target registry. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
 
 ## Restore procedure
 
