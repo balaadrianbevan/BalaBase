@@ -80,10 +80,7 @@ test("rejects failed authorization verification", async () => {
   const lifecycle = createLifecycle({
     authorizationVerifier: {
       verify() {
-        return {
-          authorized: false,
-          reasons: ["scope-mismatch"]
-        };
+        return false;
       }
     }
   });
