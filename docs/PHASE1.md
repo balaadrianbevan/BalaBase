@@ -65,7 +65,10 @@ Phase 1 is ready for completion review only when all of the following are true o
 - [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact.
 - [x] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
 - [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
-- [ ] A deployment-environment smoke test, backup/restore drill, and security review are completed before production use.
+- [ ] Re-run the complete CI workflow on the latest PR head and record both database-test and CodeQL results.
+- [ ] Verify the current branch commit is deployed to staging and run live health/authentication/API smoke checks.
+- [ ] Complete an isolated database-and-file restore drill on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
+- [ ] Obtain an independent security review and record the reviewer, scope, findings, severity, and remediation status.
 
 A green CI run verifies the automated repository test command. It does not, by itself, certify production scale, infrastructure redundancy, operational monitoring, or disaster recovery in a live deployment.
 
@@ -136,4 +139,11 @@ The backend now starts independent scheduled, integrity-verified backups for sev
 - The new runtime test is registered in `npm test`.
 - The server storage-provider integration test verifies that the backup scheduler is visible and correctly scoped.
 
-This integration is not complete service disaster recovery. Uploaded file contents still need backup coverage. Separate per-database backups are not one atomic cross-database snapshot. The independent SQLite files are backed up separately, not as one atomic cross-database snapshot. A real isolated restore drill and independent security review remain release gates. Do not mark Phase 1 production-ready based on this code integration or CI alone.
+This integration now creates a verified uploaded-file content snapshot linked to the corresponding file-metadata database backup. A safe isolated file-content restore helper verifies the snapshot before copying into a new, empty destination directory. Database stores are still backed up separately, not as one atomic cross-database snapshot. No live persistent-volume restore drill has been completed. A real isolated restore drill and independent security review remain release gates. Do not mark Phase 1 production-ready based on this code integration or CI alone.
+
+
+## Evidence log — linked file-content restore support — 2026-12-27
+
+The file-content snapshot service now validates the snapshot manifest, the paired file-metadata database hash, each stored file's size and SHA-256 digest, and the exact snapshot directory contents before restoration. It can restore files only into a new destination directory that does not overlap the live source-storage or backup paths. Existing destinations are never overwritten. Failed restores remove the incomplete destination directory.
+
+This is an isolated restore component, not proof of a completed service-wide restore drill. The database and file-content restore steps must still be validated together against a durable staging volume.
