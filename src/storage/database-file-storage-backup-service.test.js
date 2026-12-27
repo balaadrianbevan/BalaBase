@@ -67,6 +67,103 @@ test("creates and verifies a file snapshot from database metadata", () => {
   }
 });
 
+
+test("restores a verified file snapshot into a new isolated directory", () => {
+  const f = createFixture();
+  const restoreParent = join(f.root, "restore-targets");
+  const destination = join(restoreParent, "restored-files");
+  mkdirSync(restoreParent);
+
+  try {
+    const snapshot = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    const result = f.service.restoreSnapshot({
+      snapshotDirectory: snapshot.directoryPath,
+      destinationStoragePath: destination
+    });
+
+    assert.equal(result.success, true);
+    assert.equal(result.verified, true);
+    assert.equal(result.snapshotId, snapshot.snapshotId);
+    assert.equal(result.fileCount, 1);
+    assert.deepEqual(
+      readFileSync(join(destination, f.storedName)),
+      f.data
+    );
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("refuses to restore over an existing destination", () => {
+  const f = createFixture();
+  const restoreParent = join(f.root, "restore-targets");
+  const destination = join(restoreParent, "restored-files");
+  mkdirSync(restoreParent);
+  mkdirSync(destination);
+
+  try {
+    const snapshot = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    assert.throws(() => f.service.restoreSnapshot({
+      snapshotDirectory: snapshot.directoryPath,
+      destinationStoragePath: destination
+    }), /already exists/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a restore destination that overlaps source or backup storage", () => {
+  const f = createFixture();
+  try {
+    const snapshot = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    assert.throws(() => f.service.restoreSnapshot({
+      snapshotDirectory: snapshot.directoryPath,
+      destinationStoragePath: f.storagePath
+    }), /separate from source storage/);
+    assert.throws(() => f.service.restoreSnapshot({
+      snapshotDirectory: snapshot.directoryPath,
+      destinationStoragePath: f.backupDirectory
+    }), /separate from source storage/);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("refuses a tampered snapshot before creating the restore destination", () => {
+  const f = createFixture();
+  const restoreParent = join(f.root, "restore-targets");
+  const destination = join(restoreParent, "restored-files");
+  mkdirSync(restoreParent);
+
+  try {
+    const snapshot = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    writeFileSync(join(snapshot.directoryPath, f.storedName), "tampered");
+    assert.throws(() => f.service.restoreSnapshot({
+      snapshotDirectory: snapshot.directoryPath,
+      destinationStoragePath: destination
+    }), /integrity verification failed/);
+    assert.equal(existsSync(destination), false);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
 test("fails closed when a database-referenced file is missing", () => {
   const f = createFixture();
   try {
