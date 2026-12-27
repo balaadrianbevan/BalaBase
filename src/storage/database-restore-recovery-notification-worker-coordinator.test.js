@@ -139,7 +139,7 @@ test("updates heartbeat while ownership is held", async () => {
   const f = fixture();
 
   try {
-    const started = f.coordinator.start();
+    const started = await f.coordinator.start();
 
     f.coordinator.touch();
 
