@@ -108,6 +108,7 @@ export function createDatabaseBackupRuntime(options = {}) {
     manifest,
     getAdapter: async () => adapter,
     getSourcePath: async () => sourcePath,
+    getRequiredTables: async () => options.requiredTables,
     timerApi: options.timerApi,
     clock: options.clock,
     onError(error) {
