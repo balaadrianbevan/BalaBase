@@ -101,6 +101,10 @@ test("expires decisions and binds verification to the same operator and referenc
     ...request,
     operatorReference: "incident-2"
   }), false);
+  assert.equal(authorization.verify(decision, {
+    ...request,
+    action: "database.restore"
+  }), false);
 
   now += 1001;
   assert.equal(authorization.verify(decision, request), false);
