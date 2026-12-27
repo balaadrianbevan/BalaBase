@@ -141,6 +141,22 @@ test("executes remote retention after a verified backup only when enabled", asyn
   } finally { database.close(); rmSync(directory,{recursive:true,force:true}); }
 });
 
+test("keeps upload-only object storage compatible when remote retention is disabled", async () => {
+  const directory=mkdtempSync(join(tmpdir(),"balabase-upload-only-storage-"));
+  const sourcePath=join(directory,"core.sqlite"),database=new DatabaseSync(sourcePath);
+  const storage={async putObject({key,body}){const bytes=Buffer.from(body);return{key,sizeBytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};}};
+  try {
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE database_records (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL, data_json TEXT NOT NULL);");
+    const runtime=createDatabaseBackupRuntime({adapter:{database},sourcePath,backupDirectory:join(directory,"backups"),objectStorage:storage,environment:{BALABASE_BACKUP_ENABLED:"true"}});
+    const result=await runtime.runOnce();
+    assert.equal(result.success,true);
+    assert.equal(runtime.getStatus().persistentStorageConfigured,true);
+    assert.equal(runtime.getStatus().remoteRetentionEnabled,false);
+    assert.equal(runtime.getStatus().remoteRetentionAvailable,false);
+    await runtime.close();
+  } finally {database.close();rmSync(directory,{recursive:true,force:true});}
+});
+
 test("rejects enabled remote retention without configured object storage", () => {
   assert.throws(()=>createDatabaseBackupRuntime({adapter:{database:{prepare(){}}},sourcePath:"/tmp/core.sqlite",environment:{BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED:"true"}}),/requires configured remote object storage/);
 });
