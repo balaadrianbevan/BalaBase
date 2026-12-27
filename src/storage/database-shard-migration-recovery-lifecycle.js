@@ -364,7 +364,7 @@ export class DatabaseShardMigrationRecoveryLifecycle {
     }
   }
 
-  async start() {
+  start() {
     this.ensureOpen();
 
     if (this.startPromise) {
@@ -372,18 +372,18 @@ export class DatabaseShardMigrationRecoveryLifecycle {
     }
 
     if (this.started && this.lastReport) {
-      return this.lastReport;
+      return Promise.resolve(this.lastReport);
     }
 
+    // Keep the exact in-flight promise so concurrent callers share
+    // one startup inspection and receive the same report instance.
     this.startPromise =
-      this.performStartupInspection();
+      this.performStartupInspection().catch(error => {
+        this.startPromise = null;
+        throw error;
+      });
 
-    try {
-      return await this.startPromise;
-    } catch (error) {
-      this.startPromise = null;
-      throw error;
-    }
+    return this.startPromise;
   }
 
   getStatus() {
