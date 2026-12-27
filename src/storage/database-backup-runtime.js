@@ -17,6 +17,7 @@ import { DatabaseBackupService } from "./database-backup-service.js";
 import { DatabaseBackupManifest } from "./database-backup-manifest.js";
 import { DatabaseBackupScheduler } from "./database-backup-scheduler.js";
 import { DatabaseBackupRetentionManager } from "./database-backup-retention-manager.js";
+import { TigrisRemoteRetentionManager } from "./tigris-remote-retention-manager.js";
 
 function parseBoolean(value, fallback, name) {
   if (value === undefined || value === null || value === "") return fallback;
@@ -80,6 +81,10 @@ export function createDatabaseBackupRuntime(options = {}) {
   const manifest = options.manifest ?? new DatabaseBackupManifest({
     manifestPath: options.manifestPath ?? join(policy.backupDirectory, "manifest.json")
   });
+  const objectStorage = options.objectStorage ?? null;
+  const remoteRetentionEnabled = parseBoolean(environment.BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED, false, "BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED");
+  if (remoteRetentionEnabled && !objectStorage) throw new TypeError("Tigris remote retention requires configured remote object storage.");
+  const remoteRetentionManager = options.remoteRetentionManager ?? (objectStorage ? new TigrisRemoteRetentionManager({objectStorage,clock:options.clock}) : null);
   const retentionManager = options.retentionManager ??
     new DatabaseBackupRetentionManager({
       manifest,
@@ -91,9 +96,11 @@ export function createDatabaseBackupRuntime(options = {}) {
   let lastRetentionAt = null;
   let lastRetentionError = null;
   let lastArtifactSnapshot = null;
+  let lastRemoteRetentionAt = null;
+  let lastRemoteRetentionError = null;
+  let lastRemoteRetentionResults = null;
 
   const baseBackupService = options.backupService ?? new DatabaseBackupService();
-  const objectStorage = options.objectStorage ?? null;
   const targetId = options.targetId ?? "database";
   const backupService = {
     async createBackup(backupOptions) {
@@ -149,6 +156,18 @@ export function createDatabaseBackupRuntime(options = {}) {
           retainedEntries: manifest.listBackups()
         });
       }
+      if (remoteRetentionEnabled && remoteRetentionManager) {
+        try {
+          const prefixes = ["database/" + targetId + "/"];
+          if (targetId === "file-metadata") prefixes.push("file-snapshots/");
+          const outcomes = [];
+          for (const prefix of prefixes) {
+            const plan = await remoteRetentionManager.plan({prefix,keepLast:policy.keepLast,maxAgeDays:policy.maxAgeDays});
+            outcomes.push(await remoteRetentionManager.apply(plan,{confirm:true}));
+          }
+          lastRemoteRetentionResults = outcomes; lastRemoteRetentionAt = new Date().toISOString(); lastRemoteRetentionError = null;
+        } catch (error) { lastRemoteRetentionError = error instanceof Error ? error.message : "Remote retention failed."; }
+      }
     }
   });
 
@@ -186,6 +205,10 @@ export function createDatabaseBackupRuntime(options = {}) {
         lastError,
         lastRetentionAt,
         lastRetentionError,
+        remoteRetentionEnabled,
+        lastRemoteRetentionAt,
+        lastRemoteRetentionError,
+        lastRemoteRetentionResults,
         fileContentsIncluded: lastArtifactSnapshot?.success === true,
         fileSnapshot: lastArtifactSnapshot ?? null
       };

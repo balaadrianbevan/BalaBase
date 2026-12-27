@@ -10,10 +10,10 @@ import { TigrisRemoteRestoreService } from "./tigris-remote-restore-service.js";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 test("retention protects complete file-snapshot groups and requires confirmation", async () => {
   const deleted = [], objects = [
-    {key:"file-snapshots/older/a.bin",lastModified:"2026-10-01T00:00:00Z"},
-    {key:"file-snapshots/older/snapshot-manifest.json",lastModified:"2026-10-01T00:00:00Z"},
-    {key:"file-snapshots/newer/a.bin",lastModified:"2026-12-26T00:00:00Z"},
-    {key:"file-snapshots/newer/snapshot-manifest.json",lastModified:"2026-12-26T00:00:00Z"}
+    {key:"file-snapshots/older/a.bin",lastModified:"2026-10-01T00:00:00Z",sizeBytes:1},
+    {key:"file-snapshots/older/snapshot-manifest.json",lastModified:"2026-10-01T00:00:00Z",sizeBytes:1},
+    {key:"file-snapshots/newer/a.bin",lastModified:"2026-12-26T00:00:00Z",sizeBytes:1},
+    {key:"file-snapshots/newer/snapshot-manifest.json",lastModified:"2026-12-26T00:00:00Z",sizeBytes:1}
   ];
   const storage = { listAllObjects: async () => objects, deleteObject: async ({key}) => deleted.push(key) };
   const manager = new TigrisRemoteRetentionManager({objectStorage:storage,clock:()=>new Date("2026-12-27T00:00:00Z")});
@@ -24,7 +24,7 @@ test("retention protects complete file-snapshot groups and requires confirmation
 });
 test("retention rechecks remote state before deleting a newly protected group", async () => {
   let calls=0; const deleted=[];
-  const storage={listAllObjects:async()=>calls++===0?[{key:"database/core/old.sqlite",lastModified:"2026-10-01T00:00:00Z"}]:[{key:"database/core/old.sqlite",lastModified:"2026-12-26T00:00:00Z"}],deleteObject:async({key})=>deleted.push(key)};
+  const storage={listAllObjects:async()=>calls++===0?[{key:"database/core/old.sqlite",lastModified:"2026-10-01T00:00:00Z",sizeBytes:1}]:[{key:"database/core/old.sqlite",lastModified:"2026-12-26T00:00:00Z",sizeBytes:1}],deleteObject:async({key})=>deleted.push(key)};
   const manager=new TigrisRemoteRetentionManager({objectStorage:storage,clock:()=>new Date("2026-12-27T00:00:00Z")});
   const plan=await manager.plan({prefix:"database/core/",keepLast:1,maxAgeDays:30});
   const result=await manager.apply(plan,{confirm:true}); assert.equal(result.deleted.length,0); assert.equal(deleted.length,0);
@@ -48,4 +48,22 @@ test("remote file snapshot restore verifies paired database identity and every f
 test("retention rejects prefixes outside supported backup namespaces", async () => {
   const manager=new TigrisRemoteRetentionManager({objectStorage:{listAllObjects:async()=>[],deleteObject:async()=>{}}});
   await assert.rejects(manager.plan({prefix:"users/"}),/prefix/);
+});
+
+test("retention skips a planned object when its size changes", async () => {
+  let listings=0; const deleted=[];
+  const old={key:"database/core/old.sqlite",lastModified:"2026-10-01T00:00:00Z",sizeBytes:10};
+  const changed={...old,sizeBytes:11};
+  const storage={listAllObjects:async()=>listings++===0?[old]:[changed],deleteObject:async({key})=>deleted.push(key)};
+  const manager=new TigrisRemoteRetentionManager({objectStorage:storage,clock:()=>new Date("2026-12-27T00:00:00Z")});
+  const plan=await manager.plan({prefix:"database/core/",keepLast:1,maxAgeDays:30});
+  const result=await manager.apply(plan,{confirm:true});
+  assert.deepEqual(result.deleted,[]); assert.deepEqual(result.skippedGroups,["database/core/old.sqlite"]); assert.deepEqual(deleted,[]);
+});
+
+test("retention rejects duplicate deletion candidates", async () => {
+  const storage={listAllObjects:async()=>[{key:"database/core/old.sqlite",lastModified:"2026-10-01T00:00:00Z",sizeBytes:1}],deleteObject:async()=>{}};
+  const manager=new TigrisRemoteRetentionManager({objectStorage:storage,clock:()=>new Date("2026-12-27T00:00:00Z")});
+  const plan=await manager.plan({prefix:"database/core/",keepLast:1,maxAgeDays:30}); plan.candidates.push({...plan.candidates[0]});
+  await assert.rejects(manager.apply(plan,{confirm:true}),/invalid or duplicate/);
 });

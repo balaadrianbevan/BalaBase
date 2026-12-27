@@ -130,6 +130,8 @@ export function createDatabaseBackupSuite(options = {}) {
       let enabledCount = 0;
       let scheduledCount = 0;
       let runningCount = 0;
+      let remoteRetentionEnabledCount = 0;
+      let remoteRetentionErrorCount = 0;
 
       for (const [id, runtime] of runtimes) {
         const status = runtime.getStatus();
@@ -137,6 +139,8 @@ export function createDatabaseBackupSuite(options = {}) {
         if (status.enabled) enabledCount++;
         if (status.scheduled) scheduledCount++;
         if (status.running) runningCount++;
+        if (status.remoteRetentionEnabled) remoteRetentionEnabledCount++;
+        if (status.lastRemoteRetentionError) remoteRetentionErrorCount++;
       }
 
       return {
@@ -150,6 +154,9 @@ export function createDatabaseBackupSuite(options = {}) {
         fileSnapshot: targets["file-metadata"]?.fileSnapshot ?? null,
         persistentStorageConfigured: [...runtimes.values()].every(runtime => runtime.getStatus().persistentStorageConfigured),
         remoteStorageProvider: options.objectStorage ? "tigris" : "local",
+        remoteRetentionEnabled: remoteRetentionEnabledCount > 0,
+        remoteRetentionEnabledCount,
+        remoteRetentionErrorCount,
         targets
       };
     }

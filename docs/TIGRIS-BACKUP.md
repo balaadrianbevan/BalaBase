@@ -12,6 +12,7 @@ Configure these privately in the BalaBase staging service. Never paste credentia
 - \`BALABASE_TIGRIS_BUCKET=balabase-phase1-backups\`
 - \`BALABASE_TIGRIS_ACCESS_KEY_ID=[private access key ID]\`
 - \`BALABASE_TIGRIS_SECRET_ACCESS_KEY=[private secret access key]\`
+- \`BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED=false\` (default; enable only after reviewing retention policy and testing recovery)
 
 Use a bucket-scoped read-write key only. Do not grant account-wide administration.
 
@@ -23,7 +24,7 @@ Use a bucket-scoped read-write key only. Do not grant account-wide administratio
 
 ## Remote listing and retention
 
-The adapter supports bounded ListObjectsV2 pagination. Remote retention is a two-step process: \`plan()\` lists candidates and protects the newest configured database backups or complete file-snapshot groups; \`apply(plan)\` is a dry run. Actual deletion requires \`{ confirm: true }\` and rechecks current remote state before deleting. File snapshot retention deletes all objects in an expired snapshot group together, never individual files from a retained snapshot.
+The adapter supports bounded ListObjectsV2 pagination. The runtime can execute remote retention after a successful backup when \`BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED=true\`; it is disabled by default. It applies \`BALABASE_BACKUP_KEEP_LAST\` and \`BALABASE_BACKUP_MAX_AGE_DAYS\` to the database target prefix and, for the file-metadata target, to complete file-snapshot groups. Manual \`plan()\` is non-destructive and \`apply(plan)\` remains a dry run unless \`{ confirm: true }\` is supplied. Before deleting each group, the manager refreshes the listing, recalculates protected groups, and compares every planned key, modification time, and size. Changed or incomplete groups are skipped. Listing and deletion are not an atomic compare-and-delete operation; pause concurrent writers during operator-run retention.
 
 ## Remote database restore
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -114,4 +115,32 @@ test("rejects invalid backup environment values", () => {
     }),
     /BALABASE_BACKUP_ENABLED/
   );
+});
+
+test("executes remote retention after a verified backup only when enabled", async () => {
+  const directory=mkdtempSync(join(tmpdir(),"balabase-remote-retention-"));
+  const sourcePath=join(directory,"core.sqlite");
+  const database=new DatabaseSync(sourcePath);
+  const now=new Date("2026-12-27T00:00:00Z"), deleted=[];
+  const objects=[{key:"database/core/old.sqlite",lastModified:"2026-10-01T00:00:00Z",sizeBytes:10}];
+  const storage={
+    async putObject({key,body}) { const bytes=Buffer.from(body); objects.push({key,lastModified:now.toISOString(),sizeBytes:bytes.length}); return {key,sizeBytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}; },
+    async listAllObjects({prefix}) { return objects.filter(item=>item.key.startsWith(prefix)); },
+    async deleteObject({key}) { deleted.push(key); const i=objects.findIndex(item=>item.key===key); if(i>=0) objects.splice(i,1); }
+  };
+  try {
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY, name TEXT NOT NULL); CREATE TABLE database_records (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL, data_json TEXT NOT NULL); INSERT INTO database_collections VALUES (\u0027c1\u0027,\u0027sample\u0027); INSERT INTO database_records VALUES (\u0027r1\u0027,\u0027c1\u0027,\u0027synthetic\u0027);");
+    const runtime=createDatabaseBackupRuntime({adapter:{database},sourcePath,backupDirectory:join(directory,"backups"),objectStorage:storage,targetId:"core",clock:()=>now,environment:{BALABASE_BACKUP_ENABLED:"true",BALABASE_BACKUP_KEEP_LAST:"1",BALABASE_BACKUP_MAX_AGE_DAYS:"30",BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED:"true"}});
+    const result=await runtime.runOnce();
+    assert.equal(result.success,true);
+    assert.deepEqual(deleted,["database/core/old.sqlite"]);
+    assert.equal(runtime.getStatus().remoteRetentionEnabled,true);
+    assert.equal(runtime.getStatus().lastRemoteRetentionError,null);
+    assert.equal(runtime.getStatus().lastRemoteRetentionResults[0].deleted.length,1);
+    await runtime.close();
+  } finally { database.close(); rmSync(directory,{recursive:true,force:true}); }
+});
+
+test("rejects enabled remote retention without configured object storage", () => {
+  assert.throws(()=>createDatabaseBackupRuntime({adapter:{database:{prepare(){}}},sourcePath:"/tmp/core.sqlite",environment:{BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED:"true"}}),/requires configured remote object storage/);
 });
