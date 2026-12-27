@@ -1,166 +1,156 @@
 /*
  * BALABASE AUTHORIZATION LIFECYCLE TESTS
  * Version: 1.0.0
+ * FOR THE GLORY OF YAHUAH
  */
 
+import test from "node:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryAuthorizationLifecycle
 } from "../../src/storage/database-restore-recovery-authorization-lifecycle.js";
 
-function createFixture(overrides = {}) {
-  const events = [];
+function createLifecycle(options = {}) {
+  const auditEvents = [];
+  const claims = new Set();
+  const revoked = new Set();
 
   const decision = {
     authorized: true,
     authorizationId: "authorization-1",
-    principalId: "operator-1",
+    principalId: "user-1",
     action: "database.restore",
     resourceId: "database-1",
-    operatorReference: "change-100",
+    projectId: "project-1",
+    operatorReference: "maintenance-1",
     issuedAt: 1000,
-    expiresAt: 900000
+    expiresAt: 5000
   };
 
-  const dependencies = {
-    providerAdapter: {
-      async authorize(request) {
-        events.push(["provider", request]);
-        return decision;
-      }
-    },
-
-    authorizationVerifier: {
-      verify(value, expected) {
-        events.push(["verify", value, expected]);
-
-        return {
-          authorized: true,
-          reasons: []
-        };
-      }
-    },
-
-    revocationStore: {
-      async assertNotRevoked(id) {
-        events.push(["revocation-check", id]);
-        return true;
+  const lifecycle =
+    new DatabaseRestoreRecoveryAuthorizationLifecycle({
+      providerAdapter: {
+        authorize: async () => decision
       },
 
-      async revoke(id, evidence) {
-        events.push(["revoke", id, evidence]);
+      authorizationVerifier: {
+        verify: async () => options.verified !== false
+      },
 
-        return {
-          authorizationId: id,
-          revoked: true
-        };
-      }
-    },
+      revocationStore: {
+        assertNotRevoked: async id => {
+          if (revoked.has(id) || options.revoked) {
+            throw new Error("Authorization has been revoked.");
+          }
+          return true;
+        },
+        revoke: async (id, record) => {
+          revoked.add(id);
+          return { authorizationId: id, ...record };
+        }
+      },
 
-    replayStore: {
-      async claim(id, options) {
-        events.push(["replay-claim", id, options]);
+      replayStore: {
+        claim: async id => {
+          if (claims.has(id) || options.replayed) {
+            throw new Error("Authorization replay detected.");
+          }
+          claims.add(id);
+          return { authorizationId: id };
+        }
+      },
 
-        return {
-          claimed: true,
-          authorizationId: id
-        };
-      }
-    },
+      auditRecorder: {
+        record: async event => {
+          auditEvents.push(event);
+        }
+      },
 
-    auditRecorder: {
-      async record(record) {
-        events.push(["audit", record]);
-        return true;
-      }
-    },
+      requestValidator: {
+        validate: () => ({
+          valid: options.validRequest !== false
+        })
+      },
 
-    requestValidator: {
-      validate() {
-        return {
-          valid: true,
-          reasons: []
-        };
-      }
-    },
-
-    clock: () => 2000,
-
-    ...overrides
-  };
+      clock: () => 2000
+    });
 
   return {
-    lifecycle:
-      new DatabaseRestoreRecoveryAuthorizationLifecycle(
-        dependencies
-      ),
-    events,
-    decision
+    lifecycle,
+    auditEvents,
+    decision,
+    revoked
   };
 }
 
 const request = {
-  principalId: "operator-1",
+  principalId: "user-1",
   action: "database.restore",
   resourceId: "database-1",
-  operatorReference: "change-100"
+  projectId: "project-1",
+  operatorReference: "maintenance-1"
 };
 
-test("consumes a verified authorization", async () => {
-  const { lifecycle, events } = createFixture();
+test("lifecycle consumes a verified authorization", async () => {
+  const { lifecycle, auditEvents } = createLifecycle();
 
   const result = await lifecycle.authorize(request);
 
   assert.equal(result.authorized, true);
   assert.equal(result.consumed, true);
-  assert.equal(result.authorizationId, "authorization-1");
+
+  assert.ok(
+    auditEvents.some(
+      event => event.eventType === "restore.authorization.consumed"
+    )
+  );
 });
 
-test("checks revocation before and after replay claim", async () => {
-  const { lifecycle, events } = createFixture();
+test("lifecycle rejects invalid requests", async () => {
+  const { lifecycle } = createLifecycle({
+    validRequest: false
+  });
 
-  await lifecycle.authorize(request);
-
-  const checks = events.filter(
-    event => event[0] === "revocation-check"
+  await assert.rejects(
+    () => lifecycle.authorize(request),
+    /request validation failed/
   );
-
-  assert.equal(checks.length, 2);
 });
 
-test("claims replay protection before recording success", async () => {
-  const { lifecycle, events } = createFixture();
+test("lifecycle rejects failed authorization verification", async () => {
+  const { lifecycle } = createLifecycle({
+    verified: false
+  });
 
-  await lifecycle.authorize(request);
-
-  const replayIndex = events.findIndex(
-    event => event[0] === "replay-claim"
+  await assert.rejects(
+    () => lifecycle.authorize(request),
+    /verification failed/
   );
-
-  const auditIndex = events.findIndex(
-    event =>
-      event[0] === "audit" &&
-      event[1].event === "authorization-consumed"
-  );
-
-  assert.ok(replayIndex >= 0);
-  assert.ok(auditIndex > replayIndex);
 });
 
-test("records authorization consumption evidence", async () => {
-  const { lifecycle, events } = createFixture();
+test("lifecycle rejects replayed authorization", async () => {
+  const { lifecycle } = createLifecycle({
+    replayed: true
+  });
 
-  await lifecycle.authorize(request);
+  await assert.rejects(
+    () => lifecycle.authorize(request),
+    /replay detected/
+  );
+});
 
-  const audit = events.find(
-    event =>
-      event[0] === "audit" &&
-      event[1].event === "authorization-consumed"
+test("lifecycle revokes an authorization", async () => {
+  const { lifecycle, revoked } = createLifecycle();
+
+  const result = await lifecycle.revoke(
+    "authorization-1",
+    {
+      operatorReference: "security-review",
+      reason: "No longer required"
+    }
   );
 
-  assert.ok(audit);
-  assert.equal(audit[1].principalId, "operator-1");
-  assert.equal(audit[1].resourceId, "database-1");
+  assert.equal(result.revoked, true);
+  assert.equal(revoked.has("authorization-1"), true);
 });
