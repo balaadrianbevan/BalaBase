@@ -135,6 +135,7 @@ try {
     const recovery =
       outbox.recoverAbandonedProcessing({
         confirmed: true,
+        operatorReference: "test-operator",
         minimumAgeMs: 60_000
       });
 
@@ -161,6 +162,7 @@ try {
     const recovery =
       outbox.recoverAbandonedProcessing({
         confirmed: true,
+        operatorReference: "test-operator",
         minimumAgeMs: 60_000
       });
 
