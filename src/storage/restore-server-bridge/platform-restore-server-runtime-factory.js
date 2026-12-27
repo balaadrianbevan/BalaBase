@@ -25,7 +25,7 @@ import { PlatformRestoreHttpHandler } from "./platform-restore-http-handler.js";
 
 export class PlatformRestoreServerRuntimeFactory {
   static create(options = {}) {
-    if (!options.objectStorage || typeof options.objectStorage.getObject !== "function") throw new TypeError("A remote object storage provider is required.");
+    if (!options.objectStorage || typeof options.objectStorage.getObject !== "function" || typeof options.objectStorage.listObjects !== "function") throw new TypeError("A remote object storage provider with read and listing support is required.");
     if (typeof options.securityContextAuthenticator?.authenticateSession !== "function") throw new TypeError("Trusted session authentication is required.");
     if (!Array.isArray(options.operatorIds) || options.operatorIds.length === 0) throw new TypeError("An explicit platform operator allowlist is required.");
     if (typeof options.allowedOrigin !== "string" || !options.allowedOrigin.trim()) throw new TypeError("An allowed application origin is required.");
@@ -92,12 +92,21 @@ export class PlatformRestoreServerRuntimeFactory {
           }
           return handler.handle(request, response);
         },
-        health() {
-          if (closed) return { healthy: false };
+        async health() {
+          if (closed) return { healthy: false, authorizationStorage: false, remoteStorage: false };
           try {
             const durability = verifySQLiteDurability(database, durabilityConfig.requested);
-            return { healthy: durability.valid, authorizationStorage: durability.valid, remoteProvider: "tigris" };
-          } catch { return { healthy: false, authorizationStorage: false, remoteProvider: "tigris" }; }
+            const listing = await options.objectStorage.listObjects({ prefix: "database/", maxKeys: 1 });
+            const remoteStorage = Array.isArray(listing?.objects);
+            return {
+              healthy: durability.valid && remoteStorage,
+              authorizationStorage: durability.valid,
+              remoteStorage,
+              remoteProvider: "tigris"
+            };
+          } catch {
+            return { healthy: false, authorizationStorage: false, remoteStorage: false, remoteProvider: "tigris" };
+          }
         },
         async close() {
           if (closed) return;

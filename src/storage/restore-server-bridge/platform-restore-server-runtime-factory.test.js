@@ -8,7 +8,10 @@ import { PlatformRestoreServerRuntimeFactory } from "./platform-restore-server-r
 test("composes durable operator authorization and platform recovery runtime", async () => {
   const root = mkdtempSync(join(tmpdir(), "balabase-platform-runtime-"));
   const runtime = PlatformRestoreServerRuntimeFactory.create({
-    objectStorage: { async getObject() { throw new Error("not called"); } },
+    objectStorage: {
+      async getObject() { throw new Error("not called"); },
+      async listObjects() { return { objects: [] }; }
+    },
     securityContextAuthenticator: { async authenticateSession() { return Object.freeze({}); } },
     operatorIds: ["operator-1"],
     allowedOrigin: "https://app.example",

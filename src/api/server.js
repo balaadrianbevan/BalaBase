@@ -41,6 +41,18 @@ import {
   BalaBaseRestoreRateLimit
 } from "../security/restore-rate-limit.js";
 
+import {
+  PlatformRestoreServerRuntimeFactory
+} from "../storage/restore-server-bridge/platform-restore-server-runtime-factory.js";
+
+import {
+  createPlatformRestoreServerRegistration
+} from "../storage/restore-server-bridge/platform-restore-server-registration.js";
+
+import {
+  parsePlatformOperatorIds
+} from "../security/platform-operator-authorization.js";
+
 
 import {
   BalaBaseAuthenticationSystem
@@ -446,66 +458,131 @@ const fileStorageBackupService = new DatabaseFileStorageBackupService({
 });
 
 // VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
+const databaseBackupTargets = [
+  {
+    id: "core",
+    adapter: databaseRuntime.provider,
+    sourcePath: DATABASE_PATH
+  },
+  {
+    id: "users",
+    adapter: { database: authenticationSystem.userStore.db },
+    sourcePath: USER_DATABASE_PATH
+  },
+  {
+    id: "sessions",
+    adapter: { database: authenticationSystem.sessionStore.db },
+    sourcePath: SESSION_DATABASE_PATH
+  },
+  {
+    id: "projects",
+    adapter: { database: authenticationSystem.projectStore.db },
+    sourcePath: PROJECTS_PATH
+  },
+  {
+    id: "file-metadata",
+    adapter: { database: rawFileStorage.database },
+    sourcePath: FILES_DATABASE_PATH,
+    afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
+      const snapshot = fileStorageBackupService.createSnapshot({
+        databaseBackupPath: backup.backupPath,
+        databaseBackupSha256: backup.sha256,
+        snapshotId: manifestEntry.id
+      });
+      const remoteSnapshot = backupObjectStorage
+        ? await fileStorageBackupService.uploadSnapshot({
+            directoryPath: snapshot.directoryPath,
+            objectStorage: backupObjectStorage,
+            databaseBackupKey: backup.remoteObject?.key
+          })
+        : null;
+      fileStorageBackupService.pruneSnapshots({
+        retainedSnapshotIds: retainedEntries.map(entry => entry.id)
+      });
+      return { ...snapshot, remoteSnapshot };
+    }
+  },
+  {
+    id: "file-quotas",
+    adapter: { database: fileStorageQuota.database },
+    sourcePath: FILE_QUOTAS_DATABASE_PATH
+  },
+  {
+    id: "migration-audit",
+    adapter: { database: migrationRecoveryAuditStore.database },
+    sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
+  },
+  ...(migrationServices?.backupTargets ?? [])
+];
+
 const databaseBackupSuite = createDatabaseBackupSuite({
   backupDirectory:
     process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
   objectStorage: backupObjectStorage,
-  targets: [
-    {
-      id: "core",
-      adapter: databaseRuntime.provider,
-      sourcePath: DATABASE_PATH
-    },
-    {
-      id: "users",
-      adapter: { database: authenticationSystem.userStore.db },
-      sourcePath: USER_DATABASE_PATH
-    },
-    {
-      id: "sessions",
-      adapter: { database: authenticationSystem.sessionStore.db },
-      sourcePath: SESSION_DATABASE_PATH
-    },
-    {
-      id: "projects",
-      adapter: { database: authenticationSystem.projectStore.db },
-      sourcePath: PROJECTS_PATH
-    },
-    {
-      id: "file-metadata",
-      adapter: { database: rawFileStorage.database },
-      sourcePath: FILES_DATABASE_PATH,
-      afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
-        const snapshot = fileStorageBackupService.createSnapshot({
-          databaseBackupPath: backup.backupPath,
-          databaseBackupSha256: backup.sha256,
-          snapshotId: manifestEntry.id
-        });
-        const remoteSnapshot = backupObjectStorage
-          ? await fileStorageBackupService.uploadSnapshot({
-              directoryPath: snapshot.directoryPath,
-              objectStorage: backupObjectStorage,
-              databaseBackupKey: backup.remoteObject?.key
-            })
-          : null;
-        fileStorageBackupService.pruneSnapshots({
-          retainedSnapshotIds: retainedEntries.map(entry => entry.id)
-        });
-        return { ...snapshot, remoteSnapshot };
-      }
-    },
-    {
-      id: "file-quotas",
-      adapter: { database: fileStorageQuota.database },
-      sourcePath: FILE_QUOTAS_DATABASE_PATH
-    },
-    {
-      id: "migration-audit",
-      adapter: { database: migrationRecoveryAuditStore.database },
-      sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
-    },
-    ...(migrationServices?.backupTargets ?? [])
-  ]
+  targets: databaseBackupTargets
+});
+
+const platformRestoreEnabled =
+  process.env.BALABASE_PLATFORM_RESTORE_ENABLED === "true";
+
+if (platformRestoreEnabled && !backupObjectStorage) {
+  throw new Error("Platform-wide restore requires configured remote backup storage.");
+}
+
+if (
+  platformRestoreEnabled &&
+  secureCookies &&
+  (
+    !process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+    process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT !== "true"
+  )
+) {
+  throw new Error("Production platform restore requires a persistent authorization database path and explicit persistence acknowledgement.");
+}
+
+let platformRestoreRuntime = null;
+if (platformRestoreEnabled) {
+  const requiredTablesByTarget = {
+    core: ["database_collections", "database_records"],
+    users: ["users"],
+    sessions: ["sessions"],
+    projects: ["projects", "project_members"],
+    "file-metadata": ["stored_files"],
+    "file-quotas": [
+      "project_file_quotas",
+      "project_file_usage",
+      "owner_file_quotas",
+      "file_upload_reservations"
+    ],
+    "migration-audit": ["database_shard_migration_recovery_audit"]
+  };
+  const platformRestoreTargets = databaseBackupTargets.map(target => ({
+    id: target.id,
+    requiredTables: target.requiredTables ?? requiredTablesByTarget[target.id] ?? []
+  }));
+  platformRestoreRuntime = PlatformRestoreServerRuntimeFactory.create({
+    objectStorage: backupObjectStorage,
+    securityContextAuthenticator,
+    allowedOrigin: ALLOWED_ORIGIN,
+    secureCookies,
+    isProduction: secureCookies,
+    isPersistent: process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT === "true",
+    authorizationDatabasePath:
+      process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+      "./data/balabase-platform-restore-authorization.sqlite",
+    workspaceDirectory:
+      process.env.BALABASE_PLATFORM_RESTORE_WORKSPACE_DIRECTORY ||
+      "./data/platform-restore-workspaces",
+    operatorIds: parsePlatformOperatorIds(process.env.BALABASE_PLATFORM_OPERATOR_IDS),
+    targets: platformRestoreTargets,
+    maximumBodyBytes: 65536
+  });
+}
+
+const platformRestoreServerRegistration = createPlatformRestoreServerRegistration({
+  enabled: platformRestoreEnabled,
+  runtime: platformRestoreRuntime,
+  rateLimiter: new BalaBaseRestoreRateLimit()
 });
 
 let shuttingDown = false;
@@ -650,6 +727,9 @@ const server = createServer(
           const restoreStatus =
             await restoreServerRegistration.health();
 
+          const platformRestoreStatus =
+            await platformRestoreServerRegistration.health();
+
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
@@ -657,7 +737,8 @@ const server = createServer(
             quotaStatus === true &&
             auditConnected &&
             migrationConnected &&
-            (restoreStatus === null || restoreStatus.healthy === true);
+            (restoreStatus === null || restoreStatus.healthy === true) &&
+            (platformRestoreStatus === null || platformRestoreStatus.healthy === true);
 
           sendJSON(
             response,
@@ -680,6 +761,11 @@ const server = createServer(
               remoteRestore: {
                 enabled: remoteRestoreEnabled,
                 ...(restoreStatus ? restoreStatus : {})
+              },
+
+              platformRestore: {
+                enabled: platformRestoreEnabled,
+                ...(platformRestoreStatus ? platformRestoreStatus : {})
               },
 
               databases: {
@@ -862,6 +948,13 @@ const server = createServer(
       // REMOTE DATABASE RESTORE API (before general database routing)
       // Let the exact route matcher decide whether this request is ours.
       // Unmatched paths must continue to normal database routing/404 handling.
+      const platformRestoreRouteHandled =
+        await platformRestoreServerRegistration.handle(request, response);
+
+      if (platformRestoreRouteHandled) {
+        return;
+      }
+
       const restoreRouteHandled =
         await restoreServerRegistration.handle(request, response);
 
@@ -945,6 +1038,11 @@ async function shutdown(signal) {
      */
 
     const services = [
+      [
+        "Platform restore runtime",
+        () => platformRestoreServerRegistration.close()
+      ],
+
       [
         "Remote restore runtime",
         () => restoreServerRegistration.close()
@@ -1059,8 +1157,14 @@ server.listen(PORT, HOST, () => {
   console.log("File storage API: Active");
   console.log(
     remoteRestoreEnabled
-      ? "Tigris remote restore API: Active"
-      : "Tigris remote restore API: Disabled"
+      ? "Project-scoped Tigris remote restore API: Active"
+      : "Project-scoped Tigris remote restore API: Disabled"
+  );
+
+  console.log(
+    platformRestoreEnabled
+      ? "Platform operator database restore API: Active"
+      : "Platform operator database restore API: Disabled"
   );
 
   console.log("Project authorization: Active");
