@@ -99,9 +99,15 @@ export class DatabaseRestoreRecoveryNotificationHealth {
       audit.valid !== false &&
       (!operational || operational.healthy === true);
 
+    const status = !audit.valid
+      ? "audit-integrity-failure"
+      : !healthy
+        ? "operational-health-failure"
+        : "healthy";
+
     return {
       healthy,
-      status: healthy ? "healthy" : "operational-health-failure",
+      status,
       total: records.length,
       counts,
       audit,
