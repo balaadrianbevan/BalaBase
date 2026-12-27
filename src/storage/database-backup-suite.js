@@ -144,7 +144,7 @@ export function createDatabaseBackupSuite(options = {}) {
         runningCount,
         scope: "registered_sqlite_databases",
         fileContentsIncluded: targets["file-metadata"]?.fileContentsIncluded === true,
-        fileContentsStatus: targets["file-metadata"]?.fileSnapshot ?? null,
+        fileSnapshot: targets["file-metadata"]?.fileSnapshot ?? null,
         persistentStorageConfigured: false,
         targets
       };
