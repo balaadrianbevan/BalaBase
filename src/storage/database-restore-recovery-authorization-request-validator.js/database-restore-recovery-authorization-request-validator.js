@@ -1,16 +1,19 @@
 /*
- * BALABASE AUTHORIZATION REQUEST VALIDATOR
- * Version: 1.0.0
- *
- * Validates authorization request identity and scope.
- *
- * Copyright (c) 2026 BALABASE
+ * BALABASE RESTORE AUTHORIZATION REQUEST VALIDATOR
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
   validate(request = {}) {
     const reasons = [];
+
+    if (!request || typeof request !== "object") {
+      return {
+        valid: false,
+        reasons: ["request-required"]
+      };
+    }
 
     for (const field of [
       "principalId",
@@ -36,9 +39,35 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
       reasons.push("projectId-invalid");
     }
 
-    return {
+    if (
+      typeof request.resourceId === "string" &&
+      request.resourceId.length > 1024
+    ) {
+      reasons.push("resourceId-too-long");
+    }
+
+    if (
+      typeof request.operatorReference === "string" &&
+      request.operatorReference.length > 200
+    ) {
+      reasons.push("operatorReference-too-long");
+    }
+
+    const supportedActions = new Set([
+      "database.restore",
+      "notification.worker.execute"
+    ]);
+
+    if (
+      typeof request.action === "string" &&
+      !supportedActions.has(request.action)
+    ) {
+      reasons.push("unsupported-action");
+    }
+
+    return Object.freeze({
       valid: reasons.length === 0,
-      reasons
-    };
+      reasons: Object.freeze(reasons)
+    });
   }
 }
