@@ -463,16 +463,8 @@ test("rejects operations after executor is closed", () => {
       }
     );
   } finally {
-    fixture.adapter.close();
-
-    rmSync(
-      path.dirname(
-        fixture.getDatabase(fixture.sourceShardId).name
-      ),
-      {
-        recursive: true,
-        force: true
-      }
-    );
+    // Reuse the fixture cleanup so the test does not depend on
+    // internal SQLite connection path properties.
+    fixture.cleanup();
   }
 });
