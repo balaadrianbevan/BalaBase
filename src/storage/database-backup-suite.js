@@ -63,6 +63,8 @@ export function createDatabaseBackupSuite(options = {}) {
     const runtime = createDatabaseBackupRuntime({
       adapter: target.adapter,
       sourcePath: target.sourcePath,
+      backupService: target.backupService,
+      afterBackup: target.afterBackup,
       requiredTables: target.requiredTables ?? DEFAULT_REQUIRED_TABLES[target.id] ?? [],
       backupDirectory: join(options.backupDirectory, target.id),
       environment,
@@ -141,7 +143,8 @@ export function createDatabaseBackupSuite(options = {}) {
         scheduledCount,
         runningCount,
         scope: "registered_sqlite_databases",
-        fileContentsIncluded: false,
+        fileContentsIncluded: targets["file-metadata"]?.fileContentsIncluded === true,
+        fileContentsStatus: targets["file-metadata"]?.fileSnapshot ?? null,
         persistentStorageConfigured: false,
         targets
       };
