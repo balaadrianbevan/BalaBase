@@ -872,7 +872,7 @@ test(
     const fixture = createFixture();
 
     fixture.auditWriter.write = async event => {
-      order.push("audit");
+      order.push(event.eventType);
       fixture.auditEvents.push(event);
       return event;
     };
@@ -904,8 +904,9 @@ test(
     });
 
     assert.deepEqual(order, [
-      "audit",
-      "reconcile"
+      "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+      "reconcile",
+      "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
     ]);
   }
 );
