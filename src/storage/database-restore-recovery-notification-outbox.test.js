@@ -147,19 +147,24 @@ try {
   });
 
   test("returns the oldest records first when limited", () => {
-    const first = outbox.enqueue({
+    const orderedOutbox =
+      new DatabaseRestoreRecoveryNotificationOutbox({
+        filePath: join(directory, "ordered-outbox.json")
+      });
+
+    const first = orderedOutbox.enqueue({
       dedupeKey: "limit-first",
       type: "test",
       payload: { index: 1 }
     }).notification;
 
-    outbox.enqueue({
+    orderedOutbox.enqueue({
       dedupeKey: "limit-second",
       type: "test",
       payload: { index: 2 }
     });
 
-    const result = outbox.list({
+    const result = orderedOutbox.list({
       status: "pending",
       limit: 1
     });
