@@ -86,7 +86,7 @@
     "test:database-backup-notification-channel-contract": "node src/storage/database-backup-notification-channel-contract.test.js",
     "test:database-backup-notification-channel-registry": "node src/storage/database-backup-notification-channel-registry.test.js",
     "test:database-backup-notification-channel-integration": "node src/storage/database-backup-notification-channel-integration.test.js",
-    "test:restore-authorization-integration-factory": "node test/storage/database-restore-recovery-authorization-integration-factory.test.js/database-restore-recovery-authorization-integration-factory.test.js",
+    "test:restore-authorization-integration-factory": "node test/storage/database-restore-recovery-authorization-integration-factory.test.js",
     "test:phase1:api-database-shard-migration-api": "node src/api/database-shard-migration-api.test.js",
     "test:phase1:api-database-shard-migration-recovery-audit-integration": "node src/api/database-shard-migration-recovery-audit-integration.test.js",
     "test:phase1:api-database-shard-migration-recovery-routes": "node src/api/database-shard-migration-recovery-routes.test.js",
