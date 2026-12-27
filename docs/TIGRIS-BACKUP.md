@@ -39,3 +39,6 @@ Each database target is backed up independently; these are not atomic cross-data
 ## Release verification
 
 Run `npm run test:tigris-object-storage` and `npm run test:tigris-remote-recovery` (both are included in `npm test`). Automated tests use synthetic SQLite files and mock object storage; they do not prove a live Tigris connection. Before enabling the provider in staging, run CI. Then perform a real upload, retrieve exact database and file-snapshot objects, compare their hashes, restore both into fresh isolated paths, validate the service against the restored datasets, and record measured recovery time. Provider configuration or a successful upload alone is not proof of recoverability.
+
+
+Upload-only S3-compatible providers remain supported while remote retention is disabled. List and delete capabilities are required only when `BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED=true`.
