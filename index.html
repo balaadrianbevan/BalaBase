@@ -248,22 +248,33 @@ label { color:#c4d1e1; font-size:13px; }
   .topbar { padding:13px 15px; }
 }
 
-/* Accessibility: increase default and small-screen text sizes. */
-body { font-size:18px; line-height:1.55; }
-label { font-size:16px; }
-small, .topbar small { font-size:15px; }
-.motto { font-size:15px; }
-.auth-switch { font-size:15px; }
-.message { font-size:15px; line-height:1.5; }
-.nav-label { font-size:13px; }
-.nav-btn { font-size:17px; }
-.heading { font-size:clamp(28px,4vw,34px); line-height:1.25; }
-.subheading { font-size:17px; }
-.section-title { font-size:21px; }
-.project-card p { font-size:16px; }
-.card-date { font-size:14px; }
-.detail-box strong { font-size:16px; }
-.footer { font-size:13px; }
+/* Accessibility: larger, consistent text across desktop and mobile. */
+body { font-size:20px; line-height:1.6; }
+p, label, input, textarea, button { font-size:18px; }
+small, .topbar small { font-size:17px; }
+.motto, .auth-switch { font-size:18px; }
+.message { font-size:17px; line-height:1.5; }
+.nav-label { font-size:15px; }
+.nav-btn { font-size:19px; }
+.heading { font-size:clamp(32px,5vw,38px); line-height:1.25; }
+.subheading { font-size:19px; }
+.section-title { font-size:24px; }
+.project-card h3 { font-size:22px; }
+.project-card p { font-size:18px; }
+.card-date { font-size:16px; }
+.detail-box strong { font-size:18px; }
+.footer { font-size:15px; }
+.stat-number { font-size:32px; }
+
+@media(max-width:760px) {
+  body { font-size:19px; }
+  .content { padding:22px 17px; }
+  .heading { font-size:32px; }
+  .subheading { font-size:18px; }
+  .nav-btn { font-size:19px; padding:15px 13px; }
+  .nav-label { font-size:15px; }
+  .panel, .project-card { padding:19px; }
+}
 
 </style>
 </head>
