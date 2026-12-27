@@ -27,6 +27,7 @@ try {
   } = harness;
 
   const failureCount = 20;
+  const baseline = manager.getStats();
 
   const failures = await Promise.allSettled(
     Array.from(
@@ -71,12 +72,28 @@ try {
 
   const stats = manager.getStats();
 
-  assert.equal(stats.started, failureCount);
-  assert.equal(stats.rolledBack, failureCount);
-  assert.equal(stats.failed, failureCount);
-  assert.equal(stats.rollbackFailed, 0);
-  assert.equal(stats.pending, 0);
-  assert.equal(stats.pendingReads, 0);
+  assert.equal(
+    stats.started - baseline.started,
+    failureCount,
+    "Every stress transaction must begin."
+  );
+  assert.equal(
+    stats.rolledBack - baseline.rolledBack,
+    failureCount,
+    "Every failed stress transaction must roll back."
+  );
+  assert.equal(
+    stats.failed - baseline.failed,
+    failureCount,
+    "Every intentionally failed stress transaction must be counted."
+  );
+  assert.equal(
+    stats.rollbackFailed - baseline.rollbackFailed,
+    0,
+    "No rollback operation may fail."
+  );
+  assert.equal(stats.pending, baseline.pending);
+  assert.equal(stats.pendingReads, baseline.pendingReads);
   assert.equal(stats.unavailable, false);
 
   console.log("PASS: 20 intentionally failed transactions");
