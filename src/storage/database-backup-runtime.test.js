@@ -59,7 +59,7 @@ test("creates, verifies, manifests and retains a core database backup", async ()
   }
 });
 
-test("does not start scheduled backups when explicitly disabled", () => {
+test("does not start scheduled backups when explicitly disabled", async () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-backup-disabled-"));
   const sourcePath = join(directory, "core.sqlite");
   const database = new DatabaseSync(sourcePath);
