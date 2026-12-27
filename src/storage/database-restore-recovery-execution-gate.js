@@ -1,7 +1,6 @@
-
 /*
  * BALABASE RECOVERY EXECUTION GATE
- * Version: 1.1.0
+ * Version: 1.2.0
  *
  * Requires explicit request, trusted authorization,
  * verified integrity and active ownership evidence.
@@ -24,7 +23,7 @@ export class DatabaseRestoreRecoveryExecutionGate {
     this.authorizationVerifier = options.authorizationVerifier;
   }
 
-  assess(options = {}) {
+  async assess(options = {}) {
     const reasons = [];
 
     if (options.explicitlyRequested !== true) {
@@ -39,27 +38,23 @@ export class DatabaseRestoreRecoveryExecutionGate {
       reasons.push("ownership-not-confirmed");
     }
 
-    let authorization = {
-      authorized: false,
-      reasons: ["authorization-not-confirmed"]
-    };
+    let authorized = false;
 
     try {
-      authorization = this.authorizationVerifier.verify(
+      authorized = await this.authorizationVerifier.verify(
         options.authorizationDecision,
         options.expectedAuthorization ?? {}
-      );
+      ) === true;
     } catch {
       reasons.push("authorization-verification-error");
     }
 
-    if (!authorization.authorized) {
+    if (!authorized) {
       reasons.push("authorization-not-confirmed");
     }
 
     return {
-      permittedToConsider:
-        reasons.length === 0 && authorization.authorized === true,
+      permittedToConsider: reasons.length === 0 && authorized,
       reasons,
       automaticRecovery: false,
       automaticRedelivery: false,
