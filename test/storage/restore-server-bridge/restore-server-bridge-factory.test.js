@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import { BalaBaseSecurityContext } from "../../../src/security/security-context.js";
 
 import {
   RestoreServerBridgeFactory
@@ -24,7 +25,13 @@ function responseMock() {
 }
 
 test("passes validated remote snapshot metadata through trusted project authorization", async () => {
-  const securityContext = Object.freeze({ trusted: true });
+  const authenticator = new BalaBaseSecurityContext({
+    validateSession: async () => ({
+      userId: "user-1",
+      expiresAt: Date.now() + 60_000
+    })
+  });
+  const securityContext = await authenticator.authenticateSession("s".repeat(32));
   const calls = {
     authorizeProject: null,
     resource: null,
