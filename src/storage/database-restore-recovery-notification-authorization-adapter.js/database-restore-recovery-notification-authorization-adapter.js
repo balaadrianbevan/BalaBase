@@ -1,42 +1,47 @@
 /*
- * BALABASE NOTIFICATION AUTHORIZATION ADAPTER
- * Version: 1.1.0
- *
- * Routes worker authorization through the complete
- * authorization lifecycle.
- *
- * Copyright (c) 2026 BALABASE
+ * BALABASE NOTIFICATION WORKER AUTHORIZATION ADAPTER
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryNotificationAuthorizationAdapter {
-  constructor(options = {}) {
+  constructor({ authorizationProvider } = {}) {
     if (
-      !options.authorizationProvider ||
-      typeof options.authorizationProvider.authorize !== "function"
+      !authorizationProvider ||
+      typeof authorizationProvider.authorize !== "function"
     ) {
-      throw new TypeError("Authorization lifecycle required");
+      throw new TypeError("Authorization lifecycle is required.");
     }
 
-    this.authorizationProvider = options.authorizationProvider;
+    this.authorizationProvider = authorizationProvider;
   }
 
   async authorize(request = {}) {
-    const authorization =
-      await this.authorizationProvider.authorize({
-        principalId: request.principalId,
-        action: "notification.worker.execute",
-        resourceId: request.resourceId,
-        operatorReference: request.operatorReference,
-        projectId: request.projectId
-      });
+    if (
+      typeof request.principalId !== "string" ||
+      !request.principalId.trim() ||
+      typeof request.resourceId !== "string" ||
+      !request.resourceId.trim() ||
+      typeof request.operatorReference !== "string" ||
+      !request.operatorReference.trim()
+    ) {
+      throw new TypeError("A valid worker authorization request is required.");
+    }
+
+    const authorization = await this.authorizationProvider.authorize({
+      principalId: request.principalId,
+      action: "notification.worker.execute",
+      resourceId: request.resourceId,
+      operatorReference: request.operatorReference,
+      projectId: request.projectId
+    });
 
     if (
       !authorization ||
       authorization.authorized !== true ||
       authorization.consumed !== true
     ) {
-      throw new Error("Worker authorization denied");
+      throw new Error("Notification worker authorization denied.");
     }
 
     return authorization;
