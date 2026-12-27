@@ -37,6 +37,9 @@ test("only explicitly allowlisted trusted identities receive platform restore au
   };
 
   const decision = authorization.authorize(request);
+  assert.equal(authorization.isOperator(operatorContext), true);
+  assert.equal(authorization.isOperator(projectOwnerContext), false);
+  assert.equal(authorization.isOperator(Object.freeze({})), false);
   assert.equal(decision.scope, "platform");
   assert.equal(decision.principalId, "platform-operator-1");
   assert.equal(authorization.verify(decision, request), true);

@@ -7,6 +7,7 @@
 import { getTrustedUserId } from "../../security/security-context.js";
 
 const ROUTE = "/api/platform/database/restore";
+const LATEST_BACKUP_SET_ROUTE = "/api/platform/database/backup-sets/latest";
 const ACTION = "platform.database.restore";
 const CONFIRMATION = "RESTORE_ALL_DATABASES";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -115,13 +116,15 @@ function validateEnvelope(body) {
 
 export class PlatformRestoreHttpHandler {
   constructor(options = {}) {
-    for (const name of ["securityContextAuthenticator", "authorizationLifecycle", "coordinator", "allowedOrigin", "recordExecution"]) {
+    for (const name of ["securityContextAuthenticator", "authorizationLifecycle", "coordinator", "allowedOrigin", "recordExecution", "isPlatformOperator", "getLatestBackupSet"]) {
       if (!options[name]) throw new TypeError(name + " is required.");
     }
     if (typeof options.securityContextAuthenticator.authenticateSession !== "function" ||
         typeof options.authorizationLifecycle.authorize !== "function" ||
         typeof options.coordinator.restore !== "function" ||
-        typeof options.recordExecution !== "function") {
+        typeof options.recordExecution !== "function" ||
+        typeof options.isPlatformOperator !== "function" ||
+        typeof options.getLatestBackupSet !== "function") {
       throw new TypeError("Platform restore handler dependencies are invalid.");
     }
     if (typeof options.allowedOrigin !== "string" || new URL(options.allowedOrigin).origin !== options.allowedOrigin) {
@@ -132,6 +135,8 @@ export class PlatformRestoreHttpHandler {
     this.coordinator = options.coordinator;
     this.allowedOrigin = options.allowedOrigin;
     this.recordExecution = options.recordExecution;
+    this.isPlatformOperator = options.isPlatformOperator;
+    this.getLatestBackupSet = options.getLatestBackupSet;
     this.maximumBodyBytes = options.maximumBodyBytes ?? 65536;
     this.cookieName = options.secureCookies === true ? "__Host-balabase_session" : "balabase_session";
     if (!Number.isSafeInteger(this.maximumBodyBytes) || this.maximumBodyBytes < 1024 || this.maximumBodyBytes > 1048576) {
@@ -143,6 +148,37 @@ export class PlatformRestoreHttpHandler {
     let pathname;
     try { pathname = new URL(request.url, "http://localhost").pathname; }
     catch { send(response, 400, { success: false, error: "Invalid request URL." }); return true; }
+    if (pathname === LATEST_BACKUP_SET_ROUTE) {
+      if (request.method !== "GET") {
+        send(response, 405, { success: false, error: "Method not allowed." });
+        return true;
+      }
+      if (request.headers.origin !== this.allowedOrigin) {
+        send(response, 403, { success: false, error: "Request origin is not allowed." });
+        return true;
+      }
+      try {
+        const token = cookieValue(request, this.cookieName);
+        if (!token) {
+          send(response, 401, { success: false, error: "Authentication is required." });
+          return true;
+        }
+        const securityContext = await this.securityContextAuthenticator.authenticateSession(token);
+        if (!getTrustedUserId(securityContext) || this.isPlatformOperator(securityContext) !== true) {
+          send(response, 403, { success: false, error: "Platform operator authorization failed." });
+          return true;
+        }
+        const backupSet = await this.getLatestBackupSet();
+        if (!backupSet) {
+          send(response, 404, { success: false, error: "No verified remote backup set is available.", code: "BACKUP_SET_NOT_FOUND" });
+          return true;
+        }
+        send(response, 200, { success: true, backupSet });
+      } catch {
+        send(response, 503, { success: false, error: "Backup-set discovery is unavailable." });
+      }
+      return true;
+    }
     if (pathname !== ROUTE) return false;
     if (request.method !== "POST") {
       send(response, 405, { success: false, error: "Method not allowed." });

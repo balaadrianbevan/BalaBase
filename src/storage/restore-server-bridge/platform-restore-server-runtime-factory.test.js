@@ -10,7 +10,8 @@ test("composes durable operator authorization and platform recovery runtime", as
   const runtime = PlatformRestoreServerRuntimeFactory.create({
     objectStorage: {
       async getObject() { throw new Error("not called"); },
-      async listObjects() { return { objects: [] }; }
+      async listObjects() { return { objects: [] }; },
+      async listAllObjects() { return []; }
     },
     securityContextAuthenticator: { async authenticateSession() { return Object.freeze({}); } },
     operatorIds: ["operator-1"],

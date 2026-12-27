@@ -83,6 +83,15 @@ export class PlatformOperatorAuthorization {
     return principalId;
   }
 
+  isOperator(securityContext) {
+    try {
+      this.#trustedOperator(securityContext);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   authorize(request = {}) {
     const principalId = this.#trustedOperator(request.securityContext);
 

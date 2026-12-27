@@ -60,6 +60,8 @@ function harness(overrides = {}) {
     },
     allowedOrigin: "https://app.example",
     recordExecution: async event => calls.push(["audit", event]),
+    isPlatformOperator: () => true,
+    getLatestBackupSet: async () => ({ backupSetId: snapshotId, backupSetSha256: "b".repeat(64), targetCount: 3, verified: true }),
     ...overrides
   });
   return { handler, calls };
@@ -115,4 +117,16 @@ test("leaves unrelated routes for the native server", async () => {
   const h = harness(), res = response();
   assert.equal(await h.handler.handle(request(body, { url: "/api/database/health" }), res), false);
   assert.equal(res.writableEnded, false);
+});
+
+test("exposes the latest verified backup-set reference only to an authenticated platform operator", async () => {
+  const h = harness(), res = response();
+  await h.handler.handle(request({}, { url: "/api/platform/database/backup-sets/latest", method: "GET" }), res);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.backupSet.backupSetId, snapshotId);
+
+  const denied = harness({ isPlatformOperator: () => false });
+  const deniedResponse = response();
+  await denied.handler.handle(request({}, { url: "/api/platform/database/backup-sets/latest", method: "GET" }), deniedResponse);
+  assert.equal(deniedResponse.status, 403);
 });

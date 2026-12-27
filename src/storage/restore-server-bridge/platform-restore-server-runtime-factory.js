@@ -64,6 +64,34 @@ export class PlatformRestoreServerRuntimeFactory {
         workspaceManager,
         targets: options.targets
       });
+      const getLatestBackupSet = async () => {
+        const objects = typeof options.objectStorage.listAllObjects === "function"
+          ? await options.objectStorage.listAllObjects({ prefix: "backup-sets/", maxObjects: 10000 })
+          : (await options.objectStorage.listObjects({ prefix: "backup-sets/", maxKeys: 1000 })).objects;
+        const candidates = objects
+          .filter(item => /^backup-sets\/[a-f0-9-]{36}\/manifest\.json$/i.test(item.key))
+          .sort((left, right) => Date.parse(right.lastModified ?? 0) - Date.parse(left.lastModified ?? 0));
+        for (const candidate of candidates) {
+          const object = await options.objectStorage.getObject({ key: candidate.key });
+          const bytes = Buffer.from(object.body);
+          const sha256 = createHash("sha256").update(bytes).digest("hex");
+          if (object.sha256 !== sha256) continue;
+          let manifest;
+          try { manifest = JSON.parse(bytes.toString("utf8")); } catch { continue; }
+          if (manifest?.version !== 1 || candidate.key !== "backup-sets/" + manifest.backupSetId + "/manifest.json" ||
+              !Array.isArray(manifest.targets) || manifest.targets.length !== options.targets.length ||
+              manifest.consistency?.mode !== "sequential-coordinated" || manifest.consistency.atomicSnapshot !== false) continue;
+          return Object.freeze({
+            backupSetId: manifest.backupSetId,
+            backupSetSha256: sha256,
+            createdAt: manifest.createdAt,
+            targetCount: manifest.targets.length,
+            consistency: manifest.consistency,
+            verified: true
+          });
+        }
+        return null;
+      };
       const handler = new PlatformRestoreHttpHandler({
         securityContextAuthenticator: options.securityContextAuthenticator,
         authorizationLifecycle: authorization.authorizationLifecycle,
@@ -71,6 +99,8 @@ export class PlatformRestoreServerRuntimeFactory {
         allowedOrigin: options.allowedOrigin,
         secureCookies: options.secureCookies,
         maximumBodyBytes: options.maximumBodyBytes ?? 65536,
+        isPlatformOperator: context => operatorAuthorization.isOperator(context),
+        getLatestBackupSet,
         recordExecution: async event => authorizationAuditRecorder.record({
           eventType: event.success ? "platform.database.restore.staged" : "platform.database.restore.failed",
           authorizationId: event.authorization.authorizationId,
