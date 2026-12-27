@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE HTTP HANDLER
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -82,8 +82,6 @@ export class RestoreHttpHandler {
       const body = await this.bodyReader.read(request);
       const restoreRequest = this.requestValidator.validate(body);
 
-      // The resolver receives only validated restore metadata. It must
-      // derive identity from the authenticated session, never request fields.
       const trustedContext = await this.contextResolver.resolve(
         request,
         route.projectId,
@@ -100,9 +98,16 @@ export class RestoreHttpHandler {
         result
       });
     } catch (error) {
-      const status = Number.isInteger(error.statusCode)
-        ? error.statusCode
-        : 403;
+      const candidateStatus = error?.statusCode ?? error?.status;
+      const status =
+        Number.isInteger(candidateStatus) &&
+        candidateStatus >= 400 &&
+        candidateStatus <= 599
+          ? candidateStatus
+          : error?.code === "PROJECT_ACCESS_DENIED" ||
+              error?.code === "PERMISSION_DENIED"
+            ? 403
+            : 500;
 
       this.send(response, status, {
         success: false,
@@ -111,7 +116,9 @@ export class RestoreHttpHandler {
             ? "Restore operation is unavailable."
             : status === 403
               ? "Restore authorization failed."
-              : error.message
+              : status === 401
+                ? "Authentication is required."
+                : error.message
       });
     }
 

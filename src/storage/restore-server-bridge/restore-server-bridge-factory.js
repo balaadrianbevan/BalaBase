@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE SERVER BRIDGE FACTORY
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -36,8 +36,8 @@ export class RestoreServerBridgeFactory {
       authorizationLifecycle: options.authorizationLifecycle,
       restoreExecutor: options.restoreExecutor,
       auditRecorder: options.auditRecorder,
-      identityResolver: (request, projectId) =>
-        identityResolver.resolve(request, projectId),
+      identityResolver: (request, projectId, restoreRequest) =>
+        identityResolver.resolve(request, projectId, restoreRequest),
       healthChecks: options.healthChecks,
       maximumBodyBytes: options.maximumBodyBytes,
       clock: options.clock

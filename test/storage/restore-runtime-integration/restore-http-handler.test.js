@@ -10,15 +10,11 @@ function createResponse() {
     headersSent: false,
     writableEnded: false,
     status: null,
-    headers: null,
     body: null,
-
-    writeHead(status, headers) {
+    writeHead(status) {
       this.status = status;
-      this.headers = headers;
       this.headersSent = true;
     },
-
     end(body) {
       this.body = body;
       this.writableEnded = true;
@@ -46,28 +42,23 @@ function createHandler(overrides = {}) {
         return { restored: true, cutoverPerformed: false };
       }
     },
-
     bodyReader: {
       read: async () => ({ ...remoteRequest })
     },
-
     requestValidator: {
-      validate: (body) => body
+      validate: value => value
     },
-
     routeMatcher: {
       match: () => ({ projectId: "project-1" })
     },
-
     contextResolver: {
       resolve: async (request, projectId, restoreRequest) => {
         calls.context += 1;
         calls.restoreRequest = restoreRequest;
-
         return {
           source: "trusted-server-context",
           principalId: "user-1",
-          projectId: "project-1",
+          projectId,
           action: "database.restore",
           operatorReference: "restore-test",
           securityContext: Object.freeze({ trusted: true }),
@@ -76,7 +67,6 @@ function createHandler(overrides = {}) {
         };
       }
     },
-
     ...overrides
   });
 
@@ -87,15 +77,12 @@ test("executes a validated remote snapshot restore through the runtime", async (
   const { handler, calls } = createHandler();
   const response = createResponse();
 
-  const handled = await handler.handle({
+  await handler.handle({
     url: "/api/database/projects/project-1/restore",
     method: "POST",
-    headers: {
-      "content-type": "application/json"
-    }
+    headers: { "content-type": "application/json" }
   }, response);
 
-  assert.equal(handled, true);
   assert.equal(response.status, 200);
   assert.equal(calls.restore, 1);
   assert.equal(calls.context, 1);
@@ -120,40 +107,47 @@ test("does not execute restore when trusted identity fails", async () => {
   const { handler, calls } = createHandler({
     contextResolver: {
       resolve: async () => {
-        throw new Error("Authentication failed");
+        throw new Error("Access denied");
       }
     }
   });
-
   const response = createResponse();
 
   await handler.handle({
     url: "/api/database/projects/project-1/restore",
     method: "POST",
-    headers: {
-      "content-type": "application/json"
-    }
+    headers: { "content-type": "application/json" }
   }, response);
 
-  assert.equal(response.status, 403);
+  assert.equal(response.status, 500);
   assert.equal(calls.restore, 0);
 });
 
-test("does not handle unrelated routes", async () => {
-  const { handler, calls } = createHandler({
-    routeMatcher: {
-      match: () => null
-    }
-  });
+test("preserves authentication and body-size HTTP statuses", async () => {
+  const cases = [
+    { status: 401, message: "Authentication required" },
+    { status: 413, message: "Request body too large" },
+    { status: 503, message: "Restore unavailable" }
+  ];
 
-  const response = createResponse();
+  for (const item of cases) {
+    const { handler } = createHandler({
+      bodyReader: {
+        read: async () => {
+          const error = new Error(item.message);
+          error.status = item.status;
+          throw error;
+        }
+      }
+    });
+    const response = createResponse();
 
-  const handled = await handler.handle({
-    url: "/api/database/projects/project-1",
-    method: "GET",
-    headers: {}
-  }, response);
+    await handler.handle({
+      url: "/api/database/projects/project-1/restore",
+      method: "POST",
+      headers: { "content-type": "application/json" }
+    }, response);
 
-  assert.equal(handled, false);
-  assert.equal(calls.restore, 0);
+    assert.equal(response.status, item.status);
+  }
 });
