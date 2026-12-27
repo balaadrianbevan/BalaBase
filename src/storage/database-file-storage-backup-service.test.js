@@ -39,7 +39,7 @@ function createFixture() {
     "text/plain", data.length, new Date().toISOString());
   database.close();
 
-  const databaseBackupPath = join(root, "files-backup.sqlite");
+  const databaseBackupPath = join(backupDirectory, "files-backup.sqlite");
   const backupDb = new DatabaseSync(databaseBackupPath);
   backupDb.exec("CREATE TABLE stored_files (stored_name TEXT, size INTEGER);");
   backupDb.prepare("INSERT INTO stored_files (stored_name, size) VALUES (?, ?)").run(storedName, data.length);
