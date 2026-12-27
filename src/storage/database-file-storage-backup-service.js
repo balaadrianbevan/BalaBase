@@ -24,7 +24,7 @@ import {
 } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { constants } from "node:fs";
+import { constants, realpathSync } from "node:fs";
 
 const STORED_NAME_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i;
@@ -227,14 +227,15 @@ export class DatabaseFileStorageBackupService {
       throw new Error("Restore destination parent must be a regular directory.");
     }
 
-    let realParent;
     try {
-      realParent = resolve(parentDirectory);
+      const realParent = realpathSync(parentDirectory);
       if (realParent !== parentDirectory) {
-        throw new Error("Restore destination parent path is not canonical.");
+        throw new Error("Restore destination parent resolves through a symbolic link.");
       }
-    } catch {
-      throw new Error("Restore destination parent path is invalid.");
+    } catch (error) {
+      throw new Error(
+        `Restore destination parent path is invalid: ${error.message}`
+      );
     }
 
     const manifest = JSON.parse(
