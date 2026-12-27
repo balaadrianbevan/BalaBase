@@ -5,8 +5,9 @@
  * Schedules independent verified SQLite backups for
  * every registered persistent database store.
  *
- * Uploaded file contents are deliberately excluded
- * until a coordinated filesystem snapshot is available.
+ * Uploaded file contents are included through the
+ * linked file-metadata snapshot callback when configured.
+ * Database stores remain independent, non-atomic snapshots.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
