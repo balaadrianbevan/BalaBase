@@ -42,4 +42,6 @@ jobs:
         env:
           BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
           BALABASE_EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          BALABASE_DEPLOYMENT_WAIT_ATTEMPTS: "60"
+          BALABASE_DEPLOYMENT_WAIT_INTERVAL_MS: "10000"
         run: node scripts/deployment-smoke-check.js

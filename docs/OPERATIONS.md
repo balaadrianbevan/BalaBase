@@ -39,29 +39,27 @@ If health checks fail:
 ## Release procedure
 
 1. Review the release commit and changes.
-2. Require the complete GitHub Actions workflow to pass on that commit.
-3. Deploy to a non-production environment first.
-4. Run smoke tests and a backup/restore validation, including the paired file-content snapshot restored to an isolated new directory.
-5. Promote only after operational and security checks pass.
-6. Keep a rollback plan that preserves database compatibility and backup evidence.
+2. Require the complete GitHub Actions database workflow and CodeQL to pass on the same commit.
+3. Confirm the Render service is configured to deploy the intended feature branch and wait for the exact commit identity to appear in `GET /health`.
+4. Run the live unauthenticated API-boundary smoke checks; require HTTP 401 for protected routes without cookies.
+5. Run an authenticated disposable-account journey in a controlled staging environment.
+6. Complete a paired database-and-file restore drill on durable persistent storage before production use.
+7. Promote only after operational and independent security checks pass.
+8. Keep a rollback plan that preserves database compatibility and backup evidence.
+
+## Deployment identity
+
+For Git-backed Render services, the platform supplies `RENDER_GIT_COMMIT` at runtime. BalaBase exposes only a validated 40-character commit SHA at `GET /health` as `deployment.commitSha`. The smoke check compares it to `BALABASE_EXPECTED_COMMIT` and fails if the field is missing, malformed, or different.
+
+Render may continue serving the previous healthy instance while a new revision builds and deploys. The smoke checker therefore waits up to the configured bounded retry window (`BALABASE_DEPLOYMENT_WAIT_ATTEMPTS`, default 60; `BALABASE_DEPLOYMENT_WAIT_INTERVAL_MS`, default 10000 ms). It never treats an old healthy deployment as the expected new revision. If the wait expires, inspect the Render Deploys page for the linked branch, latest deploy state, and build/start logs; do not bypass the SHA check.
 
 ## Scope boundary
 
 The current repository provides service-level checks and operational components. It does not include proof of a live multi-region deployment, 24/7 on-call coverage, external monitoring integration, or tested capacity at large scale. Those are deployment and operations responsibilities beyond repository CI.
 
+## Latest candidate evidence — 2026-12-27
 
-## Latest staging evidence — 2026-12-27
-
-The PR-head workflow [#974](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225695) passed the complete database test workflow on baseline commit `61d544d5be09e452ee2e1e0b48340d5fa6d6f946`. Its live staging checks confirmed HTTP 200 with `status: operational` and verified that the authentication, projects, and file-storage endpoints reject unauthenticated requests with HTTP 401. CodeQL [run #29](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225685) also passed on that baseline commit. At that point the health response did not yet expose the deployed commit SHA, so exact deployment identity was not proven. The deployment-identity update described above is pending its own CI and live run. These checks do not replace an authenticated user journey or a durable restore drill.
-
-
-## Deployment identity verification
-
-For Render Git-backed deployments, the backend reads the platform-provided `RENDER_GIT_COMMIT` value and exposes only a validated 40-character commit SHA at `GET /health` as `deployment.commitSha`. If the runtime value is absent or malformed, the health response reports a null commit identity; it does not expose other environment variables.
-
-The GitHub Actions live smoke check must set:
-
-- `BALABASE_SMOKE_BASE_URL` to the HTTPS staging origin.
-- `BALABASE_EXPECTED_COMMIT` to the exact source revision expected to be deployed. For pull requests, use `github.event.pull_request.head.sha`; for push runs, use `github.sha`.
-
-Run `npm run deployment:smoke` with both variables set. The check fails if the expected SHA is missing or malformed, the health response omits a valid deployed SHA, or the deployed SHA differs from the expected SHA. A successful match proves deployment identity for that check; it does not prove authenticated user workflows, persistent storage, disaster recovery, or production capacity. Do not publish secrets in health responses.
+- Candidate: `17d83daa010ed51ad3abca4a9b192e733538338f`.
+- [Database Tests #975](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317184): `npm test` passed, but the combined workflow failed at the live commit-identity check because staging did not yet return a valid deployed SHA.
+- [CodeQL #30](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317196): passed.
+- The next update adds bounded deployment polling. A passing health response from an older revision is not sufficient release evidence.

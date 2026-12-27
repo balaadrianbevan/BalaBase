@@ -5,7 +5,8 @@ import {
   runApiBoundarySmokeCheck,
   runHealthSmokeCheck,
   validateExpectedCommit,
-  validateSmokeTarget
+  validateSmokeTarget,
+  waitForDeploymentSmokeCheck
 } from "./deployment-smoke-check.js";
 
 test("accepts HTTPS targets and local HTTP targets", () => {
@@ -114,7 +115,6 @@ test("fails closed when a protected API endpoint is unavailable", async () => {
   );
 });
 
-
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
 
@@ -178,5 +178,78 @@ test("fails when the deployed commit differs from the expected PR head", async (
       COMMIT_A
     ),
     /does not match expected commit/
+  );
+});
+
+test("waits for a rolling deployment until the expected commit is reported", async () => {
+  let calls = 0;
+  let waits = 0;
+
+  const result = await waitForDeploymentSmokeCheck(
+    "https://api.example.com",
+    COMMIT_A,
+    {
+      attempts: 3,
+      intervalMs: 0,
+      sleepImplementation: async () => { waits++; },
+      fetchImplementation: async () => {
+        calls++;
+        return {
+          status: 200,
+          json: async () => ({
+            success: true,
+            service: "BalaBase",
+            status: "operational",
+            deployment: { commitSha: calls < 3 ? COMMIT_B : COMMIT_A }
+          })
+        };
+      }
+    }
+  );
+
+  assert.equal(result.deployedCommitSha, COMMIT_A);
+  assert.equal(calls, 3);
+  assert.equal(waits, 2);
+});
+
+test("fails after the bounded deployment identity wait expires", async () => {
+  let calls = 0;
+
+  await assert.rejects(
+    waitForDeploymentSmokeCheck(
+      "https://api.example.com",
+      COMMIT_A,
+      {
+        attempts: 2,
+        intervalMs: 0,
+        sleepImplementation: async () => {},
+        fetchImplementation: async () => {
+          calls++;
+          return {
+            status: 200,
+            json: async () => ({
+              success: true,
+              service: "BalaBase",
+              status: "operational",
+              deployment: { commitSha: COMMIT_B }
+            })
+          };
+        }
+      }
+    ),
+    /did not report expected commit/
+  );
+
+  assert.equal(calls, 2);
+});
+
+test("validates deployment wait bounds before polling", async () => {
+  await assert.rejects(
+    waitForDeploymentSmokeCheck("https://api.example.com", COMMIT_A, { attempts: 0 }),
+    /attempts/
+  );
+  await assert.rejects(
+    waitForDeploymentSmokeCheck("https://api.example.com", COMMIT_A, { intervalMs: 60001 }),
+    /interval/
   );
 });

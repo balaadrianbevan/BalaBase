@@ -53,46 +53,46 @@ npm run test:phase1:additional
 
 ## Phase 1 acceptance checklist
 
-**Repository implementation status:** complete for the automated Phase 1 software scope. The current repository audit and full CI run are recorded below. Production readiness is not yet certified.
+**Repository implementation status:** the automated Phase 1 software scope is implemented and its registered tests pass on the current candidate. Production readiness is not certified.
 
 Phase 1 production acceptance requires all of the following evidence on the same final commit:
 
 - [x] All intended source files are in canonical, documented locations; no accidental nested duplicate module/test paths remain.
 - [x] Every maintained test file is included in the complete test command or explicitly documented as a fixture/helper.
-- [x] The complete GitHub Actions workflow passes without skipped required suites.
-- [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact.
+- [x] The complete `npm test` command passes without skipped required suites.
+- [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact in automated tests.
 - [x] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
 - [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
-- [x] Re-run the complete CI workflow on the latest PR head and record database-test and CodeQL results.
-- [x] Verify the current PR head's staging deployment responds successfully to the live health contract.
-- [ ] Verify the deployed staging commit matches the latest PR head and run live authentication and API smoke checks.
-- [ ] Complete an isolated database-and-file restore drill on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
-- [ ] Obtain an independent security review and record the reviewer, scope, findings, severity, and remediation status.
+- [ ] The full GitHub Actions database workflow and CodeQL both pass on the same latest PR head.
+- [ ] The live staging health check confirms the exact deployed PR-head SHA and all unauthenticated API probes return HTTP 401.
+- [ ] An authenticated end-to-end journey verifies registration/login, trusted session retrieval, project authorization, database operations, file upload/download, and logout using a dedicated disposable test account.
+- [ ] A database-and-file restore drill completes on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
+- [ ] An independent security review records reviewer, scope, findings, severity, and remediation status.
 
-A green CI run verifies the automated repository test command. A live health response verifies only the health endpoint; neither proves production scale, infrastructure redundancy, operational monitoring, or disaster recovery.
+A green CI run verifies automated repository behavior. A live health response verifies only the health endpoint. Neither proves production scale, infrastructure redundancy, operational monitoring, or disaster recovery.
 
-## Evidence log — current PR head — 2026-12-27
+## Evidence log — candidate commit — 2026-12-27
 
 - Repository: `balaadrianbevan/BalaBase`.
 - Branch: `fix/phase1-normalize-nested-module-paths`.
-- Commit: `61d544d5be09e452ee2e1e0b48340d5fa6d6f946` (baseline before the deployment-identity change).
+- Candidate commit: `17d83daa010ed51ad3abca4a9b192e733538338f`.
 - Pull request: [#2](https://github.com/balaadrianbevan/BalaBase/pull/2), open and unmerged.
-- Full database test workflow: [run #974](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225695) — **success**.
-- CodeQL Security Analysis: [run #29](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225685) — **success**.
-- Repository audit within the full workflow: **250 test files registered; no known nested-path patterns**.
-- Live staging health: the workflow verified `https://balabase-staging.onrender.com/health` returned HTTP 200 with `status: operational`.
-- The baseline workflow also ran read-only unauthenticated boundary probes against authentication, projects, and file storage; all three were required to return HTTP 401 without cookies or credentials.
-- The baseline health payload did not expose the deployed commit SHA, so the workflow could not yet prove that Render was running the exact PR-head revision. The six-file deployment-identity change is prepared separately and its live verification remains pending until its checks run.
+- [Database Tests #975](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317184): the full `npm test` step passed; the live smoke step failed because staging did not yet expose a valid deployment commit SHA.
+- [CodeQL #30](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317196): analysis passed.
+- Repository audit: 250 test files registered; no known nested-path patterns.
+- Staging returned a healthy response, but exact commit identity was not verified. The next smoke-check update waits a bounded period for the rolling deployment to expose the expected SHA; it does not weaken the comparison.
+- The previous baseline run [Database Tests #974](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225695) passed live unauthenticated API-boundary checks, but that result was on the earlier baseline commit, not this candidate.
 
 ## Remaining external release gates
 
 | Gate | Current evidence |
 | --- | --- |
-| Latest PR CI and CodeQL | Passed on commit `32793da21d4feadedbba684fd39ed9426c6ab96f`. |
-| Live staging health | Passed on the staging URL for baseline commit `61d544d5`. |
-| Live authentication/API boundary checks | Baseline workflow verified three unauthenticated endpoints returned HTTP 401; no authenticated user journey has been tested. |
-| Exact deployed commit identity | Pending the deployment-identity change and a successful live workflow run on its updated PR head. |
+| Full automated test command | Passed on candidate commit `17d83daa`; full workflow was marked failed because the live commit identity was missing. |
+| CodeQL | Passed on candidate commit `17d83daa`. |
+| Exact deployed commit identity | Not verified; staging health did not include a valid SHA at the time of the check. |
+| Live unauthenticated API boundaries on candidate | Pending a successful staging deployment-identity check. |
+| Authenticated end-to-end journey | Not yet run against a live deployment. |
 | Durable database-and-file restore drill | Not completed. Render Free uses ephemeral local storage; no durable isolated volume, restored service, measured RPO/RTO, or operator record is available. |
-| Independent security review | Not completed. Automated CodeQL is not an independent review of application design or deployed infrastructure. |
+| Independent security review | Not completed. CodeQL is automated static analysis, not an independent application or infrastructure review. |
 
-**Acceptance decision:** Phase 1 automated repository verification and live health verification are passing. Production acceptance remains blocked by the durable restore drill and independent security review. Live authentication/API boundary checks and deployed-commit identity verification are also required before release.
+**Acceptance decision:** Phase 1 is not yet production-accepted. Automated implementation tests and CodeQL are passing, but live deployment identity, authenticated end-to-end verification, durable restore evidence, and independent security review remain outstanding.

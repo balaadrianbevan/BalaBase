@@ -9,6 +9,9 @@ const PROTECTED_API_PROBES = Object.freeze([
   }
 ]);
 
+const DEFAULT_DEPLOYMENT_WAIT_ATTEMPTS = 60;
+const DEFAULT_DEPLOYMENT_WAIT_INTERVAL_MS = 10000;
+
 export function validateSmokeTarget(value) {
   if (typeof value !== "string" || !value.trim()) {
     throw new TypeError("BALABASE_SMOKE_BASE_URL must be configured.");
@@ -93,6 +96,47 @@ export async function runHealthSmokeCheck(
   });
 }
 
+export async function waitForDeploymentSmokeCheck(
+  baseUrl,
+  expectedCommit,
+  {
+    fetchImplementation = fetch,
+    attempts = DEFAULT_DEPLOYMENT_WAIT_ATTEMPTS,
+    intervalMs = DEFAULT_DEPLOYMENT_WAIT_INTERVAL_MS,
+    sleepImplementation = (duration) =>
+      new Promise((resolve) => setTimeout(resolve, duration))
+  } = {}
+) {
+  const origin = validateSmokeTarget(baseUrl);
+  const expected = validateExpectedCommit(expectedCommit);
+
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 120) {
+    throw new RangeError("Deployment wait attempts must be an integer from 1 to 120.");
+  }
+
+  if (!Number.isInteger(intervalMs) || intervalMs < 0 || intervalMs > 60000) {
+    throw new RangeError("Deployment wait interval must be an integer from 0 to 60000 ms.");
+  }
+
+  let lastError;
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await runHealthSmokeCheck(origin, fetchImplementation, expected);
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        await sleepImplementation(intervalMs);
+      }
+    }
+  }
+
+  throw new Error(
+    `Staging did not report expected commit ${expected} after ${attempts} attempts: ${lastError?.message || "unknown health-check failure"}`,
+    { cause: lastError }
+  );
+}
+
 export async function runApiBoundarySmokeCheck(baseUrl, fetchImplementation = fetch) {
   const origin = validateSmokeTarget(baseUrl);
   const results = [];
@@ -141,7 +185,17 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
     const expectedCommit = validateExpectedCommit(
       process.env.BALABASE_EXPECTED_COMMIT
     );
-    const health = await runHealthSmokeCheck(baseUrl, fetch, expectedCommit);
+    const attempts = process.env.BALABASE_DEPLOYMENT_WAIT_ATTEMPTS === undefined
+      ? DEFAULT_DEPLOYMENT_WAIT_ATTEMPTS
+      : Number(process.env.BALABASE_DEPLOYMENT_WAIT_ATTEMPTS);
+    const intervalMs = process.env.BALABASE_DEPLOYMENT_WAIT_INTERVAL_MS === undefined
+      ? DEFAULT_DEPLOYMENT_WAIT_INTERVAL_MS
+      : Number(process.env.BALABASE_DEPLOYMENT_WAIT_INTERVAL_MS);
+
+    const health = await waitForDeploymentSmokeCheck(baseUrl, expectedCommit, {
+      attempts,
+      intervalMs
+    });
     const api = await runApiBoundarySmokeCheck(baseUrl);
 
     console.log(
