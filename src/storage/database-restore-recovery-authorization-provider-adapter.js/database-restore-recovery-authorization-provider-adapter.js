@@ -1,27 +1,17 @@
-
 /*
- * BALABASE AUTHORIZATION PROVIDER ADAPTER
- * Version: 1.0.0
- *
- * Delegates authorization decisions to a trusted
- * application-controlled provider.
- *
- * Copyright (c) 2026 BALABASE
+ * BALABASE RESTORE AUTHORIZATION PROVIDER ADAPTER
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationProviderAdapter {
-  constructor(options = {}) {
-    const { provider } = options;
-
+  constructor({ provider } = {}) {
     if (
       !provider ||
       typeof provider.authorize !== "function" ||
       typeof provider.verify !== "function"
     ) {
-      throw new TypeError(
-        "Trusted authorization provider is required"
-      );
+      throw new TypeError("A trusted authorization provider is required.");
     }
 
     this.provider = provider;
@@ -29,11 +19,16 @@ export class DatabaseRestoreRecoveryAuthorizationProviderAdapter {
 
   async authorize(request = {}) {
     if (
+      !request ||
+      typeof request !== "object" ||
       typeof request.principalId !== "string" ||
+      !request.principalId.trim() ||
       typeof request.action !== "string" ||
-      typeof request.resourceId !== "string"
+      !request.action.trim() ||
+      typeof request.resourceId !== "string" ||
+      !request.resourceId.trim()
     ) {
-      throw new TypeError("Invalid authorization request");
+      throw new TypeError("A valid authorization request is required.");
     }
 
     const decision = await this.provider.authorize(
@@ -41,7 +36,7 @@ export class DatabaseRestoreRecoveryAuthorizationProviderAdapter {
     );
 
     if (!decision || typeof decision !== "object") {
-      throw new Error("Authorization provider returned no decision");
+      throw new Error("Authorization provider returned no decision.");
     }
 
     const verified = await this.provider.verify(
@@ -50,17 +45,17 @@ export class DatabaseRestoreRecoveryAuthorizationProviderAdapter {
     );
 
     if (verified !== true) {
-      throw new Error("Authorization evidence verification failed");
+      throw new Error("Authorization evidence verification failed.");
     }
 
     if (decision.authorized !== true) {
-      throw new Error("Authorization denied");
+      throw new Error("Authorization was denied.");
     }
 
     return Object.freeze({ ...decision });
   }
 
-  async verify(decision, request) {
+  async verify(decision, request = {}) {
     return (
       await this.provider.verify(decision, request)
     ) === true;
