@@ -14,9 +14,12 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import {
-  configureSQLiteDurability,
+  configureSQLiteDurability
+} from "./sqlite-durability-policy.js";
+
+import {
   verifySQLiteDurability
-} from "./sqlite-durability.js";
+} from "./sqlite-durability-verifier.js";
 
 export class DatabaseRestoreRecoveryAuthorizationRevocationStorage {
   constructor(options = {}) {
