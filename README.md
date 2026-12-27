@@ -72,3 +72,14 @@ SQLite is the currently integrated storage engine. Sharding and migration compon
 ## Continuous integration
 
 GitHub Actions runs `npm test` for pull requests targeting `main` and pushes to `main`. A successful workflow confirms that the registered test command passed for that commit; it does not replace deployment, load, security, or disaster-recovery validation in the target environment.
+
+## Engineering documentation
+
+- [Phase 1 scope and acceptance](docs/PHASE1.md)
+- [System architecture](docs/ARCHITECTURE.md)
+- [HTTP API reference](docs/API-REFERENCE.md)
+- [Backup and restore runbook](docs/BACKUP-RESTORE.md)
+- [Security baseline](docs/SECURITY.md)
+- [Deployment guide](docs/DEPLOYMENT.md)
+- [Operations runbook](docs/OPERATIONS.md)
+- [Testing and CI](docs/TESTING.md)

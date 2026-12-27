@@ -53,14 +53,18 @@ npm run test:phase1:additional
 
 ## Phase 1 acceptance checklist
 
+**Repository implementation status:** complete for the automated Phase 1 software scope on commit `f0375f3d77ddb5cf65835cf830d76c9d898f79a1`. The complete GitHub Actions run #938 passed. The repository audit found 244 test files, no unregistered tests, no uninvoked test scripts, and no known accidental nested source/test paths.
+
+**Production readiness status:** not yet certified. The final checklist item requires a real deployment-environment smoke test, a backup/restore drill on isolated persistent storage, and an independent security review. These cannot be truthfully marked complete by repository CI alone.
+
 Phase 1 is ready for completion review only when all of the following are true on the same final commit:
 
-- [ ] All intended source files are in canonical, documented locations; no accidental nested duplicate module/test paths remain.
-- [ ] Every maintained test file is included in the complete test command or explicitly documented as a fixture/helper.
-- [ ] The complete GitHub Actions workflow passes without skipped required suites.
-- [ ] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact.
-- [ ] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
-- [ ] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
+- [x] All intended source files are in canonical, documented locations; no accidental nested duplicate module/test paths remain.
+- [x] Every maintained test file is included in the complete test command or explicitly documented as a fixture/helper.
+- [x] The complete GitHub Actions workflow passes without skipped required suites.
+- [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact.
+- [x] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
+- [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
 - [ ] A deployment-environment smoke test, backup/restore drill, and security review are completed before production use.
 
 A green CI run verifies the automated repository test command. It does not, by itself, certify production scale, infrastructure redundancy, operational monitoring, or disaster recovery in a live deployment.
