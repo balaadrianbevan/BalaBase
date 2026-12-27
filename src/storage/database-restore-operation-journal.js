@@ -151,6 +151,16 @@ export class DatabaseRestoreOperationJournal {
       throw new Error("Invalid restore journal record.");
     }
 
+    if (
+      Object.hasOwn(record, "authorizationId") &&
+      (
+        typeof record.authorizationId !== "string" ||
+        !record.authorizationId.trim()
+      )
+    ) {
+      throw new Error("Invalid restore authorization reference.");
+    }
+
     if (record.state === "reconciled") {
       if (
         !VALID_RECONCILIATION_STATUSES.has(
@@ -222,6 +232,16 @@ export class DatabaseRestoreOperationJournal {
       }
     }
 
+    if (
+      details.authorizationId !== undefined &&
+      (
+        typeof details.authorizationId !== "string" ||
+        !details.authorizationId.trim()
+      )
+    ) {
+      throw new Error("Invalid restore authorization reference.");
+    }
+
     const operationId =
       details.operationId || randomUUID();
 
@@ -247,6 +267,9 @@ export class DatabaseRestoreOperationJournal {
       operationId,
       state,
       timestamp: new Date().toISOString(),
+      ...(details.authorizationId !== undefined
+        ? { authorizationId: details.authorizationId }
+        : {}),
       destinationPath: details.destinationPath ?? null,
       backupPath: details.backupPath ?? null,
       error: state === "failed"
