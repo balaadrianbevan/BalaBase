@@ -11,7 +11,7 @@
 
 ## Backup scheduler
 
-The backend schedules verified backups of seven baseline SQLite stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. If migration services are enabled, migration history, execution-coordinator, and destination-shard stores are registered as additional backup targets. Configure `BALABASE_BACKUP_DIRECTORY`, `BALABASE_BACKUP_INTERVAL_MS`, `BALABASE_BACKUP_KEEP_LAST`, `BALABASE_BACKUP_MAX_AGE_DAYS`, `BALABASE_BACKUP_RATE`, and `BALABASE_BACKUP_ENABLED` as needed. The `/health` response reports aggregate scheduler state under `backups`, with individual store state under `backups.targets`. Backups are separate per database and are not a single atomic cross-database snapshot. Uploaded file contents are not included yet. A local backup directory on Render Free is ephemeral and must not be treated as durable backup storage.
+The backend schedules verified backups of seven baseline SQLite stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. If migration services are enabled, migration history, execution-coordinator, and destination-shard stores are registered as additional backup targets. Configure `BALABASE_BACKUP_DIRECTORY`, `BALABASE_BACKUP_INTERVAL_MS`, `BALABASE_BACKUP_KEEP_LAST`, `BALABASE_BACKUP_MAX_AGE_DAYS`, `BALABASE_BACKUP_RATE`, and `BALABASE_BACKUP_ENABLED` as needed. The `/health` response reports aggregate scheduler state under `backups`, with individual store state under `backups.targets`. Backups are separate per database and are not a single atomic cross-database snapshot. The file-metadata backup triggers a verified content snapshot linked by snapshot ID and database-backup hash. A local backup directory on Render Free is ephemeral and must not be treated as durable backup storage.
 
 ## Startup checks
 
@@ -23,7 +23,7 @@ The backend schedules verified backups of seven baseline SQLite stores: core rec
 
 ## Shutdown and restart
 
-The HTTP server handles SIGTERM and SIGINT and waits for the core database backup scheduler to stop and any active backup to finish before closing migration, authentication, database, file-storage, quota, and audit services. Use the platform's normal graceful termination period. Investigate shutdown errors before forcing termination.
+The HTTP server handles SIGTERM and SIGINT and waits for the database backup suite and any active file-content snapshot to finish before closing migration, authentication, database, file-storage, quota, and audit services. Use the platform's normal graceful termination period. Investigate shutdown errors before forcing termination.
 
 ## Degraded service
 
