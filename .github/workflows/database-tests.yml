@@ -22,3 +22,23 @@ jobs:
 
       - name: Run database tests
         run: npm test
+
+      - name: Wake BalaBase staging service
+        env:
+          BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
+        run: |
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error --max-time 90 "${BALABASE_SMOKE_BASE_URL}/health" >/dev/null; then
+              echo "Staging health endpoint responded successfully."
+              exit 0
+            fi
+            echo "Staging is not ready yet (attempt ${attempt}/12); waiting 5 seconds."
+            sleep 5
+          done
+          echo "Staging did not become healthy within the retry window."
+          exit 1
+
+      - name: Verify live staging health contract
+        env:
+          BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
+        run: node scripts/deployment-smoke-check.js
