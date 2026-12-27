@@ -23,7 +23,8 @@ import {
   writeFileSync
 } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { constants } from "node:fs";
 
 const STORED_NAME_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i;
@@ -179,6 +180,114 @@ export class DatabaseFileStorageBackupService {
     }
   }
 
+
+  restoreSnapshot(options = {}) {
+    if (
+      typeof options.snapshotDirectory !== "string" ||
+      !options.snapshotDirectory.trim()
+    ) {
+      throw new TypeError("A snapshot directory is required.");
+    }
+    if (
+      typeof options.destinationStoragePath !== "string" ||
+      !options.destinationStoragePath.trim()
+    ) {
+      throw new TypeError("A destination storage directory is required.");
+    }
+
+    const snapshotDirectory = resolve(options.snapshotDirectory);
+    const destination = resolve(options.destinationStoragePath);
+    const parentDirectory = dirname(destination);
+
+    // Verify every source byte and its paired metadata database before writing.
+    const verification = this.verifySnapshot(snapshotDirectory);
+
+    const overlaps = (left, right) =>
+      left === right || inside(left, right) || inside(right, left);
+
+    if (
+      overlaps(destination, this.storagePath) ||
+      overlaps(destination, this.backupDirectory) ||
+      overlaps(destination, snapshotDirectory)
+    ) {
+      throw new Error(
+        "Restore destination must be separate from source storage and backup paths."
+      );
+    }
+
+    if (existsSync(destination)) {
+      throw new Error("Restore destination already exists.");
+    }
+    if (!existsSync(parentDirectory)) {
+      throw new Error("Restore destination parent directory must already exist.");
+    }
+
+    const parentInfo = lstatSync(parentDirectory);
+    if (parentInfo.isSymbolicLink() || !parentInfo.isDirectory()) {
+      throw new Error("Restore destination parent must be a regular directory.");
+    }
+
+    let realParent;
+    try {
+      realParent = resolve(parentDirectory);
+      if (realParent !== parentDirectory) {
+        throw new Error("Restore destination parent path is not canonical.");
+      }
+    } catch {
+      throw new Error("Restore destination parent path is invalid.");
+    }
+
+    const manifest = JSON.parse(
+      readFileSync(join(snapshotDirectory, "snapshot-manifest.json"), "utf8")
+    );
+
+    mkdirSync(destination, { recursive: false, mode: 0o700 });
+
+    try {
+      for (const file of manifest.files) {
+        const sourcePath = resolve(snapshotDirectory, file.storedName);
+        const destinationPath = resolve(destination, file.storedName);
+
+        if (
+          !inside(snapshotDirectory, sourcePath) ||
+          !inside(destination, destinationPath)
+        ) {
+          throw new Error("A restored file path escaped its configured directory.");
+        }
+
+        regularFile(sourcePath, "Snapshot source file");
+        copyFileSync(sourcePath, destinationPath, constants.COPYFILE_EXCL);
+
+        const copiedInfo = regularFile(destinationPath, "Restored file");
+        if (
+          copiedInfo.size !== file.sizeBytes ||
+          sha256(destinationPath) !== file.sha256
+        ) {
+          throw new Error(
+            `Restored file failed integrity verification: ${file.storedName}`
+          );
+        }
+      }
+
+      return {
+        success: true,
+        snapshotId: verification.snapshotId,
+        directoryPath: destination,
+        fileCount: verification.fileCount,
+        totalBytes: verification.totalBytes,
+        verified: true,
+        restoredAt: new Date().toISOString()
+      };
+    } catch (error) {
+      rmSync(destination, { recursive: true, force: true });
+      const failure = new Error(
+        `File storage snapshot restoration failed: ${error.message}`
+      );
+      failure.cause = error;
+      throw failure;
+    }
+  }
+
   pruneSnapshots(options = {}) {
     if (!Array.isArray(options.retainedSnapshotIds) ||
         options.retainedSnapshotIds.some(id =>
@@ -222,8 +331,63 @@ export class DatabaseFileStorageBackupService {
     }
     regularFile(join(directory, "snapshot-manifest.json"), "Snapshot manifest");
     const manifest = JSON.parse(readFileSync(join(directory, "snapshot-manifest.json"), "utf8"));
-    if (!manifest || manifest.version !== 1 || !Array.isArray(manifest.files)) {
+    if (
+      !manifest ||
+      manifest.version !== 1 ||
+      !Array.isArray(manifest.files) ||
+      typeof manifest.snapshotId !== "string" ||
+      !/^[a-f0-9-]{16,64}$/i.test(manifest.snapshotId) ||
+      basename(directory) !== manifest.snapshotId
+    ) {
       throw new Error("File snapshot manifest is invalid.");
+    }
+
+    const manifestNames = new Set();
+    let expectedTotalBytes = 0;
+    for (const file of manifest.files) {
+      if (
+        !file ||
+        typeof file.storedName !== "string" ||
+        !STORED_NAME_PATTERN.test(file.storedName) ||
+        manifestNames.has(file.storedName) ||
+        !Number.isSafeInteger(file.sizeBytes) ||
+        file.sizeBytes < 1 ||
+        typeof file.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(file.sha256)
+      ) {
+        throw new Error("File snapshot manifest contains invalid file metadata.");
+      }
+      manifestNames.add(file.storedName);
+      expectedTotalBytes += file.sizeBytes;
+      if (!Number.isSafeInteger(expectedTotalBytes)) {
+        throw new Error("File snapshot total size is invalid.");
+      }
+    }
+
+    if (
+      manifest.fileCount !== manifest.files.length ||
+      manifest.totalBytes !== expectedTotalBytes
+    ) {
+      throw new Error("File snapshot manifest totals do not match its entries.");
+    }
+
+    const expectedEntries = new Set([
+      "snapshot-manifest.json",
+      ...manifestNames
+    ]);
+    const directoryEntries = requireDirectoryEntries(directory);
+    if (directoryEntries.length !== expectedEntries.size) {
+      throw new Error("File snapshot contains unexpected directory entries.");
+    }
+    for (const entry of directoryEntries) {
+      if (!expectedEntries.has(entry.name)) {
+        throw new Error("File snapshot contains an unexpected directory entry.");
+      }
+      const entryPath = join(directory, entry.name);
+      const entryInfo = lstatSync(entryPath);
+      if (entryInfo.isSymbolicLink() || !entryInfo.isFile()) {
+        throw new Error("File snapshot entries must be regular files.");
+      }
     }
 
     const databaseBackupPath = resolve(manifest.databaseBackupPath);
