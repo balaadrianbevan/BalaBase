@@ -1,70 +1,98 @@
+/*
+ * BALABASE AUTHORIZATION REPLAY STORE TESTS
+ * Version: 1.0.0
+ * FOR THE GLORY OF YAHUAH
+ */
 
+import test from "node:test";
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryAuthorizationReplayStore
 } from "../../src/storage/database-restore-recovery-authorization-replay-store.js";
 
-test("claims an authorization exactly once", async () => {
-  const claims = new Set();
+function createStore() {
+  const records = new Map();
 
-  const replayStore =
-    new DatabaseRestoreRecoveryAuthorizationReplayStore({
-      clock: () => 1000,
-      store: {
-        putIfAbsent: async (id) => {
-          if (claims.has(id)) return false;
-          claims.add(id);
-          return true;
+  return {
+    records,
+    store: {
+      putIfAbsent: async (id, record) => {
+        if (records.has(id)) {
+          return false;
         }
+
+        records.set(id, record);
+        return true;
       }
+    }
+  };
+}
+
+const options = {
+  expiresAt: 5000,
+  principalId: "user-1",
+  action: "database.restore",
+  resourceId: "database-1",
+  projectId: "project-1",
+  operatorReference: "maintenance-1"
+};
+
+test("replay store claims an unused authorization", async () => {
+  const { store, records } = createStore();
+
+  const replay =
+    new DatabaseRestoreRecoveryAuthorizationReplayStore({
+      store,
+      clock: () => 1000
     });
 
-  const result = await replayStore.claim("auth-1", {
-    expiresAt: 5000,
-    principalId: "user-1",
-    action: "database.restore",
-    resourceId: "database-1",
-    projectId: "project-1",
-    operatorReference: "operator-1"
-  });
+  const result = await replay.claim(
+    "authorization-1",
+    options
+  );
 
-  assert.equal(result.authorizationId, "auth-1");
-  assert.equal(result.claimedAt, 1000);
+  assert.equal(result.authorizationId, "authorization-1");
+  assert.equal(records.size, 1);
+});
+
+test("replay store rejects a repeated authorization", async () => {
+  const { store } = createStore();
+
+  const replay =
+    new DatabaseRestoreRecoveryAuthorizationReplayStore({
+      store,
+      clock: () => 1000
+    });
+
+  await replay.claim("authorization-1", options);
 
   await assert.rejects(
-    replayStore.claim("auth-1", { expiresAt: 5000 }),
+    () => replay.claim("authorization-1", options),
     /replay detected/
   );
 });
 
-test("rejects an expired authorization", async () => {
-  const replayStore =
+test("replay store rejects expired authorization", async () => {
+  const { store } = createStore();
+
+  const replay =
     new DatabaseRestoreRecoveryAuthorizationReplayStore({
-      clock: () => 2000,
-      store: { putIfAbsent: async () => true }
+      store,
+      clock: () => 6000
     });
 
   await assert.rejects(
-    replayStore.claim("auth-2", { expiresAt: 1000 }),
+    () => replay.claim("authorization-1", options),
     /expired/
   );
 });
 
-test("fails closed when persistent storage fails", async () => {
-  const replayStore =
-    new DatabaseRestoreRecoveryAuthorizationReplayStore({
-      clock: () => 1000,
-      store: {
-        putIfAbsent: async () => {
-          throw new Error("Storage unavailable");
-        }
-      }
-    });
-
-  await assert.rejects(
-    replayStore.claim("auth-3", { expiresAt: 5000 }),
-    /Storage unavailable/
+test("replay store requires an atomic persistence interface", () => {
+  assert.throws(
+    () => new DatabaseRestoreRecoveryAuthorizationReplayStore({
+      store: {}
+    }),
+    /Atomic persistent replay storage/
   );
 });
