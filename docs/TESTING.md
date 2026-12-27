@@ -8,7 +8,7 @@ Run from the repository root with Node.js 22.13.0 or newer:
 npm test
 ```
 
-The command runs the registered authentication, API, database, storage, transaction, file, backup, restore, sharding, migration, authorization, and recovery suites. It then runs the Phase 1 repository-audit tests and the repository audit itself.
+The command runs the registered authentication, API, database, storage, transaction, file, backup, restore, sharding, migration, authorization, and recovery suites. The file-storage backup suite also tests verified content restoration into an isolated directory, rejection of overlapping/existing destinations, and tamper detection. It then runs the Phase 1 repository-audit tests and the repository audit itself.
 
 ## Repository audit
 
