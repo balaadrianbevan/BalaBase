@@ -92,6 +92,7 @@ export function createDatabaseBackupRuntime(options = {}) {
   let lastError = null;
   let lastRetentionAt = null;
   let lastRetentionError = null;
+  let lastArtifactSnapshot = null;
 
   const baseBackupService = options.backupService ?? new DatabaseBackupService();
   const backupService = {
@@ -130,6 +131,13 @@ export function createDatabaseBackupRuntime(options = {}) {
           ? error.message
           : "Backup retention failed.";
       }
+
+      if (typeof options.afterBackup === "function") {
+        lastArtifactSnapshot = await options.afterBackup({
+          backup,
+          manifestEntry
+        });
+      }
     }
   });
 
@@ -165,7 +173,9 @@ export function createDatabaseBackupRuntime(options = {}) {
         lastSuccessAt,
         lastError,
         lastRetentionAt,
-        lastRetentionError
+        lastRetentionError,
+        fileContentsIncluded: lastArtifactSnapshot?.success === true,
+        fileSnapshot: lastArtifactSnapshot ?? null
       };
     }
   });
