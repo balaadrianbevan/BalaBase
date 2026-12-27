@@ -39,3 +39,8 @@ These are repository-level controls; they are not a substitute for an independen
 ## Security incident response
 
 If compromise is suspected, restrict access at the deployment edge, preserve relevant logs and database/backup evidence, rotate affected credentials, and restore only from a backup whose integrity and authorization have been independently checked. Record actions and decisions. Do not delete potential evidence during initial triage.
+
+
+## Latest automated security evidence — 2026-12-27
+
+CodeQL Security Analysis [run #27](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856488) passed for PR-head commit `68068b663ad72c137a694102c27bf245aed69586`. This is automated static analysis evidence only. It does not replace an independent review of application security, deployment configuration, secrets, host/network controls, or restore authorization procedures. An independent security review remains a Phase 1 production acceptance gate.
