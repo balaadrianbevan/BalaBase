@@ -207,13 +207,10 @@ try {
       // Keep this test isolated from pending records left by the
       // per-run-limit test above. Only the target notification may
       // be claimed in this acknowledgement-failure scenario.
-      list: options => ({
-        ...options,
-        status: "pending"
-      }) && outbox.list({
-        ...options,
-        status: "pending"
-      }).filter(item => item.id === record.id),
+      list: options =>
+        outbox.list(options).filter(
+          item => item.id === record.id
+        ),
       claim: id => outbox.claim(id),
       markFailed: (id, error) => outbox.markFailed(id, error),
       markSent() {
