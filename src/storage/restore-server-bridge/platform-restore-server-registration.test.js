@@ -10,6 +10,9 @@ test("disabled platform restore route fails closed", async () => {
   const res = response();
   assert.equal(await registration.handle({ url: "/api/platform/database/restore" }, res), true);
   assert.equal(res.status, 503);
+  const latest = response();
+  assert.equal(await registration.handle({ url: "/api/platform/database/backup-sets/latest", method: "GET" }, latest), true);
+  assert.equal(latest.status, 503);
   assert.equal(await registration.handle({ url: "/api/database/x" }, response()), false);
 });
 test("enabled platform restore route is rate limited and delegates lifecycle", async () => {
@@ -28,6 +31,9 @@ test("enabled platform restore route is rate limited and delegates lifecycle", a
   assert.equal(await registration.handle({ url: "/api/platform/database/restore" }, res), true);
   assert.deepEqual(calls, ["limit", "handle"]);
   assert.equal((await registration.health()).healthy, true);
+  const latest = response();
+  assert.equal(await registration.handle({ url: "/api/platform/database/backup-sets/latest", method: "GET" }, latest), true);
+  assert.equal(latest.status, 200);
   await registration.close();
   assert.equal(calls.at(-1), "close");
 });

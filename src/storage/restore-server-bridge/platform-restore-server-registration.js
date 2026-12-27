@@ -3,7 +3,10 @@
  * Version: 1.0.0
  * FOR THE GLORY OF YAHUAH
  */
-const ROUTE = "/api/platform/database/restore";
+const ROUTES = new Set([
+  "/api/platform/database/restore",
+  "/api/platform/database/backup-sets/latest"
+]);
 
 export function createPlatformRestoreServerRegistration(options = {}) {
   const enabled = options.enabled === true;
@@ -18,7 +21,7 @@ export function createPlatformRestoreServerRegistration(options = {}) {
     async handle(request, response) {
       let pathname;
       try { pathname = new URL(request.url, "http://localhost").pathname; } catch { return false; }
-      if (pathname !== ROUTE) return false;
+      if (!ROUTES.has(pathname)) return false;
       if (!enabled || closed) {
         if (!response.headersSent && !response.writableEnded) {
           response.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
