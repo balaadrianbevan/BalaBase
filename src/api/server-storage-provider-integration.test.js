@@ -8,6 +8,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer as createNetServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
@@ -23,8 +24,38 @@ const directory = await mkdtemp(
   join(tmpdir(), "balabase-storage-integration-")
 );
 
-const PORT = 4200 + Math.floor(Math.random() * 1000);
 const HOST = "127.0.0.1";
+
+async function findAvailablePort() {
+  const probe = createNetServer();
+
+  return new Promise((resolve, reject) => {
+    probe.once("error", reject);
+
+    probe.listen(0, HOST, () => {
+      const address = probe.address();
+      const port = address && typeof address === "object"
+        ? address.port
+        : null;
+
+      probe.close(error => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        if (!Number.isInteger(port) || port < 1) {
+          reject(new Error("Could not allocate an available test port."));
+          return;
+        }
+
+        resolve(port);
+      });
+    });
+  });
+}
+
+const PORT = await findAvailablePort();
 const BASE_URL = `http://${HOST}:${PORT}`;
 
 let output = "";
@@ -60,7 +91,7 @@ function getDiagnostics() {
 async function waitForServer() {
   let lastError = null;
 
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < 100; attempt++) {
     if (
       serverProcess.exitCode !== null ||
       serverProcess.signalCode !== null
@@ -89,6 +120,7 @@ async function waitForServer() {
     [
       "Server failed to become reachable.",
       `Last connection error: ${lastError?.stack || lastError}`,
+      `Connection error code: ${lastError?.cause?.code || "unknown"}`,
       getDiagnostics()
     ].join("\n\n")
   );
