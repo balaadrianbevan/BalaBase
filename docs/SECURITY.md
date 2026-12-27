@@ -43,4 +43,4 @@ If compromise is suspected, restrict access at the deployment edge, preserve rel
 
 ## Latest automated security evidence — 2026-12-27
 
-CodeQL Security Analysis [run #27](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856488) passed for PR-head commit `68068b663ad72c137a694102c27bf245aed69586`. This is automated static analysis evidence only. It does not replace an independent review of application security, deployment configuration, secrets, host/network controls, or restore authorization procedures. An independent security review remains a Phase 1 production acceptance gate.
+CodeQL Security Analysis [run #28](https://github.com/balaadrianbevan/BalaBase/actions/runs/52126308261) passed for PR-head commit `32793da21d4feadedbba684fd39ed9426c6ab96f`. This is automated static analysis evidence only. The staging smoke check is being strengthened to verify that authentication, project, and file-storage endpoints reject requests without a session. These probes are not a substitute for an authenticated authorization review, independent security assessment, or restore authorization review.
