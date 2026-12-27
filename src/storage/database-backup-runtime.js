@@ -2,12 +2,9 @@
  * BALABASE CORE DATABASE BACKUP RUNTIME
  * Version: 1.0.0
  *
- * Starts verified local backups for the core
- * BalaBase records database and coordinates
- * retention and graceful shutdown.
- *
- * This runtime does not claim to back up the
- * other SQLite stores or uploaded file contents.
+ * Starts verified local backups for registered
+ * SQLite stores and coordinates retention,
+ * optional artifact snapshots, and graceful shutdown.
  *
  * Copyright (c) 2026 BALABASE
  * FOR THE GLORY OF YAHUAH
@@ -116,7 +113,7 @@ export function createDatabaseBackupRuntime(options = {}) {
       lastError = error instanceof Error ? error.message : "Backup execution failed.";
       if (typeof options.onError === "function") options.onError(error);
     },
-    async afterBackup({ backup }) {
+    async afterBackup({ backup, manifestEntry }) {
       lastSuccessAt = backup?.createdAt ?? new Date().toISOString();
       lastError = null;
       try {
