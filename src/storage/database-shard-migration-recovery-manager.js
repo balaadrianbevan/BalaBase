@@ -275,14 +275,27 @@ export class DatabaseShardMigrationRecoveryManager {
 
   classifyEvidence(history, evidence) {
     const expectedChecksum = history.checksum;
+    const hasExpectedChecksum =
+      typeof expectedChecksum === "string" &&
+      expectedChecksum.length > 0;
+
+    // Definitive safety contradictions take precedence over missing
+    // checksum data: lost source, changed routing, or unpreserved
+    // source can never be classified as merely unknown.
+    if (
+      evidence.routingChanged ||
+      !evidence.sourceExists ||
+      !evidence.sourcePreserved
+    ) {
+      return "INCONSISTENT";
+    }
 
     if (
       evidence.sourceExists &&
       evidence.destinationExists &&
       evidence.sourcePreserved === true &&
       evidence.routingChanged === false &&
-      typeof expectedChecksum === "string" &&
-      expectedChecksum.length > 0 &&
+      hasExpectedChecksum &&
       evidence.destinationChecksum === expectedChecksum &&
       evidence.sourceChecksum === expectedChecksum
     ) {
@@ -296,24 +309,33 @@ export class DatabaseShardMigrationRecoveryManager {
       evidence.routingChanged === false &&
       (
         expectedChecksum === null ||
-        evidence.sourceChecksum === expectedChecksum
+        expectedChecksum === undefined ||
+        (
+          typeof evidence.sourceChecksum === "string" &&
+          evidence.sourceChecksum === expectedChecksum
+        )
       )
     ) {
       return "SOURCE_ONLY";
     }
 
+    // A checksum mismatch is inconsistent only when both sides of
+    // the comparison are actually known. Missing checksums are
+    // incomplete evidence and must remain UNKNOWN.
     if (
-      evidence.routingChanged ||
-      !evidence.sourceExists ||
+      hasExpectedChecksum &&
       (
-        evidence.destinationExists &&
-        evidence.destinationChecksum !== expectedChecksum
-      ) ||
-      (
-        evidence.sourceExists &&
-        evidence.sourceChecksum !== expectedChecksum
-      ) ||
-      !evidence.sourcePreserved
+        (
+          evidence.destinationExists &&
+          typeof evidence.destinationChecksum === "string" &&
+          evidence.destinationChecksum !== expectedChecksum
+        ) ||
+        (
+          evidence.sourceExists &&
+          typeof evidence.sourceChecksum === "string" &&
+          evidence.sourceChecksum !== expectedChecksum
+        )
+      )
     ) {
       return "INCONSISTENT";
     }
