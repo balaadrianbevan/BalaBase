@@ -1,10 +1,23 @@
 /*
  * BALABASE TIGRIS REMOTE BACKUP RETENTION
- * Version: 1.0.1
- * Deletion is disabled unless explicitly confirmed and revalidated.
+ * Version: 1.1.0
+ * Retains complete file-snapshot groups; deletion is confirmed and revalidated.
  * FOR THE GLORY OF YAHUAH
  */
 const validPrefix = value => typeof value === "string" && /^(database\/[a-z][a-z0-9-]{0,63}\/|file-snapshots\/)$/.test(value);
+function groupsFor(objects, prefix) {
+  const groups = new Map();
+  for (const item of objects) {
+    if (!item?.key?.startsWith(prefix) || item.key.endsWith("/") || !item.lastModified || !Number.isFinite(Date.parse(item.lastModified))) continue;
+    const id = prefix === "file-snapshots/" ? item.key.slice(prefix.length).split("/")[0] : item.key;
+    if (!id || id.includes("..")) continue;
+    const group = groups.get(id) ?? { id, latestAt: 0, objects: [] };
+    group.latestAt = Math.max(group.latestAt, Date.parse(item.lastModified));
+    group.objects.push(item);
+    groups.set(id, group);
+  }
+  return [...groups.values()].sort((a,b) => b.latestAt - a.latestAt || a.id.localeCompare(b.id));
+}
 export class TigrisRemoteRetentionManager {
   constructor(options = {}) {
     if (!options.objectStorage || typeof options.objectStorage.listAllObjects !== "function" || typeof options.objectStorage.deleteObject !== "function") throw new TypeError("A Tigris object storage provider with listing and deletion is required.");
@@ -20,30 +33,28 @@ export class TigrisRemoteRetentionManager {
     const now = this.clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError("Retention clock is invalid.");
     const objects = await this.objectStorage.listAllObjects({ prefix, maxObjects: options.maxObjects ?? 10000 });
-    const snapshots = objects.filter(item => item.key && item.key.startsWith(prefix) && !item.key.endsWith("/") && item.lastModified && Number.isFinite(Date.parse(item.lastModified)))
-      .sort((a,b) => Date.parse(b.lastModified) - Date.parse(a.lastModified) || a.key.localeCompare(b.key));
-    const protectedKeys = new Set(snapshots.slice(0, keepLast).map(item => item.key));
-    const cutoff = now.getTime() - maxAgeDays * 86400000;
-    const candidates = snapshots.filter(item => !protectedKeys.has(item.key) && Date.parse(item.lastModified) < cutoff);
-    return { provider: "tigris", prefix, listedCount: snapshots.length, keepLast, maxAgeDays, cutoff: new Date(cutoff).toISOString(), protectedKeys: [...protectedKeys], candidates: candidates.map(item => ({ key: item.key, lastModified: item.lastModified, sizeBytes: item.sizeBytes })), plannedAt: now.toISOString() };
+    const groups = groupsFor(objects, prefix), protectedGroups = groups.slice(0, keepLast).map(group => group.id);
+    const protectedSet = new Set(protectedGroups), cutoff = now.getTime() - maxAgeDays * 86400000;
+    const candidates = groups.filter(group => !protectedSet.has(group.id) && group.latestAt < cutoff)
+      .flatMap(group => group.objects.map(item => ({ key: item.key, lastModified: item.lastModified, sizeBytes: item.sizeBytes, groupId: group.id })));
+    return { provider: "tigris", prefix, listedGroupCount: groups.length, keepLast, maxAgeDays, cutoff: new Date(cutoff).toISOString(), protectedGroups, candidates, plannedAt: now.toISOString() };
   }
   async apply(plan, options = {}) {
-    if (!plan || plan.provider !== "tigris" || !validPrefix(plan.prefix) || !Array.isArray(plan.candidates) || !Array.isArray(plan.protectedKeys)) throw new TypeError("A valid Tigris retention plan is required.");
+    if (!plan || plan.provider !== "tigris" || !validPrefix(plan.prefix) || !Array.isArray(plan.candidates) || !Array.isArray(plan.protectedGroups)) throw new TypeError("A valid Tigris retention plan is required.");
     if (options.confirm !== true) return { success: false, dryRun: true, deleted: [], message: "Deletion not performed. Set confirm:true after reviewing the plan." };
     if (!Number.isSafeInteger(plan.keepLast) || plan.keepLast < 1 || !Number.isSafeInteger(plan.maxAgeDays) || plan.maxAgeDays < 1) throw new TypeError("Retention plan policy is invalid.");
     const now = this.clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError("Retention clock is invalid.");
     const current = await this.objectStorage.listAllObjects({ prefix: plan.prefix, maxObjects: 10000 });
-    const currentSnapshots = current.filter(item => item.key && item.key.startsWith(plan.prefix) && !item.key.endsWith("/") && item.lastModified && Number.isFinite(Date.parse(item.lastModified)))
-      .sort((a,b) => Date.parse(b.lastModified) - Date.parse(a.lastModified) || a.key.localeCompare(b.key));
-    const protectedNow = new Set(currentSnapshots.slice(0, plan.keepLast).map(item => item.key));
+    const groups = groupsFor(current, plan.prefix), protectedNow = new Set(groups.slice(0, plan.keepLast).map(group => group.id));
     const cutoff = now.getTime() - plan.maxAgeDays * 86400000;
-    const currentByKey = new Map(currentSnapshots.map(item => [item.key, item]));
+    const currentByKey = new Map(current.map(item => [item.key, item]));
+    const candidateGroups = new Set(plan.candidates.map(item => item?.groupId).filter(Boolean));
+    const deletableGroups = new Set(groups.filter(group => candidateGroups.has(group.id) && !protectedNow.has(group.id) && group.latestAt < cutoff).map(group => group.id));
     const deleted = [];
     for (const candidate of plan.candidates) {
-      const currentItem = candidate && currentByKey.get(candidate.key);
-      if (!currentItem || protectedNow.has(candidate.key) || Date.parse(currentItem.lastModified) >= cutoff) continue;
-      if (typeof candidate.key !== "string" || !candidate.key.startsWith(plan.prefix) || candidate.key.includes("..")) throw new Error("Retention plan contains an unsafe deletion key.");
+      if (!candidate || typeof candidate.key !== "string" || !candidate.key.startsWith(plan.prefix) || candidate.key.includes("..")) throw new Error("Retention plan contains an unsafe deletion key.");
+      if (!deletableGroups.has(candidate.groupId) || !currentByKey.has(candidate.key)) continue;
       await this.objectStorage.deleteObject({ key: candidate.key });
       deleted.push(candidate.key);
     }
