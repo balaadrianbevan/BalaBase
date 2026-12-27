@@ -32,3 +32,12 @@ Run history: https://github.com/balaadrianbevan/BalaBase/actions/runs/5210521057
 ## CI boundary
 
 The GitHub Actions workflow runs `npm test` for pull requests targeting `main` and pushes to `main`. A green run means that command passed on the tested commit. It does not replace live deployment smoke tests, load tests, independent security review, or an isolated backup/restore drill.
+
+
+## Latest PR-head verification — 2026-12-27
+
+- Tested commit: `68068b663ad72c137a694102c27bf245aed69586` on `fix/phase1-normalize-nested-module-paths`.
+- [Database Tests run #972](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856472): success; full `npm test` completed, repository audit found 250 registered test files and no known nested-path patterns.
+- [CodeQL run #27](https://github.com/balaadrianbevan/BalaBase/actions/runs/52125856488): success.
+- The same database workflow contacted the live staging health endpoint and confirmed HTTP 200 with `status: operational`.
+- The staging check is health-only. It does not prove authentication/API behavior, deployed commit identity, durable storage, a real restore drill, or independent security assurance.
