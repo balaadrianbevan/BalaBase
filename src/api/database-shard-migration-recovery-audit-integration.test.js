@@ -182,9 +182,27 @@ function createIntegration(t, options = {}) {
     }
   };
 
+  const recoveryAssessmentService = {
+    async assess({ planId, userId, projectId, actorId }) {
+      assert.equal(planId, PLAN_ID);
+      assert.equal(userId, USER_ID);
+      assert.equal(projectId, PROJECT_ID);
+      assert.equal(actorId, USER_ID);
+
+      return {
+        planId,
+        outcome: "UNKNOWN",
+        assessmentOnly: true,
+        recordsModified: false,
+        routingChanged: false
+      };
+    }
+  };
+
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService,
       securityContext,
       projectAuthorization,
       auditWriter: options.auditWriter || auditStore,
