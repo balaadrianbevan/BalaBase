@@ -6,7 +6,7 @@ The current implementation provides SQLite online backup creation, backup integr
 
 ## Current automated backup integration
 
-The backend now starts independent scheduled, integrity-verified SQLite backups for seven registered stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. Each store receives its own backup subdirectory and manifest. Initial backups begin at startup; scheduled backups repeat according to `BALABASE_BACKUP_INTERVAL_MS` (default: 24 hours). Retention uses `BALABASE_BACKUP_KEEP_LAST` and `BALABASE_BACKUP_MAX_AGE_DAYS`. Shutdown waits for active backup work to finish.
+The backend now starts independent scheduled, integrity-verified SQLite backups for seven baseline stores: core records, users, sessions, projects, file metadata, file quotas, and migration recovery audit. When shard migration is enabled, migration history, migration execution coordination, and each configured destination shard are added to the backup target registry. Each store receives its own backup subdirectory and manifest. Initial backups begin at startup; scheduled backups repeat according to `BALABASE_BACKUP_INTERVAL_MS` (default: 24 hours). Retention uses `BALABASE_BACKUP_KEEP_LAST` and `BALABASE_BACKUP_MAX_AGE_DAYS`. Shutdown waits for active backup work to finish.
 
 Configuration:
 
@@ -30,7 +30,7 @@ The `/health` response reports the aggregate under `backups`, with each database
 
 The database backup service uses SQLite's online backup API for each registered database, verifies each generated snapshot, and publishes it only after successful verification. Each database has a separate manifest and retention scope. The service rejects an existing destination and avoids replacing it.
 
-**Known release blockers:** uploaded file contents are not yet included in a coordinated snapshot with the file metadata database. Any migration-history database introduced by optional migration configuration must also be added to the backup target registry. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
+**Known release blockers:** uploaded file contents are not yet included in a coordinated snapshot with the file metadata database. Optional migration history, execution-coordinator, and configured destination-shard databases are included when migration services are enabled. Render Free has an ephemeral filesystem, so these local backup files are not durable across instance replacement. Do not treat this integration as production disaster recovery.
 
 ## Restore procedure
 
