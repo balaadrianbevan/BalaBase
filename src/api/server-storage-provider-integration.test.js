@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
+import { request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
@@ -58,6 +59,48 @@ async function findAvailablePort() {
 const PORT = await findAvailablePort();
 const BASE_URL = `http://${HOST}:${PORT}`;
 
+/*
+ * Use node:http directly for loopback integration checks.
+ * This avoids environment-configured fetch proxies from
+ * intercepting requests to the local test server.
+ */
+function requestHttp(url, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      url,
+      { method: "GET" },
+      response => {
+        let body = "";
+
+        response.setEncoding("utf8");
+
+        response.on("data", chunk => {
+          body += chunk;
+        });
+
+        response.on("end", () => {
+          resolve({
+            status: response.statusCode,
+            body,
+            json() {
+              return JSON.parse(body);
+            }
+          });
+        });
+      }
+    );
+
+    request.setTimeout(timeoutMs, () => {
+      request.destroy(
+        new Error("Local HTTP request timed out.")
+      );
+    });
+
+    request.once("error", reject);
+    request.end();
+  });
+}
+
 let output = "";
 let errors = "";
 let serverProcess = null;
@@ -102,11 +145,9 @@ async function waitForServer() {
     }
 
     try {
-      const response = await fetch(
+      const response = await requestHttp(
         `${BASE_URL}/health`,
-        {
-          signal: AbortSignal.timeout(2000)
-        }
+        2000
       );
 
       return response;
@@ -267,11 +308,9 @@ async function runTests() {
       );
     });
 
-    const protectedResponse = await fetch(
+    const protectedResponse = await requestHttp(
       `${BASE_URL}/api/database/projects/test-project/collections`,
-      {
-        signal: AbortSignal.timeout(5000)
-      }
+      5000
     );
 
     check("Database API remains protected", () => {
