@@ -81,9 +81,9 @@ try {
     assert.equal(result.failed, 0);
     assert.equal(received.length, 1);
     assert.equal(received[0].metadata.type, "recovery-alert");
-    assert.equal(
+    assert.match(
       received[0].metadata.idempotencyKey,
-      "worker-success"
+      /^[a-f0-9]{64}$/
     );
 
     const record = outbox.list().find(
