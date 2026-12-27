@@ -487,10 +487,46 @@ export function createDatabaseShardMigrationServices(
       };
     }
 
+    const backupTargets = [
+      {
+        id: "migration-history",
+        adapter: { database: historyStore.database },
+        sourcePath: historyDatabasePath,
+        requiredTables: [
+          "shard_migration_history",
+          "shard_migration_recovery_claims",
+          "shard_migration_recovery_events"
+        ]
+      },
+      {
+        id: "migration-execution",
+        adapter: { database: executionCoordinator.database },
+        sourcePath: executionCoordinatorDatabasePath,
+        requiredTables: [
+          "shard_migration_execution_epochs",
+          "shard_migration_execution_claims",
+          "shard_migration_execution_completions"
+        ]
+      },
+      ...shards
+        .filter(shard => shard.id !== trustedSourceId)
+        .map((shard, index) => ({
+          id: `shard-${index + 1}`,
+          adapter: shardedAdapter.adapters.get(shard.id),
+          sourcePath: shard.databasePath,
+          requiredTables: [
+            "database_collections",
+            "database_records"
+          ]
+        }))
+    ];
+
     return Object.freeze({
       handler: migrationHandler,
 
       monitor: migrationMonitor,
+
+      backupTargets,
 
       getStatus,
       checkConnection,
