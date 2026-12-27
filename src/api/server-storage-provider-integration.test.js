@@ -233,6 +233,12 @@ async function runTests() {
           BALABASE_DATABASE_PATH:
             join(directory, "database.sqlite"),
 
+          BALABASE_USERS_DATABASE_PATH:
+            join(directory, "users.sqlite"),
+
+          BALABASE_SESSIONS_DATABASE_PATH:
+            join(directory, "sessions.sqlite"),
+
           BALABASE_PROJECTS_PATH:
             join(directory, "projects.sqlite"),
 
@@ -287,11 +293,16 @@ async function runTests() {
       assert.equal(body.status, "operational");
     });
 
-    check("Core database backup scheduler is visible and scoped", () => {
-      assert.equal(body.backups.coreDatabase.enabled, true);
-      assert.equal(body.backups.coreDatabase.scheduled, true);
-      assert.equal(body.backups.coreDatabase.scope, "core_database_only");
-      assert.equal(body.backups.coreDatabase.persistentStorageConfigured, false);
+    check("All registered SQLite backup schedulers are visible", () => {
+      assert.equal(body.backups.enabled, true);
+      assert.equal(body.backups.scheduledCount, 7);
+      assert.equal(body.backups.targetCount, 7);
+      assert.equal(body.backups.scope, "registered_sqlite_databases");
+      assert.equal(body.backups.fileContentsIncluded, false);
+      assert.equal(body.backups.persistentStorageConfigured, false);
+      for (const id of ["core", "users", "sessions", "projects", "file-metadata", "file-quotas", "migration-audit"]) {
+        assert.equal(body.backups.targets[id].scheduled, true);
+      }
     });
 
     check("Database reports healthy connection", () => {
