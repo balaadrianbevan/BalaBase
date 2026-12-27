@@ -92,7 +92,7 @@ try {
           operatorReference: "operator-review-002",
           minimumAgeMs: 0
         }),
-      /minimumAgeMs must be a positive number/
+      /minimumAgeMs must be a positive safe integer/
     );
   });
 
