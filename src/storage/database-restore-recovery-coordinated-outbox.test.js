@@ -167,9 +167,15 @@ try {
       });
 
     assert.equal(recovery.recovered, 1);
-    assert.equal(
-      outbox.getById(result.notification.id).status,
-      "pending"
+    const recoveredNotification =
+      outbox.getById(result.notification.id);
+
+    // Recovery deliberately requires manual review instead of
+    // re-queueing a possibly already-delivered notification.
+    assert.equal(recoveredNotification.status, "failed");
+    assert.match(
+      recoveredNotification.lastError,
+      /Processing interrupted/
     );
   });
 
