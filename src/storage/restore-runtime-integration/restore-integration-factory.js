@@ -1,41 +1,20 @@
 /*
  * BALABASE RESTORE INTEGRATION FACTORY
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
-import {
-  RestoreDependencyValidator
-} from "./restore-dependency-validator.js";
-
-import {
-  RestoreRequestBodyReader
-} from "./restore-request-body-reader.js";
-
-import {
-  RestoreRequestValidator
-} from "./restore-request-validator.js";
-
-import {
-  RestoreRouteMatcher
-} from "./restore-route-matcher.js";
-
-import {
-  RestoreTrustedContextResolver
-} from "./restore-trusted-context-resolver.js";
-
-import {
-  RestoreHttpHandler
-} from "./restore-http-handler.js";
-
-import {
-  RestoreRuntimeComposition
-} from "../stage-17-runtime/restore-runtime-composition.js";
+import { RestoreDependencyValidator } from "./restore-dependency-validator.js";
+import { RestoreRequestBodyReader } from "./restore-request-body-reader.js";
+import { RestoreRequestValidator } from "./restore-request-validator.js";
+import { RestoreRouteMatcher } from "./restore-route-matcher.js";
+import { RestoreTrustedContextResolver } from "./restore-trusted-context-resolver.js";
+import { RestoreHttpHandler } from "./restore-http-handler.js";
+import { RestoreRuntimeComposition } from "../stage-17-runtime/restore-runtime-composition.js";
 
 export class RestoreIntegrationFactory {
   static create(options = {}) {
-    const dependencies =
-      RestoreDependencyValidator.validate(options);
+    const dependencies = RestoreDependencyValidator.validate(options);
 
     const coordinatorAdapter = {
       restore: ({ request, authorization }) =>
@@ -43,9 +22,7 @@ export class RestoreIntegrationFactory {
     };
 
     const runtime = RestoreRuntimeComposition.create({
-      authorizationLifecycle:
-        dependencies.authorizationLifecycle,
-
+      authorizationLifecycle: dependencies.authorizationLifecycle,
       restoreCoordinator: coordinatorAdapter,
       auditRecorder: dependencies.auditRecorder,
       healthChecks: dependencies.healthChecks,
@@ -60,7 +37,8 @@ export class RestoreIntegrationFactory {
     const routeMatcher = new RestoreRouteMatcher();
 
     const contextResolver = new RestoreTrustedContextResolver({
-      identityResolver: dependencies.identityResolver
+      identityResolver: (request, projectId, restoreRequest) =>
+        dependencies.identityResolver(request, projectId, restoreRequest)
     });
 
     const handler = new RestoreHttpHandler({

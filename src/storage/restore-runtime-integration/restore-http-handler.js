@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE HTTP HANDLER
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -40,10 +40,17 @@ export class RestoreHttpHandler {
   }
 
   async handle(request, response) {
-    const pathname = new URL(
-      request.url,
-      "http://localhost"
-    ).pathname;
+    let pathname;
+
+    try {
+      pathname = new URL(request.url, "http://localhost").pathname;
+    } catch {
+      this.send(response, 400, {
+        success: false,
+        error: "Invalid request URL."
+      });
+      return true;
+    }
 
     const route = this.routeMatcher.match(pathname);
 
@@ -56,7 +63,6 @@ export class RestoreHttpHandler {
         success: false,
         error: "Method not allowed."
       });
-
       return true;
     }
 
@@ -70,19 +76,19 @@ export class RestoreHttpHandler {
           success: false,
           error: "Content-Type must be application/json."
         });
-
         return true;
       }
 
       const body = await this.bodyReader.read(request);
-      const restoreRequest =
-        this.requestValidator.validate(body);
+      const restoreRequest = this.requestValidator.validate(body);
 
-      const trustedContext =
-        await this.contextResolver.resolve(
-          request,
-          route.projectId
-        );
+      // The resolver receives only validated restore metadata. It must
+      // derive identity from the authenticated session, never request fields.
+      const trustedContext = await this.contextResolver.resolve(
+        request,
+        route.projectId,
+        restoreRequest
+      );
 
       const result = await this.runtime.restore(
         trustedContext,
@@ -94,10 +100,9 @@ export class RestoreHttpHandler {
         result
       });
     } catch (error) {
-      const status =
-        Number.isInteger(error.statusCode)
-          ? error.statusCode
-          : 403;
+      const status = Number.isInteger(error.statusCode)
+        ? error.statusCode
+        : 403;
 
       this.send(response, status, {
         success: false,

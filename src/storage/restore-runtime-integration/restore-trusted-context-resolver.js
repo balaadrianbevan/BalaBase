@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE TRUSTED CONTEXT RESOLVER
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -15,10 +15,11 @@ export class RestoreTrustedContextResolver {
     this.identityResolver = options.identityResolver;
   }
 
-  async resolve(request, projectId) {
+  async resolve(request, projectId, restoreRequest) {
     const identity = await this.identityResolver(
       request,
-      projectId
+      projectId,
+      restoreRequest
     );
 
     if (!identity || typeof identity !== "object") {
@@ -27,10 +28,7 @@ export class RestoreTrustedContextResolver {
 
     const principalId = identity.principalId;
 
-    if (
-      typeof principalId !== "string" ||
-      principalId.trim() === ""
-    ) {
+    if (typeof principalId !== "string" || principalId.trim() === "") {
       throw new Error("Authenticated principal is required");
     }
 
@@ -49,20 +47,25 @@ export class RestoreTrustedContextResolver {
     }
 
     if (
-      identity.operatorReference !== undefined &&
-      (
-        typeof identity.operatorReference !== "string" ||
-        identity.operatorReference.trim() === ""
-      )
+      !identity.securityContext ||
+      typeof identity.securityContext !== "object"
     ) {
-      throw new Error("Invalid operator reference");
+      throw new Error("Trusted security context is required");
+    }
+
+    if (
+      typeof identity.operatorReference !== "string" ||
+      identity.operatorReference.trim() === ""
+    ) {
+      throw new Error("Trusted operator reference is required");
     }
 
     return Object.freeze({
       source: "trusted-server-context",
+      securityContext: identity.securityContext,
       principalId,
       projectId,
-      action: "database:restore",
+      action: "database.restore",
       resourceId: identity.resourceId,
       operatorReference: identity.operatorReference,
       operationId: randomUUID()

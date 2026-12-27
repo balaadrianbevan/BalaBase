@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE AUTHORIZATION LIFECYCLE
- * Version: 1.3.0
+ * Version: 1.4.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -46,7 +46,10 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       action: request.action,
       resourceId: request.resourceId,
       projectId: request.projectId ?? null,
-      operatorReference: request.operatorReference
+      operatorReference: request.operatorReference,
+      // This opaque object originates only from the session authenticator.
+      // It is passed to the provider but never serialized into audit events.
+      securityContext: request.securityContext
     });
 
     let decision;

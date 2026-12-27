@@ -1,8 +1,10 @@
 /*
  * BALABASE TRUSTED IDENTITY RESOLVER
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
+
+import { randomUUID } from "node:crypto";
 
 export class TrustedIdentityResolver {
   constructor(options = {}) {
@@ -21,21 +23,25 @@ export class TrustedIdentityResolver {
     this.resolveResourceId = options.resolveResourceId;
   }
 
-  async resolve(request, projectId) {
+  async resolve(request, projectId, restoreRequest) {
     const identity = await this.authenticate(request);
 
     if (
       !identity ||
       typeof identity.principalId !== "string" ||
-      identity.principalId.trim() === ""
+      identity.principalId.trim() === "" ||
+      !identity.securityContext ||
+      typeof identity.securityContext !== "object"
     ) {
-      throw new Error("Authenticated identity is required");
+      throw new Error("Authenticated trusted identity is required");
     }
 
     const allowed = await this.authorizeProject({
       principalId: identity.principalId,
+      securityContext: identity.securityContext,
       projectId,
-      action: "database:restore"
+      action: "database.restore",
+      permission: "database:restore"
     });
 
     if (allowed !== true) {
@@ -44,7 +50,8 @@ export class TrustedIdentityResolver {
 
     const resourceId = await this.resolveResourceId({
       request,
-      projectId
+      projectId,
+      restoreRequest
     });
 
     if (
@@ -56,12 +63,10 @@ export class TrustedIdentityResolver {
 
     return Object.freeze({
       principalId: identity.principalId,
+      securityContext: identity.securityContext,
       projectId,
       resourceId,
-      operatorReference:
-        typeof identity.operatorReference === "string"
-          ? identity.operatorReference
-          : undefined
+      operatorReference: `restore-http:${randomUUID()}`
     });
   }
 }
