@@ -50,7 +50,15 @@ function fixture() {
     new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock,
       executionStore,
-      heartbeat
+      heartbeat,
+      authorizationAdapter: {
+        async authorize() {
+          return {
+            authorized: true,
+            authorizationId: "worker-coordinator-test-authorization"
+          };
+        }
+      }
     });
 
   return {
@@ -62,11 +70,11 @@ function fixture() {
   };
 }
 
-test("starts and finishes a coordinated execution", () => {
+test("starts and finishes a coordinated execution", async () => {
   const f = fixture();
 
   try {
-    const started = f.coordinator.start();
+    const started = await f.coordinator.start();
 
     assert.equal(started.started, true);
 
@@ -83,22 +91,30 @@ test("starts and finishes a coordinated execution", () => {
   }
 });
 
-test("rejects a second coordinator while lock is held", () => {
+test("rejects a second coordinator while lock is held", async () => {
   const f = fixture();
 
   try {
-    const first = f.coordinator.start();
+    const first = await f.coordinator.start();
 
     const second = new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock: new DatabaseRestoreRecoveryIncidentLock({
         filePath: join(f.directory, "worker.lock")
       }),
       executionStore: f.executionStore,
-      heartbeat: f.heartbeat
+      heartbeat: f.heartbeat,
+      authorizationAdapter: {
+        async authorize() {
+          return {
+            authorized: true,
+            authorizationId: "second-coordinator-test-authorization"
+          };
+        }
+      }
     });
 
     assert.equal(first.started, true);
-    assert.equal(second.start().started, false);
+    assert.equal((await second.start()).started, false);
 
     f.coordinator.finish();
   } finally {
@@ -119,7 +135,7 @@ test("rejects ownership verification without an active execution", () => {
   }
 });
 
-test("updates heartbeat while ownership is held", () => {
+test("updates heartbeat while ownership is held", async () => {
   const f = fixture();
 
   try {
