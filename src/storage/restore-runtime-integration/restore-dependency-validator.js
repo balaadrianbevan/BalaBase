@@ -44,6 +44,21 @@ export class RestoreDependencyValidator {
       throw new TypeError("identityResolver must be a function");
     }
 
+    if (
+      options.maximumBodyBytes !== undefined &&
+      (!Number.isSafeInteger(options.maximumBodyBytes) ||
+        options.maximumBodyBytes < 1)
+    ) {
+      throw new RangeError("Invalid request body limit.");
+    }
+
+    if (
+      options.clock !== undefined &&
+      typeof options.clock !== "function"
+    ) {
+      throw new TypeError("clock must be a function.");
+    }
+
     return Object.freeze({
       authorizationLifecycle: options.authorizationLifecycle,
       restoreExecutor: options.restoreExecutor,
