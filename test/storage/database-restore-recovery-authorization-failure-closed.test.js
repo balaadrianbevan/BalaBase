@@ -31,10 +31,7 @@ function createLifecycle(overrides = {}) {
 
     authorizationVerifier: {
       verify() {
-        return {
-          authorized: true,
-          reasons: []
-        };
+        return true;
       }
     },
 
