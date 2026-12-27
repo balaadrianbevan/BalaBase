@@ -137,8 +137,8 @@ export class PlatformDatabaseRestoreCoordinator {
           requiredTables: target.requiredTables
         });
         if (result?.success !== true || result.isolated !== true || result.sha256 !== backup.sha256 ||
-            result.integrityCheck !== "ok" || result.requiredTablesPresent !== true ||
-            !Array.isArray(result.foreignKeyErrors) || result.foreignKeyErrors.length !== 0) {
+            result.integrityCheck !== true || result.requiredTablesPresent !== true ||
+            result.foreignKeyErrors !== 0) {
           throw new Error("Database restore verification failed for target: " + targetId);
         }
         restored[targetId] = Object.freeze({

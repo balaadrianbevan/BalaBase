@@ -51,7 +51,7 @@ function harness(options = {}) {
     async restoreDatabase(input) {
       calls.push(["database", input.key]);
       writeFileSync(input.destinationPath, "restored");
-      return { success: true, isolated: true, sha256: input.expectedSha256, sizeBytes: 8, integrityCheck: "ok", requiredTablesPresent: true, foreignKeyErrors: [] };
+      return { success: true, isolated: true, sha256: input.expectedSha256, sizeBytes: 8, integrityCheck: true, requiredTablesPresent: true, foreignKeyErrors: 0 };
     },
     async restoreFileSnapshot(input) {
       calls.push(["files", input.databaseBackupKey]);
@@ -110,7 +110,7 @@ test("cleans the generated workspace if any database restore fails", async () =>
   const h = harness({ restoreService: { async restoreDatabase(input) {
     if (input.key.includes("/users/")) throw new Error("database retrieval failed");
     writeFileSync(input.destinationPath, "partial");
-    return { success: true, isolated: true, sha256: input.expectedSha256, sizeBytes: 8, integrityCheck: "ok", requiredTablesPresent: true, foreignKeyErrors: [] };
+    return { success: true, isolated: true, sha256: input.expectedSha256, sizeBytes: 8, integrityCheck: true, requiredTablesPresent: true, foreignKeyErrors: 0 };
   }}});
   try {
     await assert.rejects(h.coordinator.restore({ request: h.request, authorization: h.authorization }), /database retrieval failed/);
