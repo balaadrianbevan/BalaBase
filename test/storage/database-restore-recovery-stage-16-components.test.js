@@ -181,13 +181,18 @@ test("batch validator rejects inconsistent counters", () => {
   assert.ok(result.reasons.includes("sent-count-mismatch"));
 });
 
-test("recovery gate rejects missing authorization", () => {
-  const gate =
-    new DatabaseRestoreRecoveryExecutionGate();
+test("recovery gate rejects missing authorization", async () => {
+  const gate = new DatabaseRestoreRecoveryExecutionGate({
+    authorizationVerifier: {
+      async verify(decision) {
+        return decision?.authorized === true;
+      }
+    }
+  });
 
-  const result = gate.assess({
+  const result = await gate.assess({
     explicitlyRequested: true,
-    authorization: {
+    authorizationDecision: {
       authorized: false
     },
     integrity: {
@@ -202,13 +207,18 @@ test("recovery gate rejects missing authorization", () => {
   assert.equal(result.automaticRecovery, false);
 });
 
-test("recovery gate permits consideration with all evidence", () => {
-  const gate =
-    new DatabaseRestoreRecoveryExecutionGate();
+test("recovery gate permits consideration with all evidence", async () => {
+  const gate = new DatabaseRestoreRecoveryExecutionGate({
+    authorizationVerifier: {
+      async verify(decision) {
+        return decision?.authorized === true;
+      }
+    }
+  });
 
-  const result = gate.assess({
+  const result = await gate.assess({
     explicitlyRequested: true,
-    authorization: {
+    authorizationDecision: {
       authorized: true
     },
     integrity: {
