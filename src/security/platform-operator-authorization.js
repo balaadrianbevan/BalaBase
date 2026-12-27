@@ -124,6 +124,7 @@ export class PlatformOperatorAuthorization {
         decision &&
         decision.principalId === principalId &&
         decision.action === PLATFORM_OPERATIONS.DATABASE_RESTORE &&
+        request.action === PLATFORM_OPERATIONS.DATABASE_RESTORE &&
         decision.scope === "platform" &&
         decision.operatorReference === request.operatorReference &&
         Number.isSafeInteger(decision.issuedAt) &&
