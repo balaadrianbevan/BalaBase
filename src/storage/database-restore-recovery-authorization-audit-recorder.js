@@ -50,6 +50,11 @@ export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
       if (decision[field] !== undefined) {
         const value = decision[field];
 
+        if (value === null && field === "projectId") {
+          evidence[field] = null;
+          continue;
+        }
+
         if (
           typeof value !== "string" &&
           typeof value !== "boolean" &&

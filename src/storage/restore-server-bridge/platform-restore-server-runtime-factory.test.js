@@ -23,10 +23,10 @@ test("composes durable operator authorization and platform recovery runtime", as
     ]
   });
   try {
-    assert.equal(runtime.health().healthy, true);
+    assert.equal((await runtime.health()).healthy, true);
   } finally {
     await runtime.close();
-    assert.equal(runtime.health().healthy, false);
+    assert.equal((await runtime.health()).healthy, false);
     rmSync(root, { recursive: true, force: true });
   }
 });

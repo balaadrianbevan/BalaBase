@@ -10,6 +10,7 @@ import { PlatformOperatorRestoreAuthorizationProvider } from "./platform-operato
 import { DatabaseRestoreRecoveryAuthorizationIntegrationFactory } from "./database-restore-recovery-authorization-integration-factory.js";
 import { DatabaseRestoreRecoveryPermissionPolicy } from "./database-restore-recovery-permission-policy.js";
 import { DatabaseRestoreRecoveryAuthorizationRequestValidator } from "./database-restore-recovery-authorization-request-validator.js";
+import { DatabaseRestoreRecoveryAuthorizationAuditRecorder } from "./database-restore-recovery-authorization-audit-recorder.js";
 
 async function contextFor(userId) {
   const authenticator = new BalaBaseSecurityContext({
@@ -43,9 +44,14 @@ function createIntegration() {
         return true;
       }
     },
-    auditRecorder: {
-      async record(event) { audit.push(event); }
-    },
+    auditRecorder: new DatabaseRestoreRecoveryAuthorizationAuditRecorder({
+      auditStore: {
+        async append(event) {
+          audit.push(event);
+          return { sequence: audit.length };
+        }
+      }
+    }),
     permissionPolicy: new DatabaseRestoreRecoveryPermissionPolicy({
       permissions: ["platform.database.restore"]
     }),
@@ -73,8 +79,9 @@ test("platform operator authorization passes persistent single-use lifecycle and
   assert.equal(result.projectId, null);
   assert.equal(replay.has(result.authorizationId), true);
   assert.equal(audit.length, 1);
-  assert.equal(audit[0].eventType, "restore.authorization.consumed");
-  assert.equal(audit[0].principalId, "operator-1");
+  assert.equal(audit[0].event.eventType, "restore.authorization.consumed");
+  assert.equal(audit[0].event.principalId, "operator-1");
+  assert.equal(audit[0].event.projectId, null);
 });
 
 test("platform restore request validator requires explicit null scope and confirmation", () => {
