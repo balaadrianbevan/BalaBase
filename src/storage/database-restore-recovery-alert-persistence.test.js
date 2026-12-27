@@ -68,6 +68,9 @@ function createManager(report, notifications, events) {
 }
 
 async function test(name, callback) {
+  // Each test must start from an isolated persistence state.
+  // Multiple managers inside one test still share this file.
+  rmSync(filePath, { force: true });
   await callback();
   process.stdout.write(`PASS ${name}\n`);
 }
