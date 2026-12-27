@@ -59,6 +59,7 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
 
     if (
       options.projectId !== undefined &&
+      options.projectId !== null &&
       (
         typeof options.projectId !== "string" ||
         !options.projectId.trim()
