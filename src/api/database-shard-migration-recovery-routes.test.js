@@ -31,6 +31,11 @@ import {
   PERMISSIONS
 } from "../security/permissions.js";
 
+import {
+  BalaBaseSecurityContext,
+  getTrustedUserId
+} from "../security/security-context.js";
+
 const USER_ID = "user-test-001";
 const OTHER_USER_ID = "user-test-002";
 
@@ -144,23 +149,22 @@ function createFixture(overrides = {}) {
     }
   };
 
-  const securityContext = {
-    async authenticateSession(token) {
+  const securityContext = new BalaBaseSecurityContext({
+    async validateSession(token) {
       calls.authenticateSession.push(token);
 
       if (overrides.invalidSession) {
         const error = new Error("Invalid session");
-        error.status = 401;
         error.code = "INVALID_SESSION";
         throw error;
       }
 
       return {
-        trusted: true,
-        userId: USER_ID
+        userId: USER_ID,
+        expiresAt: Date.now() + 60_000
       };
     }
-  };
+  });
 
   const projectAuthorization = {
     async requireAccess(input) {
@@ -177,8 +181,7 @@ function createFixture(overrides = {}) {
       }
 
       if (
-        !input.securityContext?.trusted ||
-        input.securityContext.userId !== USER_ID
+        getTrustedUserId(input.securityContext) !== USER_ID
       ) {
         const error = new Error("Invalid trusted identity");
         error.code = "PROJECT_ACCESS_DENIED";
@@ -210,9 +213,25 @@ function createFixture(overrides = {}) {
     }
   };
 
+  const recoveryAssessmentService = {
+    async assess({ planId, userId, projectId, actorId }) {
+      return {
+        planId,
+        userId,
+        projectId,
+        actorId,
+        outcome: "UNKNOWN",
+        assessmentOnly: true,
+        recordsModified: false,
+        routingChanged: false
+      };
+    }
+  };
+
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService,
       securityContext,
       projectAuthorization,
       auditWriter,
