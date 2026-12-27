@@ -135,7 +135,8 @@ export function createDatabaseBackupRuntime(options = {}) {
       if (typeof options.afterBackup === "function") {
         lastArtifactSnapshot = await options.afterBackup({
           backup,
-          manifestEntry
+          manifestEntry,
+          retainedEntries: manifest.listBackups()
         });
       }
     }
