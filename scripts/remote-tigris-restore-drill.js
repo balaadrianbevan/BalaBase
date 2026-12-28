@@ -32,12 +32,12 @@ async function reserveLocalPort() {
   return port;
 }
 
-async function waitForHealthyServer(baseUrl, child, getOutput) {
+async function waitForHealthyServer(baseUrl, child, getOutput, getSpawnError) {
   const deadline = Date.now() + 30000;
   let lastError = "Server did not become healthy.";
   while (Date.now() < deadline) {
-    if (child.spawnfile && spawnError) {
-      throw new Error("Restored BalaBase could not be spawned. " + getOutput());
+    if (getSpawnError()) {
+      throw new Error("Restored BalaBase could not be spawned: " + getSpawnError().message + " " + getOutput());
     }
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error("Restored BalaBase exited before becoming healthy. " + getOutput());
@@ -97,7 +97,7 @@ async function startRestoredService({ databaseDirectory, fileDirectory, root }) 
   child.on("error", error => { spawnError = error; append(error.message); });
   const getOutput = () => output;
   try {
-    const health = await waitForHealthyServer(baseUrl, child, getOutput);
+    const health = await waitForHealthyServer(baseUrl, child, getOutput, () => spawnError);
     const boundary = await fetch(baseUrl + "/api/auth/me", {
       headers: { Origin: "https://restore-drill.invalid" },
       signal: AbortSignal.timeout(5000)
