@@ -2,6 +2,9 @@ name: BalaBase Isolated Tigris Restore Drill
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - fix/phase1-normalize-nested-module-paths
 
 permissions:
   contents: read
