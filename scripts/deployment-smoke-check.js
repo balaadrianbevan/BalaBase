@@ -315,9 +315,49 @@ export async function runRemoteBackupSmokeCheck(
     fileSnapshot?.success !== true ||
     remoteSnapshot?.success !== true ||
     typeof remoteSnapshot.manifestKey !== "string" ||
+    !remoteSnapshot.manifestKey.trim() ||
     !Array.isArray(remoteSnapshot.uploaded)
   ) {
     throw remoteBackupFailure("The paired remote file-content snapshot is missing or not verified.", backups);
+  }
+
+  // A successful empty snapshot proves only that no file objects were present.
+  // The dedicated staging smoke check must prove a real file was uploaded.
+  const uploadedFiles = remoteSnapshot.uploaded;
+  const uploadedBytes = uploadedFiles.reduce((total, file) => {
+    if (
+      !file ||
+      typeof file.key !== "string" ||
+      !file.key.trim() ||
+      !Number.isSafeInteger(file.sizeBytes) ||
+      file.sizeBytes < 1 ||
+      typeof file.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(file.sha256)
+    ) {
+      throw remoteBackupFailure("The remote file snapshot contains an invalid uploaded-file record.", backups);
+    }
+    const nextTotal = total + file.sizeBytes;
+    if (!Number.isSafeInteger(nextTotal)) {
+      throw remoteBackupFailure("The remote file snapshot total size is invalid.", backups);
+    }
+    return nextTotal;
+  }, 0);
+
+  if (
+    uploadedFiles.length === 0 ||
+    !Number.isSafeInteger(fileSnapshot.totalBytes) ||
+    fileSnapshot.totalBytes < 1 ||
+    !Number.isSafeInteger(remoteSnapshot.totalBytes) ||
+    remoteSnapshot.totalBytes < 1 ||
+    !Number.isSafeInteger(remoteSnapshot.fileCount) ||
+    remoteSnapshot.fileCount !== uploadedFiles.length ||
+    fileSnapshot.totalBytes !== uploadedBytes ||
+    remoteSnapshot.totalBytes !== uploadedBytes
+  ) {
+    throw remoteBackupFailure(
+      "The remote file-content snapshot must contain at least one non-empty, checksum-identified file and matching file-count/byte totals.",
+      backups
+    );
   }
 
   return Object.freeze({
@@ -327,8 +367,8 @@ export async function runRemoteBackupSmokeCheck(
     backupSetId: backupSet.backupSetId,
     backupSetSha256: backupSet.sha256,
     targetCount,
-    fileCount: remoteSnapshot.uploaded.length,
-    totalBytes: fileSnapshot.totalBytes ?? null,
+    fileCount: uploadedFiles.length,
+    totalBytes: uploadedBytes,
     consistency: backupSet.consistency.mode,
     atomicSnapshot: false
   });
