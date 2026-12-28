@@ -253,7 +253,8 @@
     "test:postgres-adapter": "node src/storage/postgres-adapter.test.js",
     "test:database-provider-transactions": "node --test src/core/database-provider-transactions.test.js",
     "test:postgres-integration": "node --test src/storage/postgres-adapter.integration.test.js",
-    "test:postgres-file-storage-integration": "node --test src/storage/postgres-file-storage.integration.test.js"
+    "test:postgres-file-storage-integration": "node --test src/storage/postgres-file-storage.integration.test.js",
+    "migrate:file-storage:postgres": "node scripts/migrate-file-storage-to-postgres.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE",
   "engines": {
