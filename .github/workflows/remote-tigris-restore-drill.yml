@@ -6,6 +6,7 @@ on:
     branches:
       - fix/phase1-normalize-nested-module-paths
       - fix/phase1-measured-recovery-slo
+      - fix/remote-only-file-content-storage
 
 permissions:
   contents: read
