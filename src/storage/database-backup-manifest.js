@@ -25,6 +25,7 @@ import {
 
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   verifySQLiteBackup
@@ -61,6 +62,27 @@ function readJson(path) {
   return parsed;
 }
 
+function readRecoveryWatermark(backupPath) {
+  const database = new DatabaseSync(backupPath, { readOnly: true });
+  try {
+    const table = database.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+    ).get("balabase_recovery_watermark");
+    if (!table) return null;
+    const row = database.prepare(
+      "SELECT committed_sequence, last_transaction_id, committed_at FROM balabase_recovery_watermark WHERE singleton_id = 1"
+    ).get();
+    if (!row || !Number.isSafeInteger(row.committed_sequence) || row.committed_sequence < 0 ||
+        (row.last_transaction_id !== null && typeof row.last_transaction_id !== "string") ||
+        (row.committed_at !== null && !validDate(row.committed_at)) ||
+        (row.committed_sequence === 0 && (row.last_transaction_id !== null || row.committed_at !== null)) ||
+        (row.committed_sequence > 0 && (!row.last_transaction_id || !validDate(row.committed_at)))) {
+      throw new Error("Backup contains an invalid committed-write recovery watermark.");
+    }
+    return Object.freeze({ version: 1, sequence: row.committed_sequence,
+      lastTransactionId: row.last_transaction_id ?? null, committedAt: row.committed_at ?? null });
+  } finally { database.close(); }
+}
 function writeJsonAtomically(path, value) {
   const directory = dirname(path);
 
@@ -203,6 +225,8 @@ export class DatabaseBackupManifest {
       );
     }
 
+    const recoveryWatermark = readRecoveryWatermark(backupPath);
+
     const entry = {
       id: randomUUID(),
       backupPath,
@@ -218,7 +242,8 @@ export class DatabaseBackupManifest {
       sourcePath:
         typeof options.sourcePath === "string"
           ? resolve(options.sourcePath)
-          : null
+          : null,
+      ...(recoveryWatermark ? { recoveryWatermark } : {})
     };
 
     manifest.backups.push(entry);
