@@ -587,7 +587,8 @@ if (remoteRestoreEnabled) {
 const fileStorageBackupService = new DatabaseFileStorageBackupService({
   storagePath: FILES_STORAGE_PATH,
   backupDirectory:
-    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups"
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+  contentStore: fileContentStorage
 });
 
 // A private, quota-accounted fixture makes staging prove a non-empty file
@@ -674,7 +675,7 @@ const databaseBackupTargets = [
     adapter: { database: rawFileStorage.database },
     sourcePath: FILES_DATABASE_PATH,
     afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
-      const snapshot = fileStorageBackupService.createSnapshot({
+      const snapshot = await fileStorageBackupService.createSnapshot({
         databaseBackupPath: backup.backupPath,
         databaseBackupSha256: backup.sha256,
         snapshotId: manifestEntry.id

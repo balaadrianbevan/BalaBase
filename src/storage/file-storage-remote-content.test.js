@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { BalaBaseFileStorage } from "./file-storage.js";
 
-test("uses verified remote bytes while retaining the local snapshot mirror", async () => {
+test("uses verified remote bytes without writing a local content mirror", async () => {
   const root = mkdtempSync(join(tmpdir(), "balabase-remote-files-"));
   const objects = new Map();
   const contentStore = {
@@ -32,6 +32,8 @@ test("uses verified remote bytes while retaining the local snapshot mirror", asy
     const storedName = storage.database.prepare(
       "SELECT stored_name FROM stored_files WHERE id = ?"
     ).get(uploaded.id).stored_name;
+    assert.equal(existsSync(storage.getStoredPath(storedName)), false);
+    assert.equal(existsSync(join(root, "content")), false);
     assert.deepEqual((await storage.download("owner-1", "project-1", uploaded.id)).data, source);
     assert.equal(createHash("sha256").update(objects.get(storedName)).digest("hex"),
       createHash("sha256").update(source).digest("hex"));
@@ -60,6 +62,7 @@ test("rolls back the local copy when the remote write fails", async () => {
       contentType: "text/plain", data: Buffer.from("content")
     }), /remote unavailable/);
     assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM stored_files").get().count, 0);
+    assert.equal(existsSync(join(root, "content")), false);
   } finally {
     storage.close();
     rmSync(root, { recursive: true, force: true });

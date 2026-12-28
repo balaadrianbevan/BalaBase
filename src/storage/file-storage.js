@@ -210,27 +210,30 @@ export class BalaBaseFileStorage {
 
     const now = new Date().toISOString();
 
-    await mkdir(this.storagePath, {
-      recursive: true,
-      mode: 0o700
-    });
-
     let fileWritten = false;
     let remoteObjectWritten = false;
     const normalizedContentType = this.validateContentType(contentType);
 
     try {
-      await writeFile(temporaryPath, data, {
-        flag: "wx",
-        mode: 0o600
-      });
-
-      await rename(temporaryPath, finalPath);
-      fileWritten = true;
-
       if (this.contentStore) {
-        await this.contentStore.putObject({ storedName, body: data, contentType: normalizedContentType });
+        // Remote content is authoritative; do not depend on ephemeral local disk.
+        await this.contentStore.putObject({
+          storedName,
+          body: data,
+          contentType: normalizedContentType
+        });
         remoteObjectWritten = true;
+      } else {
+        await mkdir(this.storagePath, {
+          recursive: true,
+          mode: 0o700
+        });
+        await writeFile(temporaryPath, data, {
+          flag: "wx",
+          mode: 0o600
+        });
+        await rename(temporaryPath, finalPath);
+        fileWritten = true;
       }
 
       if (this.metadataStore) {

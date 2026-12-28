@@ -51,10 +51,10 @@ function createFixture() {
 }
 
 
-test("creates and verifies a file snapshot from database metadata", () => {
+test("creates and verifies a file snapshot from database metadata", async () => {
   const f = createFixture();
   try {
-    const result = f.service.createSnapshot({
+    const result = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -68,14 +68,41 @@ test("creates and verifies a file snapshot from database metadata", () => {
 });
 
 
-test("restores a verified file snapshot into a new isolated directory", () => {
+test("snapshots remote-only file content without a local source copy", async () => {
+  const f = createFixture();
+  try {
+    rmSync(join(f.storagePath, f.storedName));
+    const service = new DatabaseFileStorageBackupService({
+      storagePath: f.storagePath,
+      backupDirectory: f.backupDirectory,
+      contentStore: {
+        async getObject({ storedName }) {
+          assert.equal(storedName, f.storedName);
+          return Buffer.from(f.data);
+        }
+      }
+    });
+    const snapshot = await service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.digest,
+      snapshotId: randomUUID()
+    });
+    assert.equal(existsSync(join(f.storagePath, f.storedName)), false);
+    assert.equal(service.verifySnapshot(snapshot.directoryPath).valid, true);
+    assert.deepEqual(readFileSync(join(snapshot.directoryPath, f.storedName)), f.data);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("restores a verified file snapshot into a new isolated directory", async () => {
   const f = createFixture();
   const restoreParent = join(f.root, "restore-targets");
   const destination = join(restoreParent, "restored-files");
   mkdirSync(restoreParent);
 
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -98,7 +125,7 @@ test("restores a verified file snapshot into a new isolated directory", () => {
   }
 });
 
-test("refuses to restore over an existing destination", () => {
+test("refuses to restore over an existing destination", async () => {
   const f = createFixture();
   const restoreParent = join(f.root, "restore-targets");
   const destination = join(restoreParent, "restored-files");
@@ -106,7 +133,7 @@ test("refuses to restore over an existing destination", () => {
   mkdirSync(destination);
 
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -120,10 +147,10 @@ test("refuses to restore over an existing destination", () => {
   }
 });
 
-test("rejects a restore destination that overlaps source or backup storage", () => {
+test("rejects a restore destination that overlaps source or backup storage", async () => {
   const f = createFixture();
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -141,14 +168,14 @@ test("rejects a restore destination that overlaps source or backup storage", () 
   }
 });
 
-test("refuses a tampered snapshot before creating the restore destination", () => {
+test("refuses a tampered snapshot before creating the restore destination", async () => {
   const f = createFixture();
   const restoreParent = join(f.root, "restore-targets");
   const destination = join(restoreParent, "restored-files");
   mkdirSync(restoreParent);
 
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -164,11 +191,11 @@ test("refuses a tampered snapshot before creating the restore destination", () =
   }
 });
 
-test("fails closed when a database-referenced file is missing", () => {
+test("fails closed when a database-referenced file is missing", async () => {
   const f = createFixture();
   try {
     rmSync(join(f.storagePath, f.storedName));
-    assert.throws(() => f.service.createSnapshot({
+    await assert.rejects(f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -178,10 +205,10 @@ test("fails closed when a database-referenced file is missing", () => {
   }
 });
 
-test("rejects a database backup hash mismatch", () => {
+test("rejects a database backup hash mismatch", async () => {
   const f = createFixture();
   try {
-    assert.throws(() => f.service.createSnapshot({
+    await assert.rejects(f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: "0".repeat(64),
       snapshotId: randomUUID()
@@ -192,10 +219,10 @@ test("rejects a database backup hash mismatch", () => {
 });
 
 
-test("detects modified snapshot contents", () => {
+test("detects modified snapshot contents", async () => {
   const f = createFixture();
   try {
-    const result = f.service.createSnapshot({
+    const result = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
@@ -210,10 +237,10 @@ test("detects modified snapshot contents", () => {
   }
 });
 
-test("prunes snapshot directories no longer referenced by retained database manifests", () => {
+test("prunes snapshot directories no longer referenced by retained database manifests", async () => {
   const f = createFixture();
   try {
-    const result = f.service.createSnapshot({
+    const result = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.digest,
       snapshotId: randomUUID()
