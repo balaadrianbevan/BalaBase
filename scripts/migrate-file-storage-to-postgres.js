@@ -46,6 +46,10 @@ const quotaTables = [
   "project_file_quotas","project_file_usage","owner_file_quotas","file_upload_reservations"
 ];
 const quotaRows = Object.fromEntries(quotaTables.map(name=>[name,readRows(quotaDb,name)]));
+const reservationColumns=quotaDb.prepare("PRAGMA table_info(file_upload_reservations)").all();
+if(!reservationColumns.some(column=>column.name==="expires_at") ||
+  quotaRows.file_upload_reservations.some(row=>!row.expires_at))
+  throw new Error("SQLite upload reservations must have valid expiry timestamps before migration.");
 
 // Refuse to copy inconsistent accounting. Reconcile SQLite usage before
 // migration rather than carrying hidden quota drift into the new provider.
@@ -82,6 +86,10 @@ for (const [key,usage] of usageByProject) {
   const reserved=reservedByProject.get(key)||{bytes:0,files:0};
   if(Number(usage.reserved_bytes)!==reserved.bytes||Number(usage.reserved_files)!==reserved.files)
     throw new Error("SQLite reservation rows and reserved quota totals disagree; reconcile before migration.");
+}
+for (const key of reservedByProject.keys()) {
+  if(!usageByProject.has(key))
+    throw new Error("SQLite reservation rows reference a project with no usage row; reconcile before migration.");
 }
 const poolClient = await pool.connect();
 let began = false;
