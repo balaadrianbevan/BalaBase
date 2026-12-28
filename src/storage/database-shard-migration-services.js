@@ -44,6 +44,10 @@ import {
 } from "./database-shard-migration-history.js";
 
 import {
+  DatabaseShardMigrationExecutionCoordinator
+} from "./database-shard-migration-execution-coordinator.js";
+
+import {
   DatabaseShardMigrationHistoryIntegration
 } from "./database-shard-migration-history-integration.js";
 
@@ -99,6 +103,8 @@ export function createDatabaseShardMigrationServices(
     sourceDatabasePath,
     historyDatabasePath =
       "./data/balabase-migration-history.sqlite",
+    executionCoordinatorDatabasePath =
+      `${historyDatabasePath}.execution.sqlite`,
     securityContext,
     projectAuthorization,
     auditWriter,
@@ -168,6 +174,7 @@ export function createDatabaseShardMigrationServices(
   let shardedAdapter = null;
   let migrationExecutor = null;
   let historyStore = null;
+  let executionCoordinator = null;
   let historyIntegration = null;
   let migrationMonitor = null;
 
@@ -275,6 +282,31 @@ export function createDatabaseShardMigrationServices(
       });
 
     /*
+     * Durable execution ownership.
+     *
+     * Keep claims and fencing epochs in a separate persistent
+     * SQLite database so process restarts cannot silently forget
+     * an active migration owner.
+     */
+
+    if (
+      typeof executionCoordinatorDatabasePath !== "string" ||
+      !executionCoordinatorDatabasePath.trim() ||
+      resolve(executionCoordinatorDatabasePath) ===
+        resolve(historyDatabasePath)
+    ) {
+      throw new DatabaseShardMigrationServicesError(
+        "A separate persistent execution coordinator database path is required.",
+        "EXECUTION_COORDINATOR_PATH_REQUIRED"
+      );
+    }
+
+    executionCoordinator =
+      new DatabaseShardMigrationExecutionCoordinator({
+        databasePath: executionCoordinatorDatabasePath
+      });
+
+    /*
      * Persistent history integration.
      */
 
@@ -282,7 +314,8 @@ export function createDatabaseShardMigrationServices(
       new DatabaseShardMigrationHistoryIntegration({
         migrationManager,
         migrationExecutor,
-        historyStore
+        historyStore,
+        coordinator: executionCoordinator
       });
 
     /*
@@ -433,6 +466,7 @@ export function createDatabaseShardMigrationServices(
 
       historyIntegration.close();
       migrationExecutor.close();
+      executionCoordinator.close();
       historyStore.close();
 
       const adapterResult =
@@ -453,10 +487,46 @@ export function createDatabaseShardMigrationServices(
       };
     }
 
+    const backupTargets = [
+      {
+        id: "migration-history",
+        adapter: { database: historyStore.database },
+        sourcePath: historyDatabasePath,
+        requiredTables: [
+          "shard_migration_history",
+          "shard_migration_recovery_claims",
+          "shard_migration_recovery_events"
+        ]
+      },
+      {
+        id: "migration-execution",
+        adapter: { database: executionCoordinator.database },
+        sourcePath: executionCoordinatorDatabasePath,
+        requiredTables: [
+          "shard_migration_execution_epochs",
+          "shard_migration_execution_claims",
+          "shard_migration_execution_completions"
+        ]
+      },
+      ...shards
+        .filter(shard => shard.id !== trustedSourceId)
+        .map((shard, index) => ({
+          id: `shard-${index + 1}`,
+          adapter: shardedAdapter.adapters.get(shard.id),
+          sourcePath: shard.databasePath,
+          requiredTables: [
+            "database_collections",
+            "database_records"
+          ]
+        }))
+    ];
+
     return Object.freeze({
       handler: migrationHandler,
 
       monitor: migrationMonitor,
+
+      backupTargets,
 
       getStatus,
       checkConnection,
@@ -477,6 +547,7 @@ export function createDatabaseShardMigrationServices(
     closeQuietly(migrationMonitor);
     closeQuietly(historyIntegration);
     closeQuietly(migrationExecutor);
+    closeQuietly(executionCoordinator);
     closeQuietly(historyStore);
     closeQuietly(shardedAdapter);
 

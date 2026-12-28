@@ -23,7 +23,39 @@
  */
 
 import { createServer } from "node:http";
+import { Pool } from "pg";
+import { PostgresStorageAdapter } from "../storage/postgres-adapter.js";
 import process from "node:process";
+import { createHash } from "node:crypto";
+
+import { createDatabaseBackupSuite } from "../storage/database-backup-suite.js";
+import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
+import { TigrisObjectStorage } from "../storage/tigris-object-storage.js";
+
+import {
+  RestoreServerRuntimeFactory
+} from "../storage/restore-server-bridge/restore-server-runtime-factory.js";
+
+import {
+  createRestoreServerRegistration
+} from "../storage/restore-server-bridge/restore-server-registration.js";
+
+import {
+  BalaBaseRestoreRateLimit
+} from "../security/restore-rate-limit.js";
+
+import {
+  PlatformRestoreServerRuntimeFactory
+} from "../storage/restore-server-bridge/platform-restore-server-runtime-factory.js";
+
+import {
+  createPlatformRestoreServerRegistration
+} from "../storage/restore-server-bridge/platform-restore-server-registration.js";
+
+import {
+  parsePlatformOperatorIds
+} from "../security/platform-operator-authorization.js";
+
 
 import {
   BalaBaseAuthenticationSystem
@@ -48,6 +80,11 @@ import {
 import {
   BalaBaseFileStorageQuota
 } from "../storage/file-storage-quota.js";
+
+import {
+  PostgresFileMetadataStore,
+  PostgresFileStorageQuota
+} from "../storage/postgres-file-storage.js";
 
 import {
   createQuotaEnforcedFileStorage
@@ -80,6 +117,12 @@ import {
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
 
+// Expose only a validated commit identifier; never expose the environment.
+const deploymentCommitSha =
+  /^[0-9a-f]{40}$/i.test(process.env.RENDER_GIT_COMMIT || "")
+    ? process.env.RENDER_GIT_COMMIT.toLowerCase()
+    : null;
+
 const ALLOWED_ORIGIN =
   process.env.BALABASE_ALLOWED_ORIGIN;
 
@@ -89,6 +132,14 @@ const secureCookies =
 const DATABASE_PATH =
   process.env.BALABASE_DATABASE_PATH ||
   "./data/balabase-database.sqlite";
+
+const USER_DATABASE_PATH =
+  process.env.BALABASE_USERS_DATABASE_PATH ||
+  "./data/balabase-users.sqlite";
+
+const SESSION_DATABASE_PATH =
+  process.env.BALABASE_SESSIONS_DATABASE_PATH ||
+  "./data/balabase-sessions.sqlite";
 
 const PROJECTS_PATH =
   process.env.BALABASE_PROJECTS_PATH ||
@@ -195,6 +246,8 @@ if (migrationConfigurationRequested) {
 
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
+    userDatabase: USER_DATABASE_PATH,
+    sessionDatabase: SESSION_DATABASE_PATH,
     projectDatabase: PROJECTS_PATH
   });
 
@@ -207,33 +260,141 @@ const authenticationSystem =
  * SQLite remains the initial supported provider.
  */
 
+const configuredStorageProvider =
+  process.env.BALABASE_STORAGE_PROVIDER || "sqlite";
+
+// Keep PostgreSQL runtime disabled until the complete platform data set,
+// file objects, and recovery pipeline can be switched as one verified unit.
+if (configuredStorageProvider === "postgres") {
+  throw new Error(
+    "PostgreSQL runtime activation is blocked in every environment until all platform stores, file objects, backup/restore, and isolated recovery verification are complete. The PostgreSQL adapters and migration tooling may be exercised only by their isolated tests and migration utilities."
+  );
+}
+
+const providerFactories = {};
+
+let providerMetadata;
+
+if (configuredStorageProvider === "postgres") {
+  providerFactories.postgres = () => {
+    const connectionString =
+      process.env.BALABASE_POSTGRES_URL;
+
+    if (
+      typeof connectionString !== "string" ||
+      !connectionString.trim()
+    ) {
+      throw new Error(
+        "BALABASE_POSTGRES_URL is required when PostgreSQL storage is selected."
+      );
+    }
+
+    const poolMax = Number(
+      process.env.BALABASE_POSTGRES_POOL_MAX || 5
+    );
+
+    if (
+      !Number.isInteger(poolMax) ||
+      poolMax < 1 ||
+      poolMax > 20
+    ) {
+      throw new Error(
+        "BALABASE_POSTGRES_POOL_MAX must be an integer from 1 to 20."
+      );
+    }
+
+    const pool = new Pool({
+      connectionString,
+      max: poolMax,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
+      // TLS cannot be disabled in production.
+      ssl: process.env.NODE_ENV !== "production" &&
+        process.env.BALABASE_POSTGRES_SSL === "false"
+          ? false
+          : { rejectUnauthorized: true }
+    });
+
+    const schemaName =
+      process.env.BALABASE_POSTGRES_SCHEMA || "balabase";
+
+    return new PostgresStorageAdapter({
+      pool,
+      schemaName
+    });
+  };
+
+  providerMetadata = {
+    name: "BalaBase PostgreSQL Storage",
+    version: "1.0.0",
+    capabilities: {
+      transactions: true,
+      atomicBatch: false,
+      replication: false,
+      sharding: false,
+      snapshots: false,
+      durableWrites: false
+    }
+  };
+}
+
 const databaseRuntime =
   createDatabaseStorageRuntime({
-    providerType:
-      process.env.BALABASE_STORAGE_PROVIDER,
-
+    providerType: configuredStorageProvider,
     providerId:
       process.env.BALABASE_STORAGE_PROVIDER_ID,
-
-    databasePath: DATABASE_PATH
+    databasePath: DATABASE_PATH,
+    providerFactories,
+    providerMetadata
   });
 
 const database = databaseRuntime.database;
 
+console.log(
+  `Core database storage provider: ${configuredStorageProvider}`
+);
+
+if (configuredStorageProvider === "postgres") {
+  console.warn(
+    "PostgreSQL currently backs only the core collections/records database. Authentication, sessions, projects, migration audit, and file contents remain on their configured local stores; PostgreSQL file metadata and quota stores are enabled in non-production PostgreSQL mode. Platform-wide durable-storage acceptance is not complete."
+  );
+}
+
 // FILE STORAGE
+
+const postgresFilePool =
+  configuredStorageProvider === "postgres"
+    ? databaseRuntime.provider.pool
+    : null;
+
+const postgresSchemaName =
+  process.env.BALABASE_POSTGRES_SCHEMA || "balabase";
+
+const postgresFileMetadataStore = postgresFilePool
+  ? new PostgresFileMetadataStore({
+      pool: postgresFilePool,
+      schemaName: postgresSchemaName
+    })
+  : null;
 
 const rawFileStorage =
   new BalaBaseFileStorage({
     databasePath: FILES_DATABASE_PATH,
-    storagePath: FILES_STORAGE_PATH
+    storagePath: FILES_STORAGE_PATH,
+    metadataStore: postgresFileMetadataStore
   });
 
 // FILE STORAGE QUOTAS
 
 const fileStorageQuota =
-  new BalaBaseFileStorageQuota({
-    databasePath: FILE_QUOTAS_DATABASE_PATH
-  });
+  postgresFilePool
+    ? new PostgresFileStorageQuota({
+        pool: postgresFilePool,
+        schemaName: postgresSchemaName
+      })
+    : new BalaBaseFileStorageQuota({
+        databasePath: FILE_QUOTAS_DATABASE_PATH
+      });
 
 const fileStorage =
   createQuotaEnforcedFileStorage({
@@ -350,6 +511,296 @@ if (migrationConfigurationRequested) {
   );
 }
 
+// OPTIONAL DURABLE S3-COMPATIBLE BACKUP STORAGE (TIGRIS)
+const backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);
+
+const remoteRestoreEnabled =
+  process.env.BALABASE_REMOTE_RESTORE_ENABLED === "true";
+
+if (remoteRestoreEnabled && !backupObjectStorage) {
+  throw new Error(
+    "Remote restore requires the Tigris backup storage provider."
+  );
+}
+
+if (
+  remoteRestoreEnabled &&
+  secureCookies &&
+  (
+    !process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+    process.env.BALABASE_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT !== "true"
+  )
+) {
+  throw new Error(
+    "Production remote restore requires an explicitly configured persistent authorization database path and storage acknowledgement."
+  );
+}
+
+const restoreRuntime = remoteRestoreEnabled
+  ? RestoreServerRuntimeFactory.create({
+      objectStorage: backupObjectStorage,
+      securityContextAuthenticator,
+      projectAuthorization,
+      allowedOrigin: ALLOWED_ORIGIN,
+      secureCookies,
+      authorizationDatabasePath:
+        process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+        "./data/balabase-restore-authorization.sqlite",
+      workspaceDirectory:
+        process.env.BALABASE_RESTORE_WORKSPACE_DIRECTORY ||
+        "./data/restore-workspaces",
+      isProduction: secureCookies,
+      isPersistent:
+        process.env.BALABASE_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT === "true",
+      maximumBodyBytes: 65536
+    })
+  : null;
+
+const restoreServerRegistration = createRestoreServerRegistration({
+  enabled: remoteRestoreEnabled,
+  runtime: restoreRuntime,
+  rateLimiter: new BalaBaseRestoreRateLimit()
+});
+
+if (remoteRestoreEnabled) {
+  await restoreServerRegistration.start();
+}
+
+// VERIFIED UPLOADED FILE CONTENT SNAPSHOTS
+const fileStorageBackupService = new DatabaseFileStorageBackupService({
+  storagePath: FILES_STORAGE_PATH,
+  backupDirectory:
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups"
+});
+
+// A private, quota-accounted fixture makes staging prove a non-empty file
+// backup on every fresh service filesystem. It is removed only after the
+// paired Tigris backup set and every file object pass read-after-write checks.
+const BACKUP_SMOKE_FIXTURE_ENABLED =
+  process.env.BALABASE_BACKUP_FILE_SMOKE_FIXTURE === "true";
+const BACKUP_SMOKE_FIXTURE_OWNER = "balabase-system-backup-smoke";
+const BACKUP_SMOKE_FIXTURE_PROJECT = "balabase-system-backup-smoke";
+const BACKUP_SMOKE_FIXTURE_CONTENT = Buffer.from(
+  "BalaBase Phase 1 remote file-backup verification fixture.\\n"
+);
+let backupSmokeFixture = null;
+
+if (BACKUP_SMOKE_FIXTURE_ENABLED) {
+  if (!backupObjectStorage) {
+    throw new Error(
+      "The file-backup smoke fixture requires configured remote object storage."
+    );
+  }
+
+  // Remove only stale records in this reserved internal namespace.
+  for (const existing of fileStorage.listFiles(
+    BACKUP_SMOKE_FIXTURE_OWNER,
+    BACKUP_SMOKE_FIXTURE_PROJECT
+  )) {
+    const removed = await fileStorage.deleteFile(
+      BACKUP_SMOKE_FIXTURE_OWNER,
+      BACKUP_SMOKE_FIXTURE_PROJECT,
+      existing.id
+    );
+    if (removed?.success !== true) {
+      throw new Error("A stale file-backup smoke fixture could not be removed.");
+    }
+  }
+
+  const file = await fileStorage.upload({
+    ownerId: BACKUP_SMOKE_FIXTURE_OWNER,
+    projectId: BACKUP_SMOKE_FIXTURE_PROJECT,
+    filename: "balabase-backup-verification.txt",
+    contentType: "text/plain",
+    data: BACKUP_SMOKE_FIXTURE_CONTENT
+  });
+  const stored = rawFileStorage.database.prepare(
+    "SELECT stored_name FROM stored_files WHERE id = ?"
+  ).get(file.id);
+  if (!stored || typeof stored.stored_name !== "string") {
+    throw new Error("The uploaded file-backup smoke fixture metadata is unavailable.");
+  }
+  backupSmokeFixture = Object.freeze({
+    id: file.id,
+    storedName: stored.stored_name,
+    sizeBytes: BACKUP_SMOKE_FIXTURE_CONTENT.length,
+    sha256: createHash("sha256")
+      .update(BACKUP_SMOKE_FIXTURE_CONTENT)
+      .digest("hex")
+  });
+}
+
+// VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
+const databaseBackupTargets = [
+  {
+    id: "core",
+    adapter: databaseRuntime.provider,
+    sourcePath: DATABASE_PATH
+  },
+  {
+    id: "users",
+    adapter: { database: authenticationSystem.userStore.db },
+    sourcePath: USER_DATABASE_PATH
+  },
+  {
+    id: "sessions",
+    adapter: { database: authenticationSystem.sessionStore.db },
+    sourcePath: SESSION_DATABASE_PATH
+  },
+  {
+    id: "projects",
+    adapter: { database: authenticationSystem.projectStore.db },
+    sourcePath: PROJECTS_PATH
+  },
+  {
+    id: "file-metadata",
+    adapter: { database: rawFileStorage.database },
+    sourcePath: FILES_DATABASE_PATH,
+    afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
+      const snapshot = fileStorageBackupService.createSnapshot({
+        databaseBackupPath: backup.backupPath,
+        databaseBackupSha256: backup.sha256,
+        snapshotId: manifestEntry.id
+      });
+      const remoteSnapshot = backupObjectStorage
+        ? await fileStorageBackupService.uploadSnapshot({
+            directoryPath: snapshot.directoryPath,
+            objectStorage: backupObjectStorage,
+            databaseBackupKey: backup.remoteObject?.key
+          })
+        : null;
+      let smokeFixtureProof = null;
+      if (backupSmokeFixture) {
+        const uploadedFixture = remoteSnapshot?.uploaded?.find(item =>
+          item.key.endsWith("/" + backupSmokeFixture.storedName)
+        );
+        if (!uploadedFixture ||
+            uploadedFixture.sizeBytes !== backupSmokeFixture.sizeBytes ||
+            uploadedFixture.sha256 !== backupSmokeFixture.sha256) {
+          throw new Error(
+            "The staging file-backup fixture was not included in the remote snapshot with its expected size and SHA-256."
+          );
+        }
+        smokeFixtureProof = Object.freeze({
+          verified: true,
+          key: uploadedFixture.key,
+          sizeBytes: uploadedFixture.sizeBytes,
+          sha256: uploadedFixture.sha256
+        });
+      }
+      fileStorageBackupService.pruneSnapshots({
+        retainedSnapshotIds: retainedEntries.map(entry => entry.id)
+      });
+      return {
+        ...snapshot,
+        remoteSnapshot,
+        ...(smokeFixtureProof ? { smokeFixture: smokeFixtureProof } : {})
+      };
+    }
+  },
+  {
+    id: "file-quotas",
+    adapter: { database: fileStorageQuota.database },
+    sourcePath: FILE_QUOTAS_DATABASE_PATH
+  },
+  {
+    id: "migration-audit",
+    adapter: { database: migrationRecoveryAuditStore.database },
+    sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
+  },
+  ...(migrationServices?.backupTargets ?? [])
+];
+
+const databaseBackupSuite = createDatabaseBackupSuite({
+  backupDirectory:
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+  objectStorage: backupObjectStorage,
+  targets: databaseBackupTargets,
+  afterSuccessfulRun: async ({ backupSet }) => {
+    if (!backupSmokeFixture) return;
+    const proof = backupSet?.fileSnapshot?.smokeFixture;
+    if (proof?.verified !== true ||
+        proof.sizeBytes !== backupSmokeFixture.sizeBytes ||
+        proof.sha256 !== backupSmokeFixture.sha256) {
+      throw new Error(
+        "The file-backup smoke fixture cannot be cleaned up before its remote proof is verified."
+      );
+    }
+    const removed = await fileStorage.deleteFile(
+      BACKUP_SMOKE_FIXTURE_OWNER,
+      BACKUP_SMOKE_FIXTURE_PROJECT,
+      backupSmokeFixture.id
+    );
+    if (removed?.success !== true) {
+      throw new Error("The verified file-backup smoke fixture could not be cleaned up.");
+    }
+    backupSmokeFixture = null;
+  }
+});
+
+const platformRestoreEnabled =
+  process.env.BALABASE_PLATFORM_RESTORE_ENABLED === "true";
+
+if (platformRestoreEnabled && !backupObjectStorage) {
+  throw new Error("Platform-wide restore requires configured remote backup storage.");
+}
+
+if (
+  platformRestoreEnabled &&
+  secureCookies &&
+  (
+    !process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+    process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT !== "true"
+  )
+) {
+  throw new Error("Production platform restore requires a persistent authorization database path and explicit persistence acknowledgement.");
+}
+
+let platformRestoreRuntime = null;
+if (platformRestoreEnabled) {
+  const requiredTablesByTarget = {
+    core: ["database_collections", "database_records"],
+    users: ["users"],
+    sessions: ["sessions"],
+    projects: ["projects", "project_members"],
+    "file-metadata": ["stored_files"],
+    "file-quotas": [
+      "project_file_quotas",
+      "project_file_usage",
+      "owner_file_quotas",
+      "file_upload_reservations"
+    ],
+    "migration-audit": ["database_shard_migration_recovery_audit"]
+  };
+  const platformRestoreTargets = databaseBackupTargets.map(target => ({
+    id: target.id,
+    requiredTables: target.requiredTables ?? requiredTablesByTarget[target.id] ?? []
+  }));
+  platformRestoreRuntime = PlatformRestoreServerRuntimeFactory.create({
+    objectStorage: backupObjectStorage,
+    securityContextAuthenticator,
+    allowedOrigin: ALLOWED_ORIGIN,
+    secureCookies,
+    isProduction: secureCookies,
+    isPersistent: process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT === "true",
+    authorizationDatabasePath:
+      process.env.BALABASE_PLATFORM_RESTORE_AUTHORIZATION_DATABASE_PATH ||
+      "./data/balabase-platform-restore-authorization.sqlite",
+    workspaceDirectory:
+      process.env.BALABASE_PLATFORM_RESTORE_WORKSPACE_DIRECTORY ||
+      "./data/platform-restore-workspaces",
+    operatorIds: parsePlatformOperatorIds(process.env.BALABASE_PLATFORM_OPERATOR_IDS),
+    targets: platformRestoreTargets,
+    maximumBodyBytes: 65536
+  });
+}
+
+const platformRestoreServerRegistration = createPlatformRestoreServerRegistration({
+  enabled: platformRestoreEnabled,
+  runtime: platformRestoreRuntime,
+  rateLimiter: new BalaBaseRestoreRateLimit()
+});
+
 let shuttingDown = false;
 
 function sendJSON(
@@ -458,22 +909,19 @@ const server = createServer(
             authenticationStatus,
             databaseStatus,
             auditStatus,
-            migrationConnectionStatus
+            migrationConnectionStatus,
+            fileStatus,
+            quotaStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
             migrationRecoveryAuditStore.checkConnection(),
-
             migrationServices
               ? migrationServices.checkConnection()
-              : Promise.resolve(null)
+              : Promise.resolve(null),
+            fileStorage.checkConnection(),
+            fileStorageQuota.checkConnection()
           ]);
-
-          const fileStatus =
-            fileStorage.checkConnection();
-
-          const quotaStatus =
-            fileStorageQuota.checkConnection();
 
           const auditConnected =
             isAuditStoreHealthy(auditStatus);
@@ -487,13 +935,23 @@ const server = createServer(
               ? migrationServices.getStatus()
               : null;
 
+          const backupStatus = databaseBackupSuite.getStatus();
+
+          const restoreStatus =
+            await restoreServerRegistration.health();
+
+          const platformRestoreStatus =
+            await platformRestoreServerRegistration.health();
+
           const healthy =
             authenticationStatus.success === true &&
             databaseStatus.connected === true &&
             fileStatus.connected === true &&
             quotaStatus === true &&
             auditConnected &&
-            migrationConnected;
+            migrationConnected &&
+            (restoreStatus === null || restoreStatus.healthy === true) &&
+            (platformRestoreStatus === null || platformRestoreStatus.healthy === true);
 
           sendJSON(
             response,
@@ -504,6 +962,24 @@ const server = createServer(
               status: healthy
                 ? "operational"
                 : "degraded",
+
+              deployment: {
+                commitSha: deploymentCommitSha
+              },
+
+              backups: {
+                ...backupStatus
+              },
+
+              remoteRestore: {
+                enabled: remoteRestoreEnabled,
+                ...(restoreStatus ? restoreStatus : {})
+              },
+
+              platformRestore: {
+                enabled: platformRestoreEnabled,
+                ...(platformRestoreStatus ? platformRestoreStatus : {})
+              },
 
               databases: {
                 users: authenticationStatus.users,
@@ -682,6 +1158,23 @@ const server = createServer(
         return;
       }
 
+      // REMOTE DATABASE RESTORE API (before general database routing)
+      // Let the exact route matcher decide whether this request is ours.
+      // Unmatched paths must continue to normal database routing/404 handling.
+      const platformRestoreRouteHandled =
+        await platformRestoreServerRegistration.handle(request, response);
+
+      if (platformRestoreRouteHandled) {
+        return;
+      }
+
+      const restoreRouteHandled =
+        await restoreServerRegistration.handle(request, response);
+
+      if (restoreRouteHandled) {
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -758,6 +1251,21 @@ async function shutdown(signal) {
      */
 
     const services = [
+      [
+        "Platform restore runtime",
+        () => platformRestoreServerRegistration.close()
+      ],
+
+      [
+        "Remote restore runtime",
+        () => restoreServerRegistration.close()
+      ],
+
+      [
+        "Database backup suite",
+        () => databaseBackupSuite.close()
+      ],
+
       [
         "Database shard migration services",
         () => migrationServices?.close()
@@ -860,6 +1368,17 @@ server.listen(PORT, HOST, () => {
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
+  console.log(
+    remoteRestoreEnabled
+      ? "Project-scoped Tigris remote restore API: Active"
+      : "Project-scoped Tigris remote restore API: Disabled"
+  );
+
+  console.log(
+    platformRestoreEnabled
+      ? "Platform operator database restore API: Active"
+      : "Platform operator database restore API: Disabled"
+  );
 
   console.log("Project authorization: Active");
 
@@ -883,6 +1402,12 @@ server.listen(PORT, HOST, () => {
     migrationServices
       ? "Database shard migration API: Active"
       : "Database shard migration API: Disabled"
+  );
+
+  console.log(
+    databaseBackupSuite.start()
+      ? "Database backup suite: Active"
+      : "Database backup suite: Disabled"
   );
 
   console.log("------------------------------------");

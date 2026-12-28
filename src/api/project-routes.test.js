@@ -9,6 +9,10 @@
 
 import assert from "node:assert/strict";
 import { createProjectRoutes } from "./project-routes.js";
+import {
+  BalaBaseSecurityContext,
+  getTrustedUserId
+} from "../security/security-context.js";
 
 let passed = 0;
 let failed = 0;
@@ -130,12 +134,13 @@ function createStore() {
 function createSessionManager() {
   return {
     async validateSession(token) {
-      if (token !== "valid-test-session-token") {
+      if (token !== "valid-test-session-token-1234567890") {
         return null;
       }
 
       return {
-        userId: "user-1"
+        userId: "user-1",
+        expiresAt: Date.now() + 60_000
       };
     }
   };
@@ -148,12 +153,14 @@ function createAuthorization(store, options = {}) {
     calls,
 
     async requireAccess({
-      userId,
+      securityContext,
       projectId,
       permission
     }) {
+      const userId = getTrustedUserId(securityContext);
       calls.push({
         userId,
+        securityContext,
         projectId,
         permission
       });
@@ -195,7 +202,7 @@ function createRequest(path, method = "GET", body = null) {
     method,
 
     headers: {
-      cookie: "balabase_session=valid-test-session-token",
+      cookie: "balabase_session=valid-test-session-token-1234567890",
       "content-type": "application/json"
     },
 
@@ -217,11 +224,13 @@ async function send(handler, request) {
 
 const store = createStore();
 const sessionManager = createSessionManager();
+const securityContextAuthenticator =
+  new BalaBaseSecurityContext(sessionManager);
 const authorization = createAuthorization(store);
 
 const handler = createProjectRoutes({
   projectStore: store,
-  sessionManager,
+  securityContextAuthenticator,
   projectAuthorization: authorization
 });
 
@@ -232,14 +241,14 @@ await test("Create project route handler", () => {
 await test("Reject missing project store", () => {
   assert.throws(
     () => createProjectRoutes({
-      sessionManager,
+      securityContextAuthenticator,
       projectAuthorization: authorization
     }),
     TypeError
   );
 });
 
-await test("Reject missing session manager", () => {
+await test("Reject missing trusted security context authenticator", () => {
   assert.throws(
     () => createProjectRoutes({
       projectStore: store,
@@ -253,7 +262,7 @@ await test("Reject missing authorization service", () => {
   assert.throws(
     () => createProjectRoutes({
       projectStore: store,
-      sessionManager
+      securityContextAuthenticator
     }),
     TypeError
   );
@@ -399,7 +408,7 @@ await test("Reject invalid project update fields", async () => {
 await test("Reject unauthorized project access", async () => {
   const deniedHandler = createProjectRoutes({
     projectStore: store,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization: createAuthorization(
       store,
       { deny: true }

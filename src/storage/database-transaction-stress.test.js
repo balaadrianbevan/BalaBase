@@ -27,6 +27,7 @@ try {
   } = harness;
 
   const transactionCount = 100;
+  const baseline = manager.getStats();
 
   const results = await Promise.all(
     Array.from(
@@ -80,7 +81,19 @@ try {
   assert.equal(stats.pending, 0);
   assert.equal(stats.pendingReads, 0);
   assert.equal(stats.pendingOperations, 0);
-  assert.equal(stats.committed, transactionCount);
+  assert.equal(
+    stats.started - baseline.started,
+    transactionCount,
+    "Every submitted stress transaction must begin."
+  );
+  assert.equal(
+    stats.committed - baseline.committed,
+    transactionCount,
+    "Every submitted stress transaction must commit."
+  );
+  assert.equal(stats.failed, baseline.failed);
+  assert.equal(stats.rolledBack, baseline.rolledBack);
+  assert.equal(stats.rollbackFailed, baseline.rollbackFailed);
   assert.equal(stats.unavailable, false);
 
   console.log("PASS: 100 concurrent transaction requests");

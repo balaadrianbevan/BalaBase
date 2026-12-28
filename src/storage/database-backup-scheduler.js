@@ -55,9 +55,15 @@ export class DatabaseBackupScheduler {
     this.policy = options.policy;
     this.getAdapter = options.getAdapter;
     this.getSourcePath = options.getSourcePath;
+    this.getRequiredTables = options.getRequiredTables ?? (async () => undefined);
 
     this.clock = options.clock ?? (() => new Date());
     this.onError = options.onError ?? (() => {});
+    this.afterBackup = options.afterBackup ?? null;
+    if (this.afterBackup !== null && typeof this.afterBackup !== "function") {
+      throw new TypeError("afterBackup must be a function.");
+    }
+    this.idleWaiters = [];
 
     this.timerApi = options.timerApi ?? {
       setInterval,
@@ -91,6 +97,7 @@ export class DatabaseBackupScheduler {
     try {
       const adapter = await this.getAdapter();
       const sourcePath = await this.getSourcePath();
+      const requiredTables = await this.getRequiredTables();
 
       if (typeof sourcePath !== "string" || !sourcePath.trim()) {
         throw new Error("A valid source database path is required.");
@@ -122,7 +129,8 @@ export class DatabaseBackupScheduler {
         adapter,
         sourcePath,
         destinationPath,
-        rate: this.policy.rate
+        rate: this.policy.rate,
+        requiredTables
       });
 
       if (
@@ -136,8 +144,21 @@ export class DatabaseBackupScheduler {
       const manifestEntry = await this.manifest.recordBackup({
         backupPath: backupResult.backupPath,
         sourcePath,
-        createdAt: backupResult.createdAt ?? createdAt.toISOString()
+        createdAt: backupResult.createdAt ?? createdAt.toISOString(),
+        requiredTables
       });
+
+      if (this.afterBackup) {
+        try {
+          await this.afterBackup({ backup: backupResult, manifestEntry });
+        } catch (error) {
+          try {
+            this.onError(error);
+          } catch {
+            // Maintenance reporting must not invalidate a verified backup.
+          }
+        }
+      }
 
       return {
         success: true,
@@ -146,7 +167,14 @@ export class DatabaseBackupScheduler {
       };
     } finally {
       this.running = false;
+      const waiters = this.idleWaiters.splice(0);
+      for (const resolveIdle of waiters) resolveIdle();
     }
+  }
+
+  waitForIdle() {
+    if (!this.running) return Promise.resolve();
+    return new Promise(resolveIdle => this.idleWaiters.push(resolveIdle));
   }
 
   start() {

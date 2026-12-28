@@ -181,7 +181,9 @@ export class DatabaseBackupManifest {
 
     // IMPORTANT: Wait for real SQLite verification.
     const verification =
-      await verifySQLiteBackup(backupPath);
+      await verifySQLiteBackup(backupPath, {
+        requiredTables: options.requiredTables
+      });
 
     if (!verification.valid) {
       throw new Error(
@@ -209,6 +211,10 @@ export class DatabaseBackupManifest {
       sizeBytes: verification.sizeBytes,
       sha256: verification.sha256,
       integrityCheck: verification.integrityCheck,
+      requiredTables: options.requiredTables ?? [
+        "database_collections",
+        "database_records"
+      ],
       sourcePath:
         typeof options.sourcePath === "string"
           ? resolve(options.sourcePath)
@@ -279,7 +285,9 @@ export class DatabaseBackupManifest {
 
     // IMPORTANT: Wait for real SQLite verification.
     const verification =
-      await verifySQLiteBackup(entry.backupPath);
+      await verifySQLiteBackup(entry.backupPath, {
+        requiredTables: entry.requiredTables
+      });
 
     return {
       id: entry.id,

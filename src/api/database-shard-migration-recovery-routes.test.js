@@ -31,6 +31,11 @@ import {
   PERMISSIONS
 } from "../security/permissions.js";
 
+import {
+  BalaBaseSecurityContext,
+  getTrustedUserId
+} from "../security/security-context.js";
+
 const USER_ID = "user-test-001";
 const OTHER_USER_ID = "user-test-002";
 
@@ -144,23 +149,22 @@ function createFixture(overrides = {}) {
     }
   };
 
-  const securityContext = {
-    async authenticateSession(token) {
+  const securityContext = new BalaBaseSecurityContext({
+    async validateSession(token) {
       calls.authenticateSession.push(token);
 
       if (overrides.invalidSession) {
         const error = new Error("Invalid session");
-        error.status = 401;
         error.code = "INVALID_SESSION";
         throw error;
       }
 
       return {
-        trusted: true,
-        userId: USER_ID
+        userId: USER_ID,
+        expiresAt: Date.now() + 60_000
       };
     }
-  };
+  });
 
   const projectAuthorization = {
     async requireAccess(input) {
@@ -177,8 +181,7 @@ function createFixture(overrides = {}) {
       }
 
       if (
-        !input.securityContext?.trusted ||
-        input.securityContext.userId !== USER_ID
+        getTrustedUserId(input.securityContext) !== USER_ID
       ) {
         const error = new Error("Invalid trusted identity");
         error.code = "PROJECT_ACCESS_DENIED";
@@ -210,9 +213,25 @@ function createFixture(overrides = {}) {
     }
   };
 
+  const recoveryAssessmentService = {
+    async assess({ planId, userId, projectId, actorId }) {
+      return {
+        planId,
+        userId,
+        projectId,
+        actorId,
+        outcome: "UNKNOWN",
+        assessmentOnly: true,
+        recordsModified: false,
+        routingChanged: false
+      };
+    }
+  };
+
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService,
       securityContext,
       projectAuthorization,
       auditWriter,
@@ -225,6 +244,7 @@ function createFixture(overrides = {}) {
     auditEvents,
     history,
     recoveryManager,
+    recoveryAssessmentService,
     securityContext,
     projectAuthorization,
     auditWriter
@@ -325,6 +345,7 @@ test(
       () =>
         createDatabaseShardMigrationRecoveryRoutes({
           recoveryManager: fixture.recoveryManager,
+          recoveryAssessmentService: fixture.recoveryAssessmentService,
           securityContext: {},
           projectAuthorization:
             fixture.projectAuthorization,
@@ -346,6 +367,7 @@ test(
       () =>
         createDatabaseShardMigrationRecoveryRoutes({
           recoveryManager: fixture.recoveryManager,
+          recoveryAssessmentService: fixture.recoveryAssessmentService,
           securityContext: fixture.securityContext,
           projectAuthorization: {},
           auditWriter: fixture.auditWriter
@@ -366,6 +388,7 @@ test(
       () =>
         createDatabaseShardMigrationRecoveryRoutes({
           recoveryManager: fixture.recoveryManager,
+          recoveryAssessmentService: fixture.recoveryAssessmentService,
           securityContext: fixture.securityContext,
           projectAuthorization:
             fixture.projectAuthorization
@@ -442,12 +465,12 @@ test(
       calls.projectAuthorization[0];
 
     assert.equal(
-      authorization.securityContext.userId,
+      getTrustedUserId(authorization.securityContext),
       USER_ID
     );
 
     assert.equal(
-      authorization.securityContext.userId ===
+      getTrustedUserId(authorization.securityContext) ===
         OTHER_USER_ID,
       false
     );
@@ -770,7 +793,11 @@ test(
 
     assert.equal(
       calls.auditWrites.length,
-      0
+      1
+    );
+    assert.equal(
+      calls.auditWrites[0].eventType,
+      "DATABASE_SHARD_MIGRATION_RECOVERY_DENIED"
     );
   }
 );
@@ -792,35 +819,41 @@ test(
 
     assert.equal(result.statusCode, 200);
 
-    assert.equal(auditEvents.length, 1);
+    assert.equal(auditEvents.length, 2);
 
-    assert.equal(
-      auditEvents[0].eventType,
-      "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
+    const requestedEvent = auditEvents.find(
+      event => event.eventType ===
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
     );
+    const succeededEvent = auditEvents.find(
+      event => event.eventType ===
+        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
+    );
+    assert.ok(requestedEvent);
+    assert.ok(succeededEvent);
 
     assert.equal(
-      auditEvents[0].actorUserId,
+      requestedEvent.actorUserId,
       USER_ID
     );
 
     assert.equal(
-      auditEvents[0].projectId,
+      requestedEvent.projectId,
       PROJECT_ID
     );
 
     assert.equal(
-      auditEvents[0].resourceId,
+      requestedEvent.resourceId,
       PLAN_ID
     );
 
     assert.equal(
-      auditEvents[0].permission,
+      requestedEvent.permission,
       PERMISSIONS.PROJECT_UPDATE
     );
 
     assert.equal(
-      auditEvents[0].decision,
+      requestedEvent.decision,
       "AUTHORIZED"
     );
 
@@ -839,7 +872,7 @@ test(
     const fixture = createFixture();
 
     fixture.auditWriter.write = async event => {
-      order.push("audit");
+      order.push(event.eventType);
       fixture.auditEvents.push(event);
       return event;
     };
@@ -857,6 +890,7 @@ test(
     const handler =
       createDatabaseShardMigrationRecoveryRoutes({
         recoveryManager: fixture.recoveryManager,
+        recoveryAssessmentService: fixture.recoveryAssessmentService,
         securityContext: fixture.securityContext,
         projectAuthorization:
           fixture.projectAuthorization,
@@ -870,8 +904,9 @@ test(
     });
 
     assert.deepEqual(order, [
-      "audit",
-      "reconcile"
+      "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+      "reconcile",
+      "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
     ]);
   }
 );
@@ -983,9 +1018,14 @@ test(
       "NOT_RECOVERABLE"
     );
 
-    // Current v1.1.0 records the request.
-    // Final outcome events are added in the next route update.
-    assert.equal(auditEvents.length, 1);
+    // The route records both the authorized request and failed outcome.
+    assert.equal(auditEvents.length, 2);
+    assert.ok(auditEvents.some(event =>
+      event.eventType === "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
+    ));
+    assert.ok(auditEvents.some(event =>
+      event.eventType === "DATABASE_SHARD_MIGRATION_RECOVERY_FAILED"
+    ));
   }
 );
 

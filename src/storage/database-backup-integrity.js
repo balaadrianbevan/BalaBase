@@ -65,7 +65,7 @@ async function calculateSHA256(path) {
   });
 }
 
-export async function verifySQLiteBackup(path) {
+export async function verifySQLiteBackup(path, options = {}) {
   const file = validateFile(path);
 
   let database;
@@ -102,10 +102,17 @@ export async function verifySQLiteBackup(path) {
       row => row.name
     );
 
-    const requiredTables = [
+    const requiredTables = options.requiredTables ?? [
       "database_collections",
       "database_records"
     ];
+
+    if (
+      !Array.isArray(requiredTables) ||
+      requiredTables.some(name => typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+    ) {
+      throw new TypeError("requiredTables must be an array of valid SQLite table names.");
+    }
 
     const missingTables = requiredTables.filter(
       name => !tableNames.includes(name)

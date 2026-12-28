@@ -8,6 +8,8 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer as createNetServer } from "node:net";
+import { request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
@@ -23,9 +25,81 @@ const directory = await mkdtemp(
   join(tmpdir(), "balabase-storage-integration-")
 );
 
-const PORT = 4200 + Math.floor(Math.random() * 1000);
 const HOST = "127.0.0.1";
+
+async function findAvailablePort() {
+  const probe = createNetServer();
+
+  return new Promise((resolve, reject) => {
+    probe.once("error", reject);
+
+    probe.listen(0, HOST, () => {
+      const address = probe.address();
+      const port = address && typeof address === "object"
+        ? address.port
+        : null;
+
+      probe.close(error => {
+        if (error) {
+          reject(error);
+          return;
+        }
+
+        if (!Number.isInteger(port) || port < 1) {
+          reject(new Error("Could not allocate an available test port."));
+          return;
+        }
+
+        resolve(port);
+      });
+    });
+  });
+}
+
+const PORT = await findAvailablePort();
 const BASE_URL = `http://${HOST}:${PORT}`;
+
+/*
+ * Use node:http directly for loopback integration checks.
+ * This avoids environment-configured fetch proxies from
+ * intercepting requests to the local test server.
+ */
+function requestHttp(url, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      url,
+      { method: "GET" },
+      response => {
+        let body = "";
+
+        response.setEncoding("utf8");
+
+        response.on("data", chunk => {
+          body += chunk;
+        });
+
+        response.on("end", () => {
+          resolve({
+            status: response.statusCode,
+            body,
+            json() {
+              return JSON.parse(body);
+            }
+          });
+        });
+      }
+    );
+
+    request.setTimeout(timeoutMs, () => {
+      request.destroy(
+        new Error("Local HTTP request timed out.")
+      );
+    });
+
+    request.once("error", reject);
+    request.end();
+  });
+}
 
 let output = "";
 let errors = "";
@@ -60,7 +134,7 @@ function getDiagnostics() {
 async function waitForServer() {
   let lastError = null;
 
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < 100; attempt++) {
     if (
       serverProcess.exitCode !== null ||
       serverProcess.signalCode !== null
@@ -71,11 +145,9 @@ async function waitForServer() {
     }
 
     try {
-      const response = await fetch(
+      const response = await requestHttp(
         `${BASE_URL}/health`,
-        {
-          signal: AbortSignal.timeout(2000)
-        }
+        2000
       );
 
       return response;
@@ -89,6 +161,7 @@ async function waitForServer() {
     [
       "Server failed to become reachable.",
       `Last connection error: ${lastError?.stack || lastError}`,
+      `Connection error code: ${lastError?.cause?.code || "unknown"}`,
       getDiagnostics()
     ].join("\n\n")
   );
@@ -160,6 +233,12 @@ async function runTests() {
           BALABASE_DATABASE_PATH:
             join(directory, "database.sqlite"),
 
+          BALABASE_USERS_DATABASE_PATH:
+            join(directory, "users.sqlite"),
+
+          BALABASE_SESSIONS_DATABASE_PATH:
+            join(directory, "sessions.sqlite"),
+
           BALABASE_PROJECTS_PATH:
             join(directory, "projects.sqlite"),
 
@@ -171,6 +250,11 @@ async function runTests() {
 
           BALABASE_FILE_QUOTAS_DATABASE_PATH:
             join(directory, "quotas.sqlite"),
+
+          BALABASE_BACKUP_DIRECTORY:
+            join(directory, "backups"),
+
+          BALABASE_BACKUP_INTERVAL_MS: "3600000",
 
           BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
             join(directory, "migration-audit.sqlite")
@@ -200,6 +284,18 @@ async function runTests() {
       );
     }
 
+    // Initial database backups and the linked file-content snapshot run
+    // asynchronously after the HTTP server becomes reachable.
+    for (
+      let attempt = 0;
+      attempt < 50 && body.backups?.fileContentsIncluded !== true;
+      attempt++
+    ) {
+      await delay(100);
+      const refreshed = await requestHttp(`${BASE_URL}/health`, 2000);
+      body = await refreshed.json();
+    }
+
     check("Server starts successfully", () => {
       assert.equal(response.status, 200);
     });
@@ -207,6 +303,25 @@ async function runTests() {
     check("Health response reports success", () => {
       assert.equal(body.success, true);
       assert.equal(body.status, "operational");
+      assert.equal(body.platformRestore.enabled, false);
+    });
+
+    check("All registered SQLite backup schedulers are visible", () => {
+      assert.equal(body.backups.enabled, true);
+      assert.equal(body.backups.scheduledCount, 7);
+      assert.equal(body.backups.targetCount, 7);
+      assert.equal(body.backups.scope, "registered_sqlite_databases");
+      assert.equal(body.backups.consistency, "sequential-coordinated-not-atomic");
+      assert.equal(body.backups.fileContentsIncluded, true);
+      assert.equal(
+        body.backups.fileContentsIncluded,
+        body.backups.targets["file-metadata"].fileContentsIncluded
+      );
+      assert.equal(body.backups.fileSnapshot.success, true);
+      assert.equal(body.backups.persistentStorageConfigured, false);
+      for (const id of ["core", "users", "sessions", "projects", "file-metadata", "file-quotas", "migration-audit"]) {
+        assert.equal(body.backups.targets[id].scheduled, true);
+      }
     });
 
     check("Database reports healthy connection", () => {
@@ -235,15 +350,22 @@ async function runTests() {
       );
     });
 
-    const protectedResponse = await fetch(
+    const protectedResponse = await requestHttp(
       `${BASE_URL}/api/database/projects/test-project/collections`,
-      {
-        signal: AbortSignal.timeout(5000)
-      }
+      5000
     );
 
     check("Database API remains protected", () => {
       assert.equal(protectedResponse.status, 401);
+    });
+
+    const platformBackupSetResponse = await requestHttp(
+      `${BASE_URL}/api/platform/database/backup-sets/latest`,
+      5000
+    );
+
+    check("Platform backup-set discovery remains disabled by default", () => {
+      assert.equal(platformBackupSetResponse.status, 503);
     });
 
   } catch (error) {

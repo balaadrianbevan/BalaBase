@@ -61,6 +61,9 @@ try {
   const coordinator =
     new DatabaseWriteCoordinator(storage);
 
+  const transactionBaseline =
+    coordinator.getStats().transactionManager;
+
   await test(
     "Create a valid write coordinator",
     async () => {
@@ -225,22 +228,26 @@ try {
       );
 
       assert.equal(
-        stats.transactionManager.started,
+        stats.transactionManager.started -
+          transactionBaseline.started,
         3
       );
 
       assert.equal(
-        stats.transactionManager.committed,
+        stats.transactionManager.committed -
+          transactionBaseline.committed,
         2
       );
 
       assert.equal(
-        stats.transactionManager.rolledBack,
+        stats.transactionManager.rolledBack -
+          transactionBaseline.rolledBack,
         1
       );
 
       assert.equal(
-        stats.transactionManager.rollbackFailed,
+        stats.transactionManager.rollbackFailed -
+          transactionBaseline.rollbackFailed,
         0
       );
 

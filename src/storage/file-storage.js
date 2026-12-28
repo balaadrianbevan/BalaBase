@@ -33,6 +33,8 @@ const STORED_FILENAME_PATTERN =
 
 export class BalaBaseFileStorage {
   constructor(options = {}) {
+    this.metadataStore = options.metadataStore || null;
+
     this.databasePath =
       options.databasePath ||
       "./data/balabase-files.sqlite";
@@ -42,20 +44,19 @@ export class BalaBaseFileStorage {
       "./data/balabase-files"
     );
 
-    if (
+    if (!this.metadataStore && (
       typeof this.databasePath !== "string" ||
       !this.databasePath.trim()
-    ) {
+    )) {
       throw new Error("A valid database path is required.");
     }
 
-    mkdirSync(dirname(resolve(this.databasePath)), {
-      recursive: true
-    });
-
-    this.database = new DatabaseSync(this.databasePath);
-
-    this.database.exec(`
+    if (!this.metadataStore) {
+      mkdirSync(dirname(resolve(this.databasePath)), {
+        recursive: true
+      });
+      this.database = new DatabaseSync(this.databasePath);
+      this.database.exec(`
       PRAGMA foreign_keys = ON;
       PRAGMA busy_timeout = 5000;
 
@@ -76,6 +77,7 @@ export class BalaBaseFileStorage {
       CREATE INDEX IF NOT EXISTS idx_stored_files_owner
       ON stored_files(owner_id);
     `);
+    }
   }
 
   validateId(value, label) {
@@ -218,34 +220,23 @@ export class BalaBaseFileStorage {
       await rename(temporaryPath, finalPath);
       fileWritten = true;
 
+      if (this.metadataStore) {
+        return await this.metadataStore.insertFile({
+          id, ownerId, projectId, originalName, storedName,
+          contentType: this.validateContentType(contentType),
+          size: data.length, createdAt: now
+        });
+      }
+
       this.database.prepare(`
         INSERT INTO stored_files (
-          id,
-          owner_id,
-          project_id,
-          original_name,
-          stored_name,
-          content_type,
-          size,
-          created_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        id,
-        ownerId,
-        projectId,
-        originalName,
-        storedName,
-        this.validateContentType(contentType),
-        data.length,
-        now
-      );
+          id, owner_id, project_id, original_name, stored_name,
+          content_type, size, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, ownerId, projectId, originalName, storedName,
+        this.validateContentType(contentType), data.length, now);
 
-      return this.getFile(
-        ownerId,
-        projectId,
-        id
-      );
+      return this.getFile(ownerId, projectId, id);
 
     } catch (error) {
       await unlink(temporaryPath).catch(() => {});
@@ -263,24 +254,15 @@ export class BalaBaseFileStorage {
     projectId = this.validateId(projectId, "project ID");
     fileId = this.validateId(fileId, "file ID");
 
+    if (this.metadataStore) {
+      return this.metadataStore.getFile(ownerId, projectId, fileId);
+    }
+
     const row = this.database.prepare(`
-      SELECT
-        id,
-        owner_id,
-        project_id,
-        original_name,
-        content_type,
-        size,
-        created_at
+      SELECT id, owner_id, project_id, original_name, content_type, size, created_at
       FROM stored_files
-      WHERE id = ?
-        AND owner_id = ?
-        AND project_id = ?
-    `).get(
-      fileId,
-      ownerId,
-      projectId
-    );
+      WHERE id = ? AND owner_id = ? AND project_id = ?
+    `).get(fileId, ownerId, projectId);
 
     return this.mapFile(row);
   }
@@ -289,23 +271,16 @@ export class BalaBaseFileStorage {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
 
+    if (this.metadataStore) {
+      return this.metadataStore.listFiles(ownerId, projectId);
+    }
+
     const rows = this.database.prepare(`
-      SELECT
-        id,
-        owner_id,
-        project_id,
-        original_name,
-        content_type,
-        size,
-        created_at
+      SELECT id, owner_id, project_id, original_name, content_type, size, created_at
       FROM stored_files
-      WHERE owner_id = ?
-        AND project_id = ?
+      WHERE owner_id = ? AND project_id = ?
       ORDER BY created_at DESC, id DESC
-    `).all(
-      ownerId,
-      projectId
-    );
+    `).all(ownerId, projectId);
 
     return rows.map(row => this.mapFile(row));
   }
@@ -315,35 +290,28 @@ export class BalaBaseFileStorage {
     projectId = this.validateId(projectId, "project ID");
     fileId = this.validateId(fileId, "file ID");
 
-    const row = this.database.prepare(`
-      SELECT
-        id,
-        owner_id,
-        project_id,
-        original_name,
-        content_type,
-        size,
-        created_at,
-        stored_name
-      FROM stored_files
-      WHERE id = ?
-        AND owner_id = ?
-        AND project_id = ?
-    `).get(
-      fileId,
-      ownerId,
-      projectId
-    );
+    const row = this.metadataStore
+      ? await this.metadataStore.getFileWithStoredName(ownerId, projectId, fileId)
+      : this.database.prepare(`
+          SELECT id, owner_id, project_id, original_name, content_type,
+            size, created_at, stored_name
+          FROM stored_files
+          WHERE id = ? AND owner_id = ? AND project_id = ?
+        `).get(fileId, ownerId, projectId);
 
     if (!row) {
       return null;
     }
 
-    const path = this.getStoredPath(row.stored_name);
+    const path = this.getStoredPath(row.storedName || row.stored_name);
     const data = await readFile(path);
 
     return {
-      file: this.mapFile(row),
+      file: this.metadataStore ? {
+        id: row.id, ownerId: row.ownerId, projectId: row.projectId,
+        name: row.name, contentType: row.contentType,
+        size: row.size, createdAt: row.createdAt
+      } : this.mapFile(row),
       data
     };
   }
@@ -353,67 +321,49 @@ export class BalaBaseFileStorage {
     projectId = this.validateId(projectId, "project ID");
     fileId = this.validateId(fileId, "file ID");
 
-    const row = this.database.prepare(`
-      SELECT stored_name
-      FROM stored_files
-      WHERE id = ?
-        AND owner_id = ?
-        AND project_id = ?
-    `).get(
-      fileId,
-      ownerId,
-      projectId
-    );
+    const row = this.metadataStore
+      ? await this.metadataStore.getFileWithStoredName(ownerId, projectId, fileId)
+      : this.database.prepare(`
+          SELECT stored_name FROM stored_files
+          WHERE id = ? AND owner_id = ? AND project_id = ?
+        `).get(fileId, ownerId, projectId);
 
-    if (!row) {
-      return {
-        success: false
-      };
-    }
+    if (!row) return { success: false };
 
-    const path = this.getStoredPath(row.stored_name);
-
+    const path = this.getStoredPath(row.storedName || row.stored_name);
     await unlink(path).catch(error => {
-      if (error.code !== "ENOENT") {
-        throw error;
-      }
+      if (error.code !== "ENOENT") throw error;
     });
 
-    this.database.prepare(`
-      DELETE FROM stored_files
-      WHERE id = ?
-        AND owner_id = ?
-        AND project_id = ?
-    `).run(
-      fileId,
-      ownerId,
-      projectId
-    );
+    if (this.metadataStore) {
+      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
+      if (!result.success) throw new Error("File metadata changed during deletion.");
+    } else {
+      this.database.prepare(`
+        DELETE FROM stored_files
+        WHERE id = ? AND owner_id = ? AND project_id = ?
+      `).run(fileId, ownerId, projectId);
+    }
 
-    return {
-      success: true
-    };
+    return { success: true };
   }
 
   checkConnection() {
     try {
+      if (this.metadataStore) return this.metadataStore.checkConnection();
       this.database.prepare("SELECT 1").get();
-
       return {
         connected: true,
         provider: "BalaBase File Storage",
         version: "1.2.0"
       };
-
     } catch {
-      return {
-        connected: false,
-        provider: "BalaBase File Storage"
-      };
+      return { connected: false, provider: "BalaBase File Storage" };
     }
   }
 
   close() {
+    if (this.metadataStore) return;
     this.database.close();
   }
 }

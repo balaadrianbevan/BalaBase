@@ -40,6 +40,11 @@ import {
   PERMISSIONS
 } from "../security/permissions.js";
 
+import {
+  BalaBaseSecurityContext,
+  getTrustedUserId
+} from "../security/security-context.js";
+
 const USER_ID = "integration-user-001";
 const PROJECT_ID = "integration-project-001";
 const PLAN_ID = "integration-plan-001";
@@ -138,21 +143,20 @@ function createIntegration(t, options = {}) {
     }
   };
 
-  const securityContext = {
-    async authenticateSession(token) {
+  const securityContext = new BalaBaseSecurityContext({
+    async validateSession(token) {
       if (token !== TOKEN) {
         const error = new Error("Invalid session");
-        error.status = 401;
         error.code = "INVALID_SESSION";
         throw error;
       }
 
       return {
-        authenticated: true,
-        userId: USER_ID
+        userId: USER_ID,
+        expiresAt: Date.now() + 60_000
       };
     }
-  };
+  });
 
   const projectAuthorization = {
     async requireAccess({
@@ -162,7 +166,7 @@ function createIntegration(t, options = {}) {
     }) {
       if (
         !context ||
-        context.userId !== USER_ID ||
+        getTrustedUserId(context) !== USER_ID ||
         projectId !== PROJECT_ID ||
         ![
           PERMISSIONS.PROJECT_READ,
@@ -182,9 +186,27 @@ function createIntegration(t, options = {}) {
     }
   };
 
+  const recoveryAssessmentService = {
+    async assess({ planId, userId, projectId, actorId }) {
+      assert.equal(planId, PLAN_ID);
+      assert.equal(userId, USER_ID);
+      assert.equal(projectId, PROJECT_ID);
+      assert.equal(actorId, USER_ID);
+
+      return {
+        planId,
+        outcome: "UNKNOWN",
+        assessmentOnly: true,
+        recordsModified: false,
+        routingChanged: false
+      };
+    }
+  };
+
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService,
       securityContext,
       projectAuthorization,
       auditWriter: options.auditWriter || auditStore,
@@ -285,11 +307,11 @@ test(
     assert.equal(events.length, 2);
 
     assert.deepEqual(
-      events.map(event => event.eventType),
+      events.map(event => event.eventType).sort(),
       [
-        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED",
-        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
-      ]
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
+      ].sort()
     );
 
     const requested = events.find(

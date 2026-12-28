@@ -80,7 +80,7 @@ export class BalaBaseLoginService {
     this.validatePassword(password);
 
     const credentials =
-      this.userStore.getCredentialByEmail(normalizedEmail);
+      await this.userStore.getCredentialByEmail(normalizedEmail);
 
     if (!credentials) {
       throw new LoginError();

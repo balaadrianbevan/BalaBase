@@ -40,6 +40,12 @@ function createRecoveryManager(options = {}) {
     inspections,
 
     listRecoverableMigrations(userId, projectId) {
+      if (options.includeMismatchedRecords === true) {
+        // Exercise the lifecycle's fail-closed validation when a
+        // provider returns a record outside the requested scope.
+        return records;
+      }
+
       return records.filter(record =>
         record.userId === userId &&
         record.projectId === projectId
@@ -367,6 +373,7 @@ test("reports inconsistent and unknown outcomes", async () => {
 
 test("rejects history records with mismatched ownership", async () => {
   const recoveryManager = createRecoveryManager({
+    includeMismatchedRecords: true,
     records: [
       createRecord({
         userId: "another-user"

@@ -1,7 +1,6 @@
-
 /*
  * BALABASE STORAGE PROVIDER CONFIGURATION TESTS
- * Version: 1.0.0
+ * Version: 1.1.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -14,15 +13,12 @@ import {
   StorageProviderConfigError
 } from "./storage-provider-config.js";
 
-test("1. supplies safe default configuration", () => {
+test("1. supplies safe default SQLite configuration", () => {
   const config = normalizeStorageProviderConfig();
 
   assert.equal(config.providerType, "sqlite");
   assert.equal(config.providerId, "sqlite-primary");
-  assert.equal(
-    config.databasePath,
-    "./data/balabase-database.sqlite"
-  );
+  assert.equal(config.databasePath, "./data/balabase-database.sqlite");
 });
 
 test("2. accepts explicit SQLite configuration", () => {
@@ -33,23 +29,30 @@ test("2. accepts explicit SQLite configuration", () => {
   });
 
   assert.equal(config.providerId, "primary");
-  assert.equal(
-    config.databasePath,
-    "./data/custom.sqlite"
-  );
+  assert.equal(config.databasePath, "./data/custom.sqlite");
 });
 
-test("3. rejects unsupported providers", () => {
+test("3. accepts a provider-neutral external type without a SQLite path", () => {
+  const config = normalizeStorageProviderConfig({
+    providerType: "postgres",
+    providerId: "remote-primary"
+  });
+
+  assert.equal(config.providerType, "postgres");
+  assert.equal(config.providerId, "remote-primary");
+  assert.equal(config.databasePath, null);
+});
+
+test("4. rejects malformed provider types", () => {
   assert.throws(
     () => normalizeStorageProviderConfig({
-      providerType: "unknown"
+      providerType: "Postgres"
     }),
-    error =>
-      error.code === "UNSUPPORTED_STORAGE_PROVIDER"
+    error => error.code === "INVALID_PROVIDER_TYPE"
   );
 });
 
-test("4. rejects invalid provider IDs", () => {
+test("5. rejects invalid provider IDs", () => {
   assert.throws(
     () => normalizeStorageProviderConfig({
       providerId: "../invalid"
@@ -58,16 +61,17 @@ test("4. rejects invalid provider IDs", () => {
   );
 });
 
-test("5. rejects empty database paths", () => {
+test("6. rejects empty database paths when supplied", () => {
   assert.throws(
     () => normalizeStorageProviderConfig({
+      providerType: "postgres",
       databasePath: " "
     }),
     error => error.code === "INVALID_DATABASE_PATH"
   );
 });
 
-test("6. rejects excessively long database paths", () => {
+test("7. rejects excessively long database paths", () => {
   assert.throws(
     () => normalizeStorageProviderConfig({
       databasePath: "a".repeat(1025)
@@ -76,35 +80,31 @@ test("6. rejects excessively long database paths", () => {
   );
 });
 
-test("7. rejects non-object configuration", () => {
+test("8. rejects non-object configuration", () => {
   assert.throws(
     () => normalizeStorageProviderConfig(null),
     StorageProviderConfigError
   );
 });
 
-test("8. reads configuration from environment variables", () => {
+test("9. reads provider-neutral configuration from environment variables", () => {
   const config = readStorageProviderConfig({
-    BALABASE_STORAGE_PROVIDER: "sqlite",
-    BALABASE_STORAGE_PROVIDER_ID: "environment-primary",
-    BALABASE_DATABASE_PATH: ":memory:"
+    BALABASE_STORAGE_PROVIDER: "postgres",
+    BALABASE_STORAGE_PROVIDER_ID: "environment-primary"
   });
 
-  assert.equal(config.providerType, "sqlite");
-  assert.equal(
-    config.providerId,
-    "environment-primary"
-  );
-  assert.equal(config.databasePath, ":memory:");
+  assert.equal(config.providerType, "postgres");
+  assert.equal(config.providerId, "environment-primary");
+  assert.equal(config.databasePath, null);
 });
 
-test("9. returns immutable configuration", () => {
+test("10. returns immutable configuration", () => {
   const config = normalizeStorageProviderConfig();
 
   assert.equal(Object.isFrozen(config), true);
 });
 
-test("10. rejects invalid environment input", () => {
+test("11. rejects invalid environment input", () => {
   assert.throws(
     () => readStorageProviderConfig(null),
     StorageProviderConfigError
