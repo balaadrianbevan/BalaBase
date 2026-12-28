@@ -65,13 +65,16 @@ async function run() {
   const missingWatermarkBytes = Buffer.from(JSON.stringify(missingWatermark.manifest));
   missingWatermark.sizeBytes = missingWatermarkBytes.length;
   missingWatermark.object = { body: missingWatermarkBytes, sha256: sha256(missingWatermarkBytes) };
-  await assert.rejects(
-    () => selectLatestBackupSet({
-      listings: [{ key: missingWatermark.key, sizeBytes: missingWatermark.sizeBytes }],
-      getObject: async () => missingWatermark.object
-    }),
-    /No structurally valid seven-target backup-set manifest/
-  );
+  const legacySelection = await selectLatestBackupSet({
+    listings: [{ key: missingWatermark.key, sizeBytes: missingWatermark.sizeBytes }],
+    getObject: async () => missingWatermark.object
+  });
+  assert.equal(legacySelection.key, missingWatermark.key,
+    "allows a structurally valid legacy backup to be restored");
+  assert.equal(legacySelection.coreRecoveryWatermark, null);
+  assert.equal(legacySelection.trueCommittedWriteRpoEvidenceAvailable, false,
+    "does not claim committed-write RPO evidence when the watermark is absent");
+
 
   const mismatched = makeSet({ breakPairing: true });
   await assert.rejects(
