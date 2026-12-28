@@ -4,6 +4,10 @@ const PROTECTED_API_PROBES = Object.freeze([
   { path: "/api/auth/me", label: "authentication current-user endpoint" },
   { path: "/api/projects", label: "project API" },
   {
+    path: "/api/database/projects/smoke-check/collections",
+    label: "database API"
+  },
+  {
     path: "/api/storage/projects/smoke-check/files",
     label: "file-storage API"
   }
