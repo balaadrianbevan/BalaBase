@@ -71,11 +71,11 @@ Phase 1 production acceptance requires all of the following evidence on the same
 
 A green CI run verifies automated repository behavior. A live health response verifies only the health endpoint. Neither proves production scale, infrastructure redundancy, operational monitoring, or disaster recovery.
 
-## Evidence log — latest verified PR head — 2026-12-28
+## Evidence log — latest verified candidate — 2026-12-28
 
 - Repository: `balaadrianbevan/BalaBase`.
 - Branch: `fix/phase1-normalize-nested-module-paths`.
-- PR #2 head: `5a0b5125a81bc660f10f628af66333d9bb5e850e` ([commit](https://github.com/balaadrianbevan/BalaBase/commit/5a0b5125a81bc660f10f628af66333d9bb5e850e)); PR remains open and unmerged.
+- PR #2 candidate head: `a7acc598d4fec20ea57cd0429ac6ed141e1a881a` ([commit](https://github.com/balaadrianbevan/BalaBase/commit/a7acc598d4fec20ea57cd0429ac6ed141e1a881a)); PR remains open and unmerged.
 - [Database Tests #1060](https://github.com/balaadrianbevan/BalaBase/actions/runs/52234139291): complete `npm test` chain passed; live staging verification passed.
 - [CodeQL #113](https://github.com/balaadrianbevan/BalaBase/actions/runs/52234139313): analysis passed.
 - Render deployment `dep-dcovgs4s728c73ahhf80` is live on the exact PR-head SHA.
@@ -83,7 +83,9 @@ A green CI run verifies automated repository behavior. A live health response ve
 - Four unauthenticated protected API probes — authentication, projects, database, and file storage — each returned HTTP 401.
 - Remote backup verification passed for backup set `7185953a-9cf1-4bb8-bb48-a8b43a0e8b29`: seven registered database targets and one non-empty file object; the staging fixture was included and SHA-256 read-after-write verified.
 - The backup set is sequential and explicitly not an atomic cross-database snapshot. Remote upload/read-back verification is not a restore drill.
-- Authenticated end-to-end testing, durable database-and-file restore on persistent storage, and independent security review remain outstanding.
+- A real Tigris download-and-restore drill passed on candidate commit `4e0503df5149fec9509aa6d27b56c20f4855b5e0` (run [#7](https://github.com/balaadrianbevan/BalaBase/actions/runs/52291051163)) and again on `a7acc598d4fec20ea57cd0429ac6ed141e1a881a` (run [#8](https://github.com/balaadrianbevan/BalaBase/actions/runs/52291760200)); both restored seven database targets and the paired file snapshot, started and restarted the isolated service, and verified the unauthenticated auth boundary returned HTTP 401.
+- The isolated runner restore is not a durable-host restore. Render staging remains on the Free plan with ephemeral local storage, and no PostgreSQL instance is configured.
+- Authenticated staging E2E, durable database-and-file restore on persistent hosting storage, and independent security review remain outstanding.
 
 ## Remaining external release gates
 
