@@ -63,8 +63,8 @@ function createFakePool() {
           clientCalls.push({ sql, values });
           return resultFor(sql);
         },
-        release() {
-          clientCalls.push({ sql: "RELEASE", values: [] });
+        release(error) {
+          clientCalls.push({ sql: "RELEASE", values: [], errorCode: error?.code || null });
         }
       };
     },
@@ -108,7 +108,8 @@ test("3. initializes an isolated tenant-scoped schema and verifies durability", 
 
   assert.equal(status.connected, true);
   assert.equal(status.transactionReady, true);
-  assert.equal(status.durabilityReady, true);
+  assert.equal(status.durabilityReady, false);
+  assert.equal(status.durabilitySettingsReady, true);
   assert.ok(fake.poolCalls.some(call =>
     call.sql.includes("LOWER(name)")
   ));
@@ -131,7 +132,7 @@ test("4. creates collections with parameterized tenant-scoped SQL", async () => 
 
   assert.equal(collection.id, "collection-1");
 
-  const insert = fake.poolCalls.find(call =>
+  const insert = fake.clientCalls.find(call =>
     call.sql.includes("INSERT INTO") && call.sql.includes("database_collections")
   );
 
