@@ -179,7 +179,7 @@ export class BalaBaseFileStorageSecurity {
       permission: PERMISSIONS.RECORD_READ
     });
 
-    const file = this.fileStorage.getFile(
+    const file = await this.fileStorage.getFile(
       authorization.ownerId,
       authorization.projectId,
       fileId
@@ -224,7 +224,7 @@ export class BalaBaseFileStorageSecurity {
       permission: PERMISSIONS.RECORD_DELETE
     });
 
-    const file = this.fileStorage.getFile(
+    const file = await this.fileStorage.getFile(
       authorization.ownerId,
       authorization.projectId,
       fileId
