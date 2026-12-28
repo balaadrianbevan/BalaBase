@@ -98,6 +98,23 @@ test(
       null
     );
 
+    await assert.rejects(
+      () => pool.query(
+        `INSERT INTO "${schemaName}"."database_records" (
+          id, collection_id, user_id, project_id,
+          data_json, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5::jsonb, NOW(), NOW())`,
+        [
+          randomUUID(),
+          collection.id,
+          "tenant-b",
+          "project-a",
+          JSON.stringify({ name: "cross-tenant" })
+        ]
+      ),
+      error => error.code === "23503"
+    );
+
     const record = await adapter.createRecord(
       "tenant-a",
       "project-a",
