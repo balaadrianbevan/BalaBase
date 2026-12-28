@@ -46,6 +46,43 @@ const quotaTables = [
   "project_file_quotas","project_file_usage","owner_file_quotas","file_upload_reservations"
 ];
 const quotaRows = Object.fromEntries(quotaTables.map(name=>[name,readRows(quotaDb,name)]));
+
+// Refuse to copy inconsistent accounting. Reconcile SQLite usage before
+// migration rather than carrying hidden quota drift into the new provider.
+const usageByProject = new Map(quotaRows.project_file_usage.map(row=>[
+  `${row.owner_id}\u0000${row.project_id}`,row
+]));
+const computedFiles = new Map();
+for (const file of metadataRows) {
+  const key = `${file.owner_id}\u0000${file.project_id}`;
+  const current = computedFiles.get(key) || {bytes:0,files:0};
+  current.bytes += Number(file.size);
+  current.files += 1;
+  computedFiles.set(key,current);
+}
+for (const [key,computed] of computedFiles) {
+  const usage=usageByProject.get(key);
+  if (!usage || Number(usage.used_bytes)!==computed.bytes ||
+      Number(usage.used_files)!==computed.files)
+    throw new Error("SQLite file metadata and used quota totals disagree; reconcile before migration.");
+}
+for (const [key,usage] of usageByProject) {
+  const computed=computedFiles.get(key) || {bytes:0,files:0};
+  if (Number(usage.used_bytes)!==computed.bytes || Number(usage.used_files)!==computed.files)
+    throw new Error("SQLite used quota totals do not match stored file metadata; reconcile before migration.");
+}
+const reservedByProject = new Map();
+for (const reservation of quotaRows.file_upload_reservations) {
+  const key = `${reservation.owner_id}\u0000${reservation.project_id}`;
+  const current=reservedByProject.get(key)||{bytes:0,files:0};
+  current.bytes+=Number(reservation.size);current.files+=1;
+  reservedByProject.set(key,current);
+}
+for (const [key,usage] of usageByProject) {
+  const reserved=reservedByProject.get(key)||{bytes:0,files:0};
+  if(Number(usage.reserved_bytes)!==reserved.bytes||Number(usage.reserved_files)!==reserved.files)
+    throw new Error("SQLite reservation rows and reserved quota totals disagree; reconcile before migration.");
+}
 const poolClient = await pool.connect();
 let began = false;
 let failure;
