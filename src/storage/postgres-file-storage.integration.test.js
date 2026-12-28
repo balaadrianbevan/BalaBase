@@ -12,12 +12,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BalaBaseFileStorage } from "./file-storage.js";
 import { createQuotaEnforcedFileStorage } from "./file-storage-quota-integration.js";
+import { PostgresFileStorageBackupService } from "./postgres-file-storage-backup.js";
 import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
 } from "./postgres-file-storage.js";
 
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
+const requireDigest=bytes=>import("node:crypto").then(({createHash})=>createHash("sha256").update(bytes).digest("hex"));
 const enabled=process.env.CI==="true" &&
   process.env.BALABASE_RUN_POSTGRES_INTEGRATION==="true" &&
   typeof connectionString==="string" && connectionString.length>0;
@@ -117,4 +119,41 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       error=>error.code==="QUOTA_BELOW_USAGE");
     await quota.setOwnerQuota({ownerId:"owner-a",maxBytes:200,maxFiles:5});
     assert.equal((await quota.getOwnerQuota("owner-a")).maxBytes,200);
+
+    await metadata.insertFile({
+      id:randomUUID(),ownerId:"snapshot-owner",projectId:"snapshot-project",
+      originalName:"snapshot.txt",storedName:`${randomUUID()}.bin`,
+      contentType:"text/plain",size:12,createdAt:new Date().toISOString()
+    });
+    const backupService=new PostgresFileStorageBackupService({
+      pool,schemaName,
+      objectStorage:{
+        async putObject({key,body}) { this.key=key;this.bytes=Buffer.from(body);return {etag:"test-etag"}; },
+        async getObject({key}) { assert.equal(key,this.key);return {body:this.bytes,sha256:requireDigest(this.bytes)}; }
+      }
+    });
+    const snapshot=await backupService.createSnapshot();
+    assert.equal(snapshot.success,true);
+    assert.equal(snapshot.snapshot.tables.length,5);
+    const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
+    assert.equal(uploadedSnapshot.verified,true);
+    const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;
+    try {
+      const restored=await backupService.restoreSnapshot({
+        snapshot:snapshot.snapshot,expectedSha256:snapshot.sha256,targetSchemaName:targetSchema
+      });
+      assert.equal(restored.success,true);
+      assert.equal(restored.restoredTables.stored_files,1);
+      const restoredFile=(await pool.query(
+        `SELECT original_name FROM "${targetSchema}"."stored_files" WHERE owner_id=$1`,
+        ["snapshot-owner"]
+      )).rows[0];
+      assert.equal(restoredFile.original_name,"snapshot.txt");
+      await assert.rejects(()=>backupService.restoreSnapshot({
+        snapshot:snapshot.snapshot,expectedSha256:"0".repeat(64),
+        targetSchemaName:`balabase_bad_${randomUUID().replaceAll("-","")}`
+      }),/SHA-256 mismatch/);
+    } finally {
+      await pool.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`);
+    }
   });
