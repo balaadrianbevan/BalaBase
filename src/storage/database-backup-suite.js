@@ -164,6 +164,7 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
     targetCount: targets.length,
     createdAt: completedAt,
     consistency: manifest.consistency,
+    fileSnapshot: manifest.fileSnapshot,
     verified: true
   });
 }
