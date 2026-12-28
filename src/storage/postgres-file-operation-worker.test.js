@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {PostgresFileOperationWorker} from "./postgres-file-operation-worker.js";
 function fakePool(jobs){const updates=[];return{updates,async connect(){return{async query(sql,args=[]){
   if(["BEGIN","COMMIT","ROLLBACK"].includes(sql))return{rows:[],rowCount:0};
-  if(sql.includes("WITH candidates"))return{rows:jobs.splice(0,args[0]).map(j=>({...j,attempts:(j.attempts||0)+1}))};
+  if(sql.includes("WITH candidates"))return{rows:jobs.splice(0,args[0]).map(j=>({...j,attempts:(j.attempts||0)+1,lease_token:args[2]}))};
   throw new Error("Unexpected SQL: "+sql);},release(){}};},
   async query(sql,args=[]){updates.push({sql,args});return{rows:[],rowCount:1};}};}
 const makeJob=()=>({id:"op-1",owner_id:"owner",project_id:"project",file_id:"file",

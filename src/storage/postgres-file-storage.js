@@ -105,9 +105,11 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
         stored_name TEXT NOT NULL, size BIGINT NOT NULL CHECK(size>0),
         status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','completed')),
         attempts INTEGER NOT NULL DEFAULT 0, available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        lease_until TIMESTAMPTZ, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        lease_until TIMESTAMPTZ, lease_token TEXT, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         completed_at TIMESTAMPTZ
       )`);
+    await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
+      ADD COLUMN IF NOT EXISTS lease_token TEXT`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_operation_outbox_ready
       ON ${this.schema}."file_operation_outbox"(status,available_at,lease_until)`);
   }

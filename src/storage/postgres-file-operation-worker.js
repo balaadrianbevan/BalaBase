@@ -19,6 +19,7 @@ export class PostgresFileOperationWorker {
   }
   async claimBatch() {
     const client=await this.pool.connect();
+    const leaseToken=randomUUID();
     try {
       await client.query("BEGIN");
       const result=await client.query(`WITH candidates AS (
@@ -26,11 +27,11 @@ export class PostgresFileOperationWorker {
         WHERE (status='pending' AND available_at<=NOW()) OR (status='processing' AND lease_until<=NOW())
         ORDER BY available_at,created_at,id FOR UPDATE SKIP LOCKED LIMIT $1
       ) UPDATE ${this.schema}."file_operation_outbox" AS jobs
-        SET status='processing',attempts=jobs.attempts+1,
+        SET status='processing',attempts=jobs.attempts+1,lease_token=$3,
           lease_until=NOW()+($2::bigint * INTERVAL '1 millisecond')
         FROM candidates WHERE jobs.id=candidates.id
-        RETURNING jobs.id,jobs.owner_id,jobs.project_id,jobs.file_id,jobs.stored_name,jobs.size,jobs.attempts`,
-      [this.batchSize,this.leaseMs]);
+        RETURNING jobs.id,jobs.owner_id,jobs.project_id,jobs.file_id,jobs.stored_name,jobs.size,jobs.attempts,jobs.lease_token`,
+      [this.batchSize,this.leaseMs,leaseToken]);
       await client.query("COMMIT");return result.rows;
     }catch(error){try{await client.query("ROLLBACK");}catch{}throw error;}
     finally{client.release();}
@@ -38,29 +39,33 @@ export class PostgresFileOperationWorker {
   async complete(job) {
     const result=await this.pool.query(`UPDATE ${this.schema}."file_operation_outbox"
       SET status='completed',lease_until=NULL,last_error=NULL,completed_at=NOW()
-      WHERE id=$1 AND status='processing'`,[job.id]);
-    if(result.rowCount!==1)throw new Error("File deletion operation lease was lost before completion.");
+      WHERE id=$1 AND status='processing' AND lease_token=$2`,[job.id,job.lease_token]);
+    return {success:result.rowCount===1,stale:result.rowCount!==1};
   }
   async retry(job,error) {
     const delayMs=Math.min(3600000,1000*(2**Math.min(Math.max(1,job.attempts)-1,12)));
     await this.pool.query(`UPDATE ${this.schema}."file_operation_outbox"
       SET status='pending',lease_until=NULL,available_at=NOW()+($2::bigint * INTERVAL '1 millisecond'),
-        last_error=$3 WHERE id=$1 AND status='processing'`,
-    [job.id,delayMs,String(error?.message||"File cleanup failed.").slice(0,1000)]);
+        last_error=$3 WHERE id=$1 AND status='processing' AND lease_token=$4`,
+    [job.id,delayMs,String(error?.message||"File cleanup failed.").slice(0,1000),job.lease_token]);
   }
   async processBatch() {
     if(this.closed)throw new Error("File operation worker is closed.");
     if(this.running)return{success:true,skipped:true,processed:0};
     this.running=true;
     try {
-      const jobs=await this.claimBatch();let completed=0,failed=0;
-      for(const job of jobs)try{
-        await this.deleteStoredObject(job.stored_name);
-        const released=await this.quota.releaseStorage({ownerId:job.owner_id,projectId:job.project_id,
-          size:Number(job.size),operationId:job.id});
-        if(released?.success!==true)throw new Error("Idempotent quota release was not confirmed.");
-        await this.complete(job);completed++;
-      }catch(error){failed++;await this.retry(job,error);}
+      const jobs=await this.claimBatch();
+      const outcomes=await Promise.all(jobs.map(async job=>{
+        try{
+          await this.deleteStoredObject(job.stored_name);
+          const released=await this.quota.releaseStorage({ownerId:job.owner_id,projectId:job.project_id,
+            size:Number(job.size),operationId:job.id});
+          if(released?.success!==true)throw new Error("Idempotent quota release was not confirmed.");
+          await this.complete(job);return "completed";
+        }catch(error){await this.retry(job,error);return "failed";}
+      }));
+      const completed=outcomes.filter(value=>value==="completed").length;
+      const failed=outcomes.length-completed;
       return{success:failed===0,claimed:jobs.length,completed,failed};
     }finally{this.running=false;}
   }
