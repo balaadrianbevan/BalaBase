@@ -1,10 +1,11 @@
-
 /*
  * BALABASE STORAGE PROVIDER FACTORY
- * Version: 1.0.0
+ * Version: 1.1.0
  *
  * Creates and registers configured storage providers.
- * SQLite is the initial supported provider.
+ * SQLite is built in. Additional providers must be explicitly
+ * injected by trusted application composition; no dynamic imports,
+ * credential discovery, or implicit network connections are used.
  *
  * FOR THE GLORY OF YAHUAH
  */
@@ -29,33 +30,53 @@ export class StorageProviderFactoryError extends Error {
   }
 }
 
+function validateProviderFactories(providerFactories) {
+  if (
+    providerFactories === undefined ||
+    providerFactories === null
+  ) {
+    return {};
+  }
+
+  if (
+    typeof providerFactories !== "object" ||
+    Array.isArray(providerFactories)
+  ) {
+    throw new StorageProviderFactoryError(
+      "Provider factories must be supplied as an object.",
+      "INVALID_PROVIDER_FACTORIES"
+    );
+  }
+
+  return providerFactories;
+}
+
+function closeProvider(provider) {
+  if (typeof provider?.close !== "function") {
+    return false;
+  }
+
+  provider.close();
+  return true;
+}
+
 export function createStorageProvider(options = {}) {
   const config =
     normalizeStorageProviderConfig(options);
 
+  const providerFactories =
+    validateProviderFactories(options.providerFactories);
+
   let provider = null;
+  let metadata = null;
 
   try {
-    switch (config.providerType) {
-      case "sqlite":
-        provider = new SQLiteStorageAdapter({
-          databasePath: config.databasePath
-        });
-        break;
+    if (config.providerType === "sqlite") {
+      provider = new SQLiteStorageAdapter({
+        databasePath: config.databasePath
+      });
 
-      default:
-        throw new StorageProviderFactoryError(
-          "Unsupported storage provider.",
-          "UNSUPPORTED_STORAGE_PROVIDER"
-        );
-    }
-
-    const registry = new StorageProviderRegistry();
-
-    const descriptor = registry.register(
-      config.providerId,
-      provider,
-      {
+      metadata = {
         name: "BalaBase SQLite Storage",
         version: "1.0.0",
         capabilities: {
@@ -66,7 +87,50 @@ export function createStorageProvider(options = {}) {
           snapshots: false,
           durableWrites: false
         }
+      };
+    } else {
+      if (
+        !Object.hasOwn(providerFactories, config.providerType) ||
+        typeof providerFactories[config.providerType] !== "function"
+      ) {
+        throw new StorageProviderFactoryError(
+          `No trusted factory is registered for provider type: ${config.providerType}.`,
+          "PROVIDER_FACTORY_NOT_REGISTERED"
+        );
       }
+
+      if (
+        !options.providerMetadata ||
+        typeof options.providerMetadata !== "object" ||
+        Array.isArray(options.providerMetadata)
+      ) {
+        throw new StorageProviderFactoryError(
+          "Explicit metadata is required for an injected storage provider.",
+          "PROVIDER_METADATA_REQUIRED"
+        );
+      }
+
+      provider = providerFactories[config.providerType](config);
+      metadata = options.providerMetadata;
+
+      if (
+        !provider ||
+        typeof provider !== "object" ||
+        typeof provider.then === "function"
+      ) {
+        throw new StorageProviderFactoryError(
+          "A provider factory must synchronously return a provider object.",
+          "INVALID_PROVIDER_FACTORY_RESULT"
+        );
+      }
+    }
+
+    const registry = new StorageProviderRegistry();
+
+    const descriptor = registry.register(
+      config.providerId,
+      provider,
+      metadata
     );
 
     let closed = false;
@@ -77,7 +141,7 @@ export function createStorageProvider(options = {}) {
       }
 
       closed = true;
-      provider.close();
+      closeProvider(provider);
 
       return true;
     }
@@ -93,15 +157,13 @@ export function createStorageProvider(options = {}) {
   } catch (error) {
     if (provider) {
       try {
-        provider.close();
+        closeProvider(provider);
       } catch {
         // Preserve the original initialization error.
       }
     }
 
-    if (
-      error instanceof StorageProviderFactoryError
-    ) {
+    if (error instanceof StorageProviderFactoryError) {
       throw error;
     }
 
