@@ -106,7 +106,7 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
             databaseBackupSha256: backup.sha256, files: [], uploadedFiles: [], fileCount: 0, totalBytes: 0
           }));
           await objectStorage.putObject({ key, body, contentType: "application/json" });
-          return { success: true, snapshotId: manifestEntry.id, remoteSnapshot: { success: true, manifestKey: key, uploaded: [] } };
+          return { success: true, snapshotId: manifestEntry.id, remoteSnapshot: { success: true, manifestKey: key, fileCount: 0, totalBytes: 0, uploaded: [] } };
         }
       }
     ]
