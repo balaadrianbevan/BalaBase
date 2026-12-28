@@ -914,22 +914,19 @@ const server = createServer(
             authenticationStatus,
             databaseStatus,
             auditStatus,
-            migrationConnectionStatus
+            migrationConnectionStatus,
+            fileStatus,
+            quotaStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
             migrationRecoveryAuditStore.checkConnection(),
-
             migrationServices
               ? migrationServices.checkConnection()
-              : Promise.resolve(null)
+              : Promise.resolve(null),
+            fileStorage.checkConnection(),
+            fileStorageQuota.checkConnection()
           ]);
-
-          const fileStatus =
-            fileStorage.checkConnection();
-
-          const quotaStatus =
-            fileStorageQuota.checkConnection();
 
           const auditConnected =
             isAuditStoreHealthy(auditStatus);
