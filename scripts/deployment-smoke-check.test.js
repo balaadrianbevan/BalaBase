@@ -176,6 +176,25 @@ test("passes only when all remote database and paired file backups are read-afte
   assert.equal(result.atomicSnapshot, false);
 });
 
+test("allows the staging CI database-backup gate to report missing file proof without mislabeling it verified", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.fileSnapshot.totalBytes = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.fileCount = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.totalBytes = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.uploaded = [];
+
+  const result = await runRemoteBackupSmokeCheck(
+    "https://api.example.com",
+    async () => ({ status: 200, json: async () => payload }),
+    { requireFileContents: false }
+  );
+
+  assert.equal(result.passed, true);
+  assert.equal(result.targetCount, 7);
+  assert.equal(result.fileContentsVerified, false);
+  assert.equal(result.fileCount, 0);
+});
+
 test("rejects an empty remote file snapshot instead of treating it as file-content proof", async () => {
   const payload = verifiedRemoteHealthPayload();
   payload.backups.fileSnapshot.totalBytes = 0;
