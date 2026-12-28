@@ -117,7 +117,33 @@ test("3. initializes an isolated tenant-scoped schema and verifies durability", 
   await adapter.close();
 });
 
-test("4. creates collections with parameterized tenant-scoped SQL", async () => {
+test("5. retries schema initialization after a transient failure", async () => {
+  const fake = createFakePool();
+  const originalQuery = fake.pool.query.bind(fake.pool);
+  let failOnce = true;
+
+  fake.pool.query = async (sql, values = []) => {
+    if (failOnce && sql.includes("CREATE SCHEMA")) {
+      failOnce = false;
+      throw new Error("temporary connection failure");
+    }
+
+    return originalQuery(sql, values);
+  };
+
+  const adapter = new PostgresStorageAdapter({ pool: fake.pool });
+
+  const first = await adapter.checkConnection();
+  assert.equal(first.connected, false);
+
+  const second = await adapter.checkConnection();
+  assert.equal(second.connected, true);
+  assert.equal(second.durabilitySettingsReady, true);
+
+  await adapter.close();
+});
+
+test("6. creates collections with parameterized tenant-scoped SQL", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -144,7 +170,7 @@ test("4. creates collections with parameterized tenant-scoped SQL", async () => 
   await adapter.close();
 });
 
-test("5. rejects invalid tenant identifiers", async () => {
+test("6. rejects invalid tenant identifiers", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -156,7 +182,7 @@ test("5. rejects invalid tenant identifiers", async () => {
   await adapter.close();
 });
 
-test("6. rejects reserved record fields", async () => {
+test("7. rejects reserved record fields", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -168,7 +194,7 @@ test("6. rejects reserved record fields", async () => {
   await adapter.close();
 });
 
-test("7. executes database operations on the active transaction client", async () => {
+test("8. executes database operations on the active transaction client", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -189,7 +215,7 @@ test("7. executes database operations on the active transaction client", async (
   await adapter.close();
 });
 
-test("8. rolls back when a transaction callback fails", async () => {
+test("9. rolls back when a transaction callback fails", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -206,7 +232,7 @@ test("8. rolls back when a transaction callback fails", async () => {
   await adapter.close();
 });
 
-test("9. rejects unsupported transaction isolation levels", async () => {
+test("10. rejects unsupported transaction isolation levels", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -222,7 +248,7 @@ test("9. rejects unsupported transaction isolation levels", async () => {
   await adapter.close();
 });
 
-test("10. reports a closed pool as unavailable", async () => {
+test("11. reports a closed pool as unavailable", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -235,7 +261,7 @@ test("10. reports a closed pool as unavailable", async () => {
   assert.equal(status.durabilityReady, false);
 });
 
-test("11. closes the pool only once", async () => {
+test("12. closes the pool only once", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -244,7 +270,7 @@ test("11. closes the pool only once", async () => {
   assert.equal(fake.isEnded(), true);
 });
 
-test("12. scopes record reads by user, project, and collection", async () => {
+test("13. scopes record reads by user, project, and collection", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
