@@ -36,7 +36,7 @@ jobs:
       - name: Check out the selected Phase 1 branch
         uses: actions/checkout@v4
         with:
-          ref: fix/phase1-normalize-nested-module-paths
+          ref: ${{ github.ref }}
           persist-credentials: false
 
       - name: Set up Node.js
