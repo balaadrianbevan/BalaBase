@@ -90,24 +90,36 @@ function toStorageError(error) {
   const status = Number.isInteger(Number(candidate))
     ? Number(candidate)
     : null;
+  const rawProviderCode =
+    error?.Code ?? error?.code ?? error?.name ?? null;
+  const providerCode =
+    typeof rawProviderCode === "string" &&
+    /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(rawProviderCode)
+      ? rawProviderCode
+      : null;
 
   if (status !== null) {
     const authorizationFailure = status === 401 || status === 403;
-    return new TigrisObjectStorageError(
-      authorizationFailure
-        ? "Tigris rejected the storage credentials or bucket permissions (HTTP " + status + ")."
-        : "Tigris rejected the object-storage request (HTTP " + status + ").",
+    const message = authorizationFailure
+      ? "Tigris rejected the storage credentials or bucket permissions (HTTP " + status + ")."
+      : "Tigris rejected the object-storage request (HTTP " + status + ").";
+    const diagnostic = new TigrisObjectStorageError(
+      providerCode ? message + " Provider code: " + providerCode + "." : message,
       authorizationFailure
         ? "TIGRIS_AUTHORIZATION_ERROR"
         : "TIGRIS_HTTP_ERROR",
       status
     );
+    diagnostic.providerCode = providerCode;
+    return diagnostic;
   }
 
-  return new TigrisObjectStorageError(
+  const diagnostic = new TigrisObjectStorageError(
     "Tigris object-storage request could not be completed.",
     "TIGRIS_REQUEST_ERROR"
   );
+  diagnostic.providerCode = providerCode;
+  return diagnostic;
 }
 
 export class TigrisObjectStorage {
