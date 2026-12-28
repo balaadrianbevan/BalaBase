@@ -64,7 +64,7 @@ export async function selectLatestBackupSet({ listings, getObject }) {
   }
   const candidates = listings.filter(item =>
     typeof item?.key === "string" &&
-    /^backup-sets\\/[0-9a-f-]{36}\\/manifest\\.json$/i.test(item.key)
+    /^backup-sets\/[0-9a-f-]{36}\/manifest\.json$/i.test(item.key)
   );
   const valid = [];
   for (const item of candidates) {
