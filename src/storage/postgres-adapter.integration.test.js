@@ -73,7 +73,8 @@ test(
 
     assert.equal(health.connected, true);
     assert.equal(health.transactionReady, true);
-    assert.equal(health.durabilityReady, true);
+    assert.equal(health.durabilityReady, false);
+    assert.equal(health.durabilitySettingsReady, true);
 
     const collection = await adapter.createCollection(
       "tenant-a",
