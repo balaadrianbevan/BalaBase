@@ -362,6 +362,8 @@ export class BalaBaseFileStorage {
     if (this.metadataStore) {
       const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
       if (!result.success) throw new Error("File metadata changed during deletion.");
+      if (result.cleanupQueued === true) return result;
+      throw new Error("PostgreSQL file deletion was not durably queued.");
     } else {
       this.database.prepare(`
         DELETE FROM stored_files
@@ -369,13 +371,21 @@ export class BalaBaseFileStorage {
       `).run(fileId, ownerId, projectId);
     }
 
-    if (this.contentStore) await this.contentStore.deleteObject({ storedName });
-    const path = this.getStoredPath(storedName);
-    await unlink(path).catch(error => {
-      if (error.code !== "ENOENT") throw error;
-    });
+    await this.deleteStoredObject(storedName);
 
     return { success: true };
+  }
+
+  async deleteStoredObject(storedName) {
+    if(typeof storedName!=="string"||!STORED_FILENAME_PATTERN.test(storedName))
+      throw new Error("Invalid stored file name.");
+    if(this.contentStore) {
+      await this.contentStore.deleteObject({storedName});
+      return {success:true};
+    }
+    const path=this.getStoredPath(storedName);
+    await unlink(path).catch(error=>{if(error.code!=="ENOENT")throw error;});
+    return {success:true};
   }
 
   checkConnection() {

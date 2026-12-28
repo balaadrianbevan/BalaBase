@@ -86,6 +86,7 @@ import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
 } from "../storage/postgres-file-storage.js";
+import { PostgresFileOperationWorker } from "../storage/postgres-file-operation-worker.js";
 
 import {
   createQuotaEnforcedFileStorage
@@ -414,6 +415,22 @@ const fileStorageQuota =
     : new BalaBaseFileStorageQuota({
         databasePath: FILE_QUOTAS_DATABASE_PATH
       });
+
+const fileOperationWorker = postgresFilePool
+  ? new PostgresFileOperationWorker({
+      pool: postgresFilePool,
+      schemaName: postgresSchemaName,
+      deleteStoredObject: storedName => rawFileStorage.deleteStoredObject(storedName),
+      quota: fileStorageQuota
+    })
+  : null;
+
+if (fileOperationWorker) {
+  fileOperationWorker.onError = error => {
+    console.error("BalaBase file operation worker error:", error.message);
+  };
+  fileOperationWorker.start();
+}
 
 const fileStorage =
   createQuotaEnforcedFileStorage({
@@ -1269,6 +1286,7 @@ async function shutdown(signal) {
      */
 
     const services = [
+      ["File operation worker", () => fileOperationWorker?.close()],
       [
         "Platform restore runtime",
         () => platformRestoreServerRegistration.close()

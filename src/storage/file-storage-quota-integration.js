@@ -269,7 +269,7 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             return result;
           }
 
-          if (existingFile) {
+          if (existingFile && result.cleanupQueued !== true) {
             if (
               !Number.isSafeInteger(existingFile.size) ||
               existingFile.size < 1
