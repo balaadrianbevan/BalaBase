@@ -45,6 +45,14 @@ function validateManifest(item, bytes, objectSha256) {
   }
   if (Object.keys(REQUIRED_RESTORE_TARGETS).some(id => !byTarget.has(id))) return null;
 
+  const coreWatermark = byTarget.get("core")?.recoveryWatermark;
+  if (!coreWatermark || coreWatermark.version !== 1 ||
+      !Number.isSafeInteger(coreWatermark.sequence) || coreWatermark.sequence < 0 ||
+      (coreWatermark.lastTransactionId !== null && typeof coreWatermark.lastTransactionId !== "string") ||
+      (coreWatermark.committedAt !== null && !Number.isFinite(Date.parse(coreWatermark.committedAt))) ||
+      (coreWatermark.sequence === 0 && (coreWatermark.lastTransactionId !== null || coreWatermark.committedAt !== null)) ||
+      (coreWatermark.sequence > 0 && (!coreWatermark.lastTransactionId || !Number.isFinite(Date.parse(coreWatermark.committedAt))))) return null;
+
   const metadata = byTarget.get("file-metadata");
   const snapshot = manifest.fileSnapshot;
   if (!snapshot || !UUID.test(snapshot.snapshotId ?? "") ||
