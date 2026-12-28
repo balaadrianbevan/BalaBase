@@ -40,6 +40,9 @@ jobs:
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
 
+      - name: Validate trusted staging test harness syntax
+        run: node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js
+
       - name: Run authenticated staging journey against deployed PR candidate
         env:
           BALABASE_E2E_BASE_URL: https://balabase-staging.onrender.com
