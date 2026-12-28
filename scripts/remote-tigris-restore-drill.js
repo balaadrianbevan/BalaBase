@@ -36,7 +36,10 @@ async function waitForHealthyServer(baseUrl, child, getOutput) {
   const deadline = Date.now() + 30000;
   let lastError = "Server did not become healthy.";
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
+    if (child.spawnfile && spawnError) {
+      throw new Error("Restored BalaBase could not be spawned. " + getOutput());
+    }
+    if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error("Restored BalaBase exited before becoming healthy. " + getOutput());
     }
     try {
@@ -85,11 +88,13 @@ async function startRestoredService({ databaseDirectory, fileDirectory, root }) 
     stdio: ["ignore", "pipe", "pipe"]
   });
   let output = "";
+  let spawnError = null;
   const append = chunk => {
     output = (output + chunk.toString()).slice(-12000);
   };
   child.stdout.on("data", append);
   child.stderr.on("data", append);
+  child.on("error", error => { spawnError = error; append(error.message); });
   const getOutput = () => output;
   try {
     const health = await waitForHealthyServer(baseUrl, child, getOutput);
