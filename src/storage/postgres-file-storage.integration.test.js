@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { BalaBaseFileStorage } from "./file-storage.js";
 import { createQuotaEnforcedFileStorage } from "./file-storage-quota-integration.js";
 import { PostgresFileStorageBackupService } from "./postgres-file-storage-backup.js";
+import { PostgresFileOperationWorker } from "./postgres-file-operation-worker.js";
 import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
@@ -66,7 +67,11 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal((await metadata.getFileWithStoredName("owner-a","project-a",file.id)).storedName,file.storedName);
     assert.equal((await metadata.listFiles("owner-a","project-a")).length,1);
     assert.deepEqual(await metadata.deleteFile("owner-b","project-a",file.id),{success:false});
-    assert.equal((await metadata.deleteFile("owner-a","project-a",file.id)).success,true);
+    const initialReservation=await quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:20});
+    assert.equal((await quota.commitUpload(initialReservation.reservationId)).success,true);
+    const queuedDelete=await metadata.deleteFile("owner-a","project-a",file.id);
+    assert.equal(queuedDelete.success,true);
+    assert.equal(queuedDelete.cleanupQueued,true);
 
     const localDirectory=await mkdtemp(join(tmpdir(),"balabase-pg-files-"));
     try {
@@ -74,6 +79,14 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
         storagePath:join(localDirectory,"objects"),
         metadataStore:metadata
       });
+      const worker=new PostgresFileOperationWorker({
+        pool,schemaName,deleteStoredObject:storedName=>rawFiles.deleteStoredObject(storedName),quota,
+        pollIntervalMs:60000
+      });
+      try {
+      const initialCleanup=await worker.processBatch();
+      assert.equal(initialCleanup.completed,1);
+      assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,0);
       const protectedFiles=createQuotaEnforcedFileStorage({fileStorage:rawFiles,quota});
       const uploaded=await protectedFiles.upload({
         ownerId:"file-owner",projectId:"file-project",filename:"pg-backed.txt",
@@ -84,9 +97,14 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       const downloaded=await protectedFiles.download("file-owner","file-project",uploaded.id);
       assert.equal(downloaded.data.toString(),"PostgreSQL metadata");
       assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,19);
-      assert.equal((await protectedFiles.deleteFile("file-owner","file-project",uploaded.id)).success,true);
+      const deletion=await protectedFiles.deleteFile("file-owner","file-project",uploaded.id);
+      assert.equal(deletion.success,true);
+      assert.equal(deletion.cleanupQueued,true);
       assert.equal(await protectedFiles.getFile("file-owner","file-project",uploaded.id),null);
+      const cleanup=await worker.processBatch();
+      assert.equal(cleanup.completed,1);
       assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,0);
+      } finally { await worker.close(); }
     } finally {
       await rm(localDirectory,{recursive:true,force:true});
     }
