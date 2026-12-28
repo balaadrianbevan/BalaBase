@@ -75,6 +75,23 @@ async function runTests() {
       assert.ok(user.id);
     });
 
+    await test("Support asynchronous credential-store reads", async () => {
+      const asyncUserStore = {
+        getCredentialByEmail: async email =>
+          userStore.getCredentialByEmail(email)
+      };
+      const asyncLogin = new BalaBaseLoginService(
+        asyncUserStore,
+        sessionManager
+      );
+      const result = await asyncLogin.login({
+        email: "login@example.com",
+        password
+      });
+      assert.equal(result.success, true);
+      assert.equal(result.user.id, user.id);
+    });
+
     await test("Successful login creates a session", async () => {
       const result = await login.login({
         email: "login@example.com",
