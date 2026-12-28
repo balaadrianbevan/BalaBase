@@ -28,7 +28,7 @@ jobs:
       (
         github.event.workflow_run.conclusion == 'success' &&
         (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') &&
-        github.event.workflow_run.head_branch == 'fix/phase1-normalize-nested-module-paths' &&
+        github.event.workflow_run.head_branch == 'fix/phase1-measured-recovery-slo' &&
         github.event.workflow_run.repository.full_name == github.repository &&
         (
           github.event.workflow_run.event == 'push' ||
@@ -36,7 +36,7 @@ jobs:
         )
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out trusted default-branch test harness
         uses: actions/checkout@v4
@@ -56,7 +56,7 @@ jobs:
             exit 1
           fi
           expected_commit="$(printf '%s' "$EXPECTED_COMMIT_INPUT" | tr '[:upper:]' '[:lower:]')"
-          candidate_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/phase1-normalize-nested-module-paths" --jq '.object.sha')"
+          candidate_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/phase1-measured-recovery-slo" --jq '.object.sha')"
           if [ "$candidate_sha" != "$expected_commit" ]; then
             echo "::error::Requested SHA is not the current head of the approved Phase 1 candidate branch."
             exit 1

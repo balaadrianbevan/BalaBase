@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { runHealthSmokeCheck, validateExpectedCommit } from "./deployment-smoke-check.js";
+import { waitForDeploymentSmokeCheck, validateExpectedCommit } from "./deployment-smoke-check.js";
 
 const baseUrl = (process.env.BALABASE_E2E_BASE_URL || "").replace(/\/$/, "");
 const email = process.env.BALABASE_E2E_EMAIL;
@@ -85,7 +85,16 @@ async function jsonRequest(path, method, payload) {
 try {
   // Refuse to send test credentials or mutate staging unless the deployed
   // service is healthy and is exactly the PR candidate this workflow expects.
-  const health = await runHealthSmokeCheck(baseUrl, fetch, expectedCommit);
+  const deploymentWaitAttempts = process.env.BALABASE_E2E_DEPLOYMENT_WAIT_ATTEMPTS === undefined
+    ? 60
+    : Number(process.env.BALABASE_E2E_DEPLOYMENT_WAIT_ATTEMPTS);
+  const deploymentWaitIntervalMs = process.env.BALABASE_E2E_DEPLOYMENT_WAIT_INTERVAL_MS === undefined
+    ? 10000
+    : Number(process.env.BALABASE_E2E_DEPLOYMENT_WAIT_INTERVAL_MS);
+  const health = await waitForDeploymentSmokeCheck(baseUrl, expectedCommit, {
+    attempts: deploymentWaitAttempts,
+    intervalMs: deploymentWaitIntervalMs
+  });
   console.log(`PASS: staging health and exact deployed commit ${health.deployedCommitSha}`);
 
   // The dashboard currently has its own Firebase identity store, while
