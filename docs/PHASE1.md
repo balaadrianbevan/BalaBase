@@ -98,6 +98,16 @@ A green CI run verifies automated repository behavior. A live health response ve
 **Acceptance decision:** Phase 1 is not yet production-accepted. Automated implementation tests and CodeQL are passing, but live deployment identity, authenticated end-to-end verification, durable restore evidence, and independent security review remain outstanding.
 
 
+## Latest verification evidence — 2026-12-28
+
+- Latest previously verified candidate before this correction: `0e1ba01d90585fac9d015e42d1c8d8c7cbbad409`.
+- GitHub Database Tests and CodeQL both passed on that candidate.
+- Staging health returned HTTP 200 and reported the exact candidate SHA; the three unauthenticated protected API probes returned HTTP 401.
+- Tigris remote write/read verification passed for all seven required database backup targets, including SHA-256 read-after-write verification.
+- **File-content restore evidence is still incomplete:** the staging remote file snapshot reported zero uploaded file objects. The previous smoke check incorrectly accepted an empty `uploaded` array as success. This correction makes the dedicated smoke check require at least one uploaded file with a non-empty key, positive byte size, SHA-256 digest, and consistent file-count/byte totals.
+- The correction commit must receive its own complete Database Tests and CodeQL results and staging verification against its exact SHA before those gates can be checked off.
+- Authenticated end-to-end testing, durable database-and-file restore on persistent storage, and independent security review remain outstanding.
+
 ## Coordinated platform recovery implementation update
 
 The backup suite now schedules registered targets as one sequential cycle and publishes a read-after-write-verified remote backup-set manifest when every database and the paired file snapshot are verified. The manifest explicitly records `atomicSnapshot: false`; these separate SQLite backups are not a transactionally atomic cross-database point-in-time snapshot. The platform recovery coordinator consumes the manifest by ID and SHA-256, verifies complete registered-target coverage and the paired file-manifest digest, restores each database with target-specific schema checks, restores paired file contents, and leaves all results isolated without cutover.
