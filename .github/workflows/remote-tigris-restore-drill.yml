@@ -49,6 +49,12 @@ jobs:
 
       - name: Test remote restore drill manifest validation
         run: node scripts/remote-tigris-restore-drill-selection.test.js
+\n      - name: Test committed-write watermark and backup-manifest integration
+        run: |
+          node src/storage/sqlite-committed-write-watermark.test.js
+          node src/storage/database-transaction-manager.test.js
+          node src/storage/sqlite-adapter.test.js
+          node --test src/storage/database-backup-manifest.test.js src/storage/database-backup-suite.test.js
 
       - name: Download and verify the latest real Tigris backup set in isolation
         env:
