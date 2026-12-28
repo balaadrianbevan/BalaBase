@@ -2,7 +2,7 @@ name: BalaBase CodeQL Security Analysis
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/phase1-normalize-nested-module-paths]
   pull_request:
     branches: [main]
   schedule:
