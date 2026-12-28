@@ -80,7 +80,9 @@ async function main() {
     });
     if (!fileResult.success || !fileResult.verified || !fileResult.isolated ||
         fileResult.databaseBackupKey !== metadata.key ||
-        fileResult.databaseBackupSha256 !== metadata.sha256) {
+        fileResult.databaseBackupSha256 !== metadata.sha256 ||
+        fileResult.fileCount !== snapshot.fileCount ||
+        fileResult.totalBytes !== snapshot.totalBytes) {
       throw new Error("Paired file snapshot restore verification failed.");
     }
     const completedAt = new Date();
@@ -115,6 +117,7 @@ async function main() {
       limitations: [
         "Databases are backed up sequentially, not as one atomic cross-database snapshot.",
         "This drill verifies real remote downloads and isolated SQLite/file integrity only.",
+        "The backup-set manifest checksum is not an independent signature or external trust root." ,
         "It does not start the restored BalaBase service, measure service RTO, prove durable hosting storage, or authorize cutover."
       ]
     };
