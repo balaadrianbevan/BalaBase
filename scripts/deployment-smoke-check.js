@@ -180,6 +180,55 @@ export async function runApiBoundarySmokeCheck(baseUrl, fetchImplementation = fe
 }
 
 
+function classifyBackupError(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const message = value.toLowerCase();
+  if (/(401|403|unauthori[sz]ed|forbidden|access denied|signature|credential|authentication)/.test(message)) {
+    return "authorization_or_signature_failure";
+  }
+  if (/(timeout|timed out|network|fetch failed|socket|dns|connect|econn)/.test(message)) {
+    return "network_or_timeout_failure";
+  }
+  if (/(sha-?256|checksum|hash mismatch|integrity)/.test(message)) {
+    return "integrity_verification_failure";
+  }
+  if (/http\\s*[45]\\d\\d/.test(message)) return "remote_http_failure";
+  return "other_backup_failure";
+}
+
+export function summarizeRemoteBackupDiagnostics(backups) {
+  const targets = backups?.targets && typeof backups.targets === "object"
+    ? Object.entries(backups.targets).map(([id, target]) => ({
+      id,
+      scheduled: target?.scheduled === true,
+      remoteWriteVerified: target?.remoteWriteVerified === true,
+      remoteReadVerified: target?.remoteReadVerified === true,
+      remoteStorageVerified: target?.remoteStorageVerified === true,
+      lastErrorCategory: classifyBackupError(target?.lastError),
+      lastSuccessAt: target?.lastSuccessAt ?? null,
+      lastAttemptAt: target?.lastAttemptAt ?? null
+    }))
+    : [];
+  return Object.freeze({
+    provider: typeof backups?.remoteStorageProvider === "string"
+      ? backups.remoteStorageProvider
+      : null,
+    remoteStorageConfigured: backups?.remoteStorageConfigured === true,
+    remoteWriteVerified: backups?.remoteWriteVerified === true,
+    remoteReadVerified: backups?.remoteReadVerified === true,
+    remoteStorageVerified: backups?.remoteStorageVerified === true,
+    targetCount: Number.isSafeInteger(backups?.targetCount) ? backups.targetCount : null,
+    latestBackupSetVerified: backups?.latestBackupSet?.verified === true,
+    lastBackupSetErrorCategory: classifyBackupError(backups?.lastBackupSetError),
+    targets
+  });
+}
+
+function remoteBackupFailure(message, backups) {
+  const diagnostics = summarizeRemoteBackupDiagnostics(backups);
+  return new Error(`${message} Safe backup diagnostics: ${JSON.stringify(diagnostics)}`);
+}
+
 export async function runRemoteBackupSmokeCheck(
   baseUrl,
   fetchImplementation = fetch
@@ -208,19 +257,19 @@ export async function runRemoteBackupSmokeCheck(
 
   const backups = payload.backups;
   if (!backups || backups.remoteStorageConfigured !== true) {
-    throw new Error("Remote backup storage is not configured.");
+    throw remoteBackupFailure("Remote backup storage is not configured.", backups);
   }
   if (backups.remoteWriteVerified !== true) {
-    throw new Error("Remote backup write verification has not passed for every database target.");
+    throw remoteBackupFailure("Remote backup write verification has not passed for every database target.", backups);
   }
   if (backups.remoteReadVerified !== true) {
-    throw new Error("Remote backup read-after-write verification has not passed for every database target.");
+    throw remoteBackupFailure("Remote backup read-after-write verification has not passed for every database target.", backups);
   }
   if (backups.remoteStorageVerified !== true) {
-    throw new Error("The complete remote backup set is not verified.");
+    throw remoteBackupFailure("The complete remote backup set is not verified.", backups);
   }
   if (backups.lastBackupSetError !== null) {
-    throw new Error("The latest remote backup set reports an error.");
+    throw remoteBackupFailure("The latest remote backup set reports an error.", backups);
   }
 
   const requiredTargetIds = [
@@ -241,7 +290,7 @@ export async function runRemoteBackupSmokeCheck(
     Object.keys(targets).length !== targetCount ||
     requiredTargetIds.some(id => !targets[id])
   ) {
-    throw new Error("The remote backup set does not cover every required registered database target.");
+    throw remoteBackupFailure("The remote backup set does not cover every required registered database target.", backups);
   }
 
   const backupSet = backups.latestBackupSet;
@@ -256,7 +305,7 @@ export async function runRemoteBackupSmokeCheck(
     backupSet.consistency?.mode !== "sequential-coordinated" ||
     backupSet.consistency?.atomicSnapshot !== false
   ) {
-    throw new Error("The latest remote backup-set manifest is missing, incomplete, or not verified.");
+    throw remoteBackupFailure("The latest remote backup-set manifest is missing, incomplete, or not verified.", backups);
   }
 
   const fileSnapshot = backups.fileSnapshot;
@@ -268,7 +317,7 @@ export async function runRemoteBackupSmokeCheck(
     typeof remoteSnapshot.manifestKey !== "string" ||
     !Array.isArray(remoteSnapshot.uploaded)
   ) {
-    throw new Error("The paired remote file-content snapshot is missing or not verified.");
+    throw remoteBackupFailure("The paired remote file-content snapshot is missing or not verified.", backups);
   }
 
   return Object.freeze({
