@@ -2,7 +2,7 @@ name: BalaBase Database Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/phase1-normalize-nested-module-paths]
 
   pull_request:
     types: [opened, synchronize, reopened, edited]
