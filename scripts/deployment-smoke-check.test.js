@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import {
   runApiBoundarySmokeCheck,
   runHealthSmokeCheck,
+  runRemoteBackupSmokeCheck,
   validateExpectedCommit,
   validateSmokeTarget,
-  waitForDeploymentSmokeCheck
+  waitForDeploymentSmokeCheck,
+  waitForRemoteBackupSmokeCheck
 } from "./deployment-smoke-check.js";
 
 test("accepts HTTPS targets and local HTTP targets", () => {
@@ -112,6 +114,115 @@ test("fails closed when a protected API endpoint is unavailable", async () => {
       })
     })),
     /expected 401/
+  );
+});
+
+
+function verifiedRemoteHealthPayload() {
+  const targetIds = ["core", "users", "sessions", "projects", "file-metadata", "file-quotas", "migration-audit"];
+  const targets = Object.fromEntries(targetIds.map(id => [id, { remoteStorageVerified: true }]));
+  const backupSetId = "123e4567-e89b-42d3-a456-426614174000";
+  const manifestKey = "file-snapshots/snapshot-1/snapshot-manifest.json";
+  return {
+    success: true,
+    service: "BalaBase",
+    status: "operational",
+    backups: {
+      remoteStorageConfigured: true,
+      remoteWriteVerified: true,
+      remoteReadVerified: true,
+      remoteStorageVerified: true,
+      lastBackupSetError: null,
+      targetCount: targetIds.length,
+      targets,
+      latestBackupSet: {
+        verified: true,
+        backupSetId,
+        sha256: "a".repeat(64),
+        targetCount: targetIds.length,
+        consistency: { mode: "sequential-coordinated", atomicSnapshot: false },
+        fileSnapshot: { manifestKey }
+      },
+      fileContentsIncluded: true,
+      fileSnapshot: {
+        success: true,
+        totalBytes: 24,
+        remoteSnapshot: {
+          success: true,
+          manifestKey,
+          uploaded: [{ key: "file-snapshots/snapshot-1/file.bin", sizeBytes: 24 }]
+        }
+      },
+      remoteStorageProvider: "tigris"
+    }
+  };
+}
+
+test("passes only when all remote database and paired file backups are read-after-write verified", async () => {
+  const result = await runRemoteBackupSmokeCheck("https://api.example.com", async (url, options) => {
+    assert.equal(url, "https://api.example.com/health");
+    assert.equal(options.credentials, "omit");
+    return { status: 200, json: async () => verifiedRemoteHealthPayload() };
+  });
+  assert.equal(result.passed, true);
+  assert.equal(result.targetCount, 7);
+  assert.equal(result.fileCount, 1);
+  assert.equal(result.atomicSnapshot, false);
+});
+
+test("rejects configured remote storage without verified read-after-write backups", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.remoteStorageConfigured = true;
+  payload.backups.remoteReadVerified = false;
+  payload.backups.remoteStorageVerified = false;
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    /read-after-write verification/
+  );
+});
+
+test("rejects a remote backup set missing required database targets or paired file snapshot", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  delete payload.backups.targets["file-quotas"];
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    /required registered database target/
+  );
+});
+
+test("waits for the remote backup set to become verified", async () => {
+  let calls = 0;
+  let waits = 0;
+  const result = await waitForRemoteBackupSmokeCheck("https://api.example.com", {
+    attempts: 3,
+    intervalMs: 0,
+    sleepImplementation: async () => { waits++; },
+    fetchImplementation: async () => {
+      calls++;
+      const payload = verifiedRemoteHealthPayload();
+      if (calls < 3) payload.backups.remoteStorageVerified = false;
+      return { status: 200, json: async () => payload };
+    }
+  });
+  assert.equal(result.passed, true);
+  assert.equal(calls, 3);
+  assert.equal(waits, 2);
+});
+
+test("validates remote backup wait bounds", async () => {
+  await assert.rejects(
+    waitForRemoteBackupSmokeCheck("https://api.example.com", { attempts: 0 }),
+    /attempts/
+  );
+  await assert.rejects(
+    waitForRemoteBackupSmokeCheck("https://api.example.com", { intervalMs: 60001 }),
+    /interval/
   );
 });
 

@@ -42,10 +42,11 @@ If health checks fail:
 2. Require the complete GitHub Actions database workflow and CodeQL to pass on the same commit.
 3. Confirm the Render service is configured to deploy the intended feature branch and wait for the exact commit identity to appear in `GET /health`.
 4. Run the live unauthenticated API-boundary smoke checks; require HTTP 401 for protected routes without cookies.
-5. Run an authenticated disposable-account journey in a controlled staging environment.
-6. Complete a paired database-and-file restore drill on durable persistent storage before production use.
-7. Promote only after operational and independent security checks pass.
-8. Keep a rollback plan that preserves database compatibility and backup evidence.
+5. Require the staging smoke check to confirm remote database write/read-back verification, the complete backup-set manifest, and the paired file snapshot.
+6. Run an authenticated disposable-account journey in a controlled staging environment.
+7. Complete a paired database-and-file restore drill on durable persistent storage before production use.
+8. Promote only after operational and independent security checks pass.
+9. Keep a rollback plan that preserves database compatibility and backup evidence.
 
 ## Deployment identity
 
@@ -75,3 +76,10 @@ The endpoint uses trusted sessions, project-owner `database:restore` permission,
 ## Platform-wide restore
 
 The dedicated platform operator workflow is disabled by default. To enable it, configure `BALABASE_PLATFORM_RESTORE_ENABLED=true`, an explicit comma-separated `BALABASE_PLATFORM_OPERATOR_IDS` allowlist, remote object storage, and a dedicated authorization database. In production also configure `BALABASE_PLATFORM_RESTORE_AUTHORIZATION_DATABASE_PATH` and set `BALABASE_PLATFORM_RESTORE_AUTHORIZATION_STORAGE_PERSISTENT=true` only after verifying the mounted persistent volume. Use `GET /api/platform/database/backup-sets/latest` with an authenticated allowlisted operator session to retrieve the latest verified backup-set ID and SHA-256. Submit those values to `POST /api/platform/database/restore` with the exact `RESTORE_ALL_DATABASES` confirmation and an operator reference. The handler records authorization and execution audit events, stages every database plus paired files in a private generated workspace, and never performs live cutover. The operator must inspect the staged workspace and separately approve any deployment cutover. Do not enable this feature on Render Free or another ephemeral filesystem.
+
+
+## Remote backup smoke verification
+
+The staging workflow uses `npm run smoke:staging` with `BALABASE_REQUIRE_REMOTE_BACKUP_VERIFICATION=true`. The smoke check waits for a verified backup set and fails if Tigris is merely configured but database write/read-back verification, the complete backup-set manifest, or the paired file snapshot is missing. The default remote-backup wait is bounded to 60 attempts at 10 seconds each; the workflow can override these values with `BALABASE_REMOTE_BACKUP_WAIT_ATTEMPTS` and `BALABASE_REMOTE_BACKUP_WAIT_INTERVAL_MS`.
+
+A passing remote-backup smoke check is not a restore drill and does not establish persistent recovery capacity, atomic cross-database consistency, or a measured RPO/RTO.

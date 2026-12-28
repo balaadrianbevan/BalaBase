@@ -179,6 +179,147 @@ export async function runApiBoundarySmokeCheck(baseUrl, fetchImplementation = fe
   });
 }
 
+
+export async function runRemoteBackupSmokeCheck(
+  baseUrl,
+  fetchImplementation = fetch
+) {
+  const origin = validateSmokeTarget(baseUrl);
+  const response = await fetchImplementation(`${origin}/health`, {
+    method: "GET",
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(10000),
+    redirect: "error",
+    credentials: "omit"
+  });
+
+  if (response.status !== 200) {
+    throw new Error(`Remote backup health probe returned HTTP ${response.status}; expected 200.`);
+  }
+
+  const payload = await response.json();
+  if (
+    payload?.success !== true ||
+    payload?.service !== "BalaBase" ||
+    payload?.status !== "operational"
+  ) {
+    throw new Error("Remote backup health probe did not report an operational BalaBase service.");
+  }
+
+  const backups = payload.backups;
+  if (!backups || backups.remoteStorageConfigured !== true) {
+    throw new Error("Remote backup storage is not configured.");
+  }
+  if (backups.remoteWriteVerified !== true) {
+    throw new Error("Remote backup write verification has not passed for every database target.");
+  }
+  if (backups.remoteReadVerified !== true) {
+    throw new Error("Remote backup read-after-write verification has not passed for every database target.");
+  }
+  if (backups.remoteStorageVerified !== true) {
+    throw new Error("The complete remote backup set is not verified.");
+  }
+  if (backups.lastBackupSetError !== null) {
+    throw new Error("The latest remote backup set reports an error.");
+  }
+
+  const requiredTargetIds = [
+    "core",
+    "users",
+    "sessions",
+    "projects",
+    "file-metadata",
+    "file-quotas",
+    "migration-audit"
+  ];
+  const targets = backups.targets;
+  const targetCount = backups.targetCount;
+  if (
+    !targets ||
+    !Number.isSafeInteger(targetCount) ||
+    targetCount < requiredTargetIds.length ||
+    Object.keys(targets).length !== targetCount ||
+    requiredTargetIds.some(id => !targets[id])
+  ) {
+    throw new Error("The remote backup set does not cover every required registered database target.");
+  }
+
+  const backupSet = backups.latestBackupSet;
+  if (
+    !backupSet ||
+    backupSet.verified !== true ||
+    typeof backupSet.backupSetId !== "string" ||
+    !/^[a-f0-9-]{16,64}$/i.test(backupSet.backupSetId) ||
+    typeof backupSet.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(backupSet.sha256) ||
+    backupSet.targetCount !== targetCount ||
+    backupSet.consistency?.mode !== "sequential-coordinated" ||
+    backupSet.consistency?.atomicSnapshot !== false
+  ) {
+    throw new Error("The latest remote backup-set manifest is missing, incomplete, or not verified.");
+  }
+
+  const fileSnapshot = backups.fileSnapshot;
+  const remoteSnapshot = fileSnapshot?.remoteSnapshot;
+  if (
+    backups.fileContentsIncluded !== true ||
+    fileSnapshot?.success !== true ||
+    remoteSnapshot?.success !== true ||
+    typeof remoteSnapshot.manifestKey !== "string" ||
+    !Array.isArray(remoteSnapshot.uploaded) ||
+    backupSet.fileSnapshot?.manifestKey !== remoteSnapshot.manifestKey
+  ) {
+    throw new Error("The paired remote file-content snapshot is missing or not verified.");
+  }
+
+  return Object.freeze({
+    passed: true,
+    origin,
+    provider: backups.remoteStorageProvider,
+    backupSetId: backupSet.backupSetId,
+    backupSetSha256: backupSet.sha256,
+    targetCount,
+    fileCount: remoteSnapshot.uploaded.length,
+    totalBytes: fileSnapshot.totalBytes ?? null,
+    consistency: backupSet.consistency.mode,
+    atomicSnapshot: false
+  });
+}
+
+export async function waitForRemoteBackupSmokeCheck(
+  baseUrl,
+  {
+    fetchImplementation = fetch,
+    attempts = 60,
+    intervalMs = 10000,
+    sleepImplementation = duration =>
+      new Promise(resolve => setTimeout(resolve, duration))
+  } = {}
+) {
+  validateSmokeTarget(baseUrl);
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 120) {
+    throw new RangeError("Remote backup wait attempts must be an integer from 1 to 120.");
+  }
+  if (!Number.isInteger(intervalMs) || intervalMs < 0 || intervalMs > 60000) {
+    throw new RangeError("Remote backup wait interval must be an integer from 0 to 60000 ms.");
+  }
+
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await runRemoteBackupSmokeCheck(baseUrl, fetchImplementation);
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) await sleepImplementation(intervalMs);
+    }
+  }
+
+  throw new Error(
+    `Remote backup verification did not become ready after ${attempts} attempts: ${lastError?.message || "unknown verification failure"}`,
+    { cause: lastError }
+  );
+}
+
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
   try {
     const baseUrl = process.env.BALABASE_SMOKE_BASE_URL;
@@ -197,10 +338,29 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
       intervalMs
     });
     const api = await runApiBoundarySmokeCheck(baseUrl);
+    let remoteBackup = null;
+
+    if (process.env.BALABASE_REQUIRE_REMOTE_BACKUP_VERIFICATION === "true") {
+      const remoteAttempts = process.env.BALABASE_REMOTE_BACKUP_WAIT_ATTEMPTS === undefined
+        ? 60
+        : Number(process.env.BALABASE_REMOTE_BACKUP_WAIT_ATTEMPTS);
+      const remoteIntervalMs = process.env.BALABASE_REMOTE_BACKUP_WAIT_INTERVAL_MS === undefined
+        ? 10000
+        : Number(process.env.BALABASE_REMOTE_BACKUP_WAIT_INTERVAL_MS);
+      remoteBackup = await waitForRemoteBackupSmokeCheck(baseUrl, {
+        attempts: remoteAttempts,
+        intervalMs: remoteIntervalMs
+      });
+    }
 
     console.log(
       `BalaBase smoke check passed: ${health.origin} returned HTTP ${health.status} and status ${health.health} on commit ${health.deployedCommitSha}; ${api.checked} protected API endpoints rejected unauthenticated requests with HTTP 401.`
     );
+    if (remoteBackup) {
+      console.log(
+        `Remote backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, ${remoteBackup.fileCount} file objects, SHA-256 read-after-write verified. The set is sequential, not an atomic cross-database snapshot.`
+      );
+    }
   } catch (error) {
     console.error(`BalaBase smoke check failed: ${error.message}`);
     process.exitCode = 1;

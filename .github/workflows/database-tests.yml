@@ -44,4 +44,7 @@ jobs:
           BALABASE_EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           BALABASE_DEPLOYMENT_WAIT_ATTEMPTS: "60"
           BALABASE_DEPLOYMENT_WAIT_INTERVAL_MS: "10000"
-        run: node scripts/deployment-smoke-check.js
+          BALABASE_REQUIRE_REMOTE_BACKUP_VERIFICATION: "true"
+          BALABASE_REMOTE_BACKUP_WAIT_ATTEMPTS: "60"
+          BALABASE_REMOTE_BACKUP_WAIT_INTERVAL_MS: "10000"
+        run: npm run smoke:staging

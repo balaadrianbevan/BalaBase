@@ -247,7 +247,8 @@
     "test:platform-restore-runtime": "node src/storage/restore-server-bridge/platform-restore-server-runtime-factory.test.js",
     "test:platform-restore-registration": "node src/storage/restore-server-bridge/platform-restore-server-registration.test.js",
     "test:platform-restore-rate-limit": "node src/security/platform-restore-rate-limit.test.js",
-    "test:platform-restore-e2e": "node src/storage/restore-server-bridge/platform-restore-e2e.integration.test.js"
+    "test:platform-restore-e2e": "node src/storage/restore-server-bridge/platform-restore-e2e.integration.test.js",
+    "smoke:staging": "node scripts/deployment-smoke-check.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE",
   "engines": {

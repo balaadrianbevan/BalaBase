@@ -74,3 +74,10 @@ The remote restore route is registered in the native Node HTTP dispatcher before
 - The endpoint currently restores only the paired file-metadata database and uploaded file snapshot into an isolated workspace. It does not restore every BalaBase database, and it never performs cutover.
 
 Do not enable this endpoint on an ephemeral filesystem. Do not treat a configured provider as proof of remote upload/read-back or successful restore. Complete a real isolated restore drill and record integrity, RPO and RTO before operational use.
+
+
+## CI remote-backup release gate
+
+The staging workflow sets `BALABASE_REQUIRE_REMOTE_BACKUP_VERIFICATION=true`. After confirming the exact deployed commit and unauthenticated API boundaries, it polls `GET /health` until the latest remote backup set is fully verified or the bounded wait expires. The gate requires remote storage configuration, successful remote writes and exact-object read-back SHA-256 verification for every registered database target, the verified backup-set manifest, and the paired remote file snapshot. It also checks that the manifest records the sequential consistency mode and explicitly states that the cross-database backup is not atomic.
+
+This gate proves that the live service uploaded and retrieved the current backup objects and verified their hashes. It does **not** prove that a restore succeeds. A separate isolated database-and-file restore drill on durable storage, followed by restored-service validation and measured RPO/RTO, remains mandatory.
