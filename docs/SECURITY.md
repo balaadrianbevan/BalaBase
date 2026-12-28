@@ -57,3 +57,10 @@ The allowlist parser accepts `BALABASE_PLATFORM_OPERATOR_IDS` as a comma-separat
 ## Native platform-wide restore endpoint
 
 The dedicated `POST /api/platform/database/restore` route is wired separately from project-scoped restore. It derives the operator identity from the authenticated BalaBase session, requires the configured `BALABASE_PLATFORM_OPERATOR_IDS` allowlist, exact `RESTORE_ALL_DATABASES` confirmation, an operator reference, and a null project scope. Authorization is persisted, verified, replay-claimed, and audited before remote restore begins. The endpoint is disabled unless `BALABASE_PLATFORM_RESTORE_ENABLED=true`; production additionally requires an explicitly persistent authorization database path and persistence acknowledgement. This gate must remain off on ephemeral filesystems.
+
+
+## Reported human technical review — 2026-12-28
+
+The project owner reports that the owner's brother, described as a certified student of Livingstone International University with a degree in ICT/software engineering, reviewed the BalaBase security record and assessed the security as very good. This is recorded as a positive human technical review of that security record.
+
+The record does not establish that every source file, deployed environment, infrastructure boundary, dependency, or restore workflow was independently tested. The exact reviewed commit, review date, methods, detailed scope, and itemized findings/severity register are not yet documented here. Do not represent this assessment as a comprehensive independent application-and-infrastructure security audit or as proof that no vulnerabilities exist. Preserve the reviewer's assessment accurately and complete the missing review metadata before treating the independent-review release gate as satisfied.
