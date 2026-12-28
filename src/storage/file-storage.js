@@ -221,22 +221,22 @@ export class BalaBaseFileStorage {
       fileWritten = true;
 
       if (this.metadataStore) {
-        await this.metadataStore.insertFile({
+        return await this.metadataStore.insertFile({
           id, ownerId, projectId, originalName, storedName,
           contentType: this.validateContentType(contentType),
           size: data.length, createdAt: now
         });
-      } else {
-        this.database.prepare(`
-          INSERT INTO stored_files (
-            id, owner_id, project_id, original_name, stored_name,
-            content_type, size, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(id, ownerId, projectId, originalName, storedName,
-          this.validateContentType(contentType), data.length, now);
       }
 
-      return await this.getFile(ownerId, projectId, id);
+      this.database.prepare(`
+        INSERT INTO stored_files (
+          id, owner_id, project_id, original_name, stored_name,
+          content_type, size, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(id, ownerId, projectId, originalName, storedName,
+        this.validateContentType(contentType), data.length, now);
+
+      return this.getFile(ownerId, projectId, id);
 
     } catch (error) {
       await unlink(temporaryPath).catch(() => {});
