@@ -12,6 +12,21 @@ jobs:
   database-tests:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: balabase
+          POSTGRES_PASSWORD: balabase_ci_test
+          POSTGRES_DB: balabase_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U balabase -d balabase_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -25,6 +40,9 @@ jobs:
         run: npm install --ignore-scripts --no-audit --no-fund
 
       - name: Run database tests
+        env:
+          BALABASE_TEST_POSTGRES_URL: postgres://balabase:balabase_ci_test@localhost:5432/balabase_test
+          BALABASE_RUN_POSTGRES_INTEGRATION: "true"
         run: npm test
 
       - name: Wake BalaBase staging service
