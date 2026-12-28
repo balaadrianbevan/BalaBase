@@ -30,3 +30,8 @@ PostgreSQL BIGINT timestamps are converted to JavaScript numbers to preserve the
 ## Authentication-service integration
 
 The authentication-system composition now accepts injected user, session and project stores while retaining SQLite defaults. Its health check awaits asynchronous providers and supports both the SQLite project-store health object and boolean health responses. A disposable PostgreSQL integration test exercises registration, login, trusted session validation, owner authorization, health checks and logout/revocation. This composition is verified in CI but is not yet activated by the live server.
+
+
+## Migration recovery audit storage
+
+A PostgreSQL append-only audit-store implementation now mirrors the SQLite audit contract: explicit event/decision/outcome allowlists, bounded metadata, actor-and-project-scoped retrieval, pagination, counts, and database-enforced update/delete immutability. Its real-server integration test uses only the disposable CI PostgreSQL database. The live server still selects SQLite for this audit store until the complete PostgreSQL runtime and backup composition is approved.
