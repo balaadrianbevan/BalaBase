@@ -170,6 +170,51 @@ test("passes only when all remote database and paired file backups are read-afte
   assert.equal(result.atomicSnapshot, false);
 });
 
+test("rejects an empty remote file snapshot instead of treating it as file-content proof", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.fileSnapshot.totalBytes = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.fileCount = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.totalBytes = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.uploaded = [];
+
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    /at least one non-empty/
+  );
+});
+
+test("rejects zero-byte or incomplete remote file objects", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.fileSnapshot.remoteSnapshot.uploaded[0].sizeBytes = 0;
+  payload.backups.fileSnapshot.totalBytes = 0;
+  payload.backups.fileSnapshot.remoteSnapshot.totalBytes = 0;
+
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    /invalid uploaded-file record/
+  );
+});
+
+test("rejects remote file snapshots whose reported byte totals do not match uploaded objects", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.fileSnapshot.totalBytes = 25;
+  payload.backups.fileSnapshot.remoteSnapshot.totalBytes = 24;
+
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    /matching file-count\/byte totals/
+  );
+});
+
 test("rejects configured remote storage without verified read-after-write backups", async () => {
   const payload = verifiedRemoteHealthPayload();
   payload.backups.remoteStorageConfigured = true;
