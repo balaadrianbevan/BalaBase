@@ -63,6 +63,36 @@ Run only in a maintenance window after taking verified backups.
   the hosting provider's disks, replication, backups, or recovery guarantees
   are durable.
 
+## File metadata and quota stores
+
+The isolated PostgreSQL file stores are implemented in
+`src/storage/postgres-file-storage.js`:
+
+- `PostgresFileMetadataStore` stores tenant-scoped file metadata.
+- `PostgresFileStorageQuota` stores project and owner quotas, usage,
+  reservations, expiry cleanup, commit/cancel, release, and reconciliation.
+- Quota mutations serialize per owner using PostgreSQL transaction-scoped
+  advisory locks, preventing concurrent reservations from exceeding an
+  owner-wide limit.
+- `BalaBaseFileStorage` accepts an injected metadata store while preserving
+  the synchronous SQLite metadata API for existing SQLite deployments.
+- File object bytes still use the configured local filesystem. These classes
+  do not provide durable object storage by themselves.
+
+A controlled SQLite migration utility is available through
+`npm run migrate:file-storage:postgres`. It defaults to a dry run. Apply mode
+requires the explicit `--apply` argument and a maintenance-window assertion
+that writes are paused. It verifies source file/usage/reservation accounting,
+imports all five file metadata/quota tables transactionally, checks conflicts,
+and never deletes or modifies source SQLite files.
+
+`PostgresFileStorageBackupService` snapshots the five PostgreSQL file
+metadata/quota tables, verifies SHA-256 after object-storage upload, and can
+restore into a new isolated PostgreSQL schema. This is a component-level
+backup/restore test; it is not yet connected to the platform-wide backup-set
+manifest or the manual Tigris restore workflow. File bytes are not included in
+this PostgreSQL table snapshot.
+
 ## Verification
 
 The normal repository test suite includes:
@@ -84,8 +114,8 @@ a hosting durability proof, or authorization to switch the staging service.
 
 - migration and reconciliation of all seven platform databases;
 - PostgreSQL-backed auth, session, project, and migration-audit stores;
-- inclusion of PostgreSQL tables in platform backup/restore and the Tigris
-  isolated restore drill;
+- wiring the PostgreSQL file-store snapshot into the platform backup-set
+  manifest and manual Tigris restore workflow;
 - durable file-object storage integration (file bytes still use the local
   filesystem);
 - cross-store consistency and backup orchestration;
