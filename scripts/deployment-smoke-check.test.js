@@ -5,6 +5,7 @@ import {
   runApiBoundarySmokeCheck,
   runHealthSmokeCheck,
   runRemoteBackupSmokeCheck,
+  summarizeRemoteBackupDiagnostics,
   validateExpectedCommit,
   validateSmokeTarget,
   waitForDeploymentSmokeCheck,
@@ -212,6 +213,49 @@ test("waits for the remote backup set to become verified", async () => {
   assert.equal(result.passed, true);
   assert.equal(calls, 3);
   assert.equal(waits, 2);
+});
+
+
+test("reports safe per-target remote backup diagnostics without exposing raw errors", () => {
+  const payload = verifiedRemoteHealthPayload().backups;
+  payload.remoteWriteVerified = false;
+  payload.targets.core = {
+    scheduled: true,
+    remoteWriteVerified: false,
+    remoteReadVerified: false,
+    remoteStorageVerified: false,
+    lastError: "HTTP 403 access denied; secret-access-key=NEVER-PRINT-THIS"
+  };
+  payload.targets.users = {
+    scheduled: true,
+    remoteWriteVerified: true,
+    remoteReadVerified: false,
+    remoteStorageVerified: false,
+    lastError: "connect ETIMEDOUT"
+  };
+  const diagnostics = summarizeRemoteBackupDiagnostics(payload);
+  assert.equal(diagnostics.targets.find(item => item.id === "core").lastErrorCategory, "authorization_or_signature_failure");
+  assert.equal(diagnostics.targets.find(item => item.id === "users").lastErrorCategory, "network_or_timeout_failure");
+  assert.equal(JSON.stringify(diagnostics).includes("NEVER-PRINT-THIS"), false);
+  assert.equal(JSON.stringify(diagnostics).includes("secret-access-key"), false);
+});
+
+test("includes sanitized per-target diagnostics when remote backup verification fails", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.remoteWriteVerified = false;
+  payload.backups.targets.core.lastError = "HTTP 403 signature rejected";
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    error => {
+      assert.match(error.message, /authorization_or_signature_failure/);
+      assert.match(error.message, /"id":"core"/);
+      assert.equal(error.message.includes("signature rejected"), false);
+      return true;
+    }
+  );
 });
 
 test("validates remote backup wait bounds", async () => {
