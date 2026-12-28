@@ -4,7 +4,7 @@
 
 - Node.js 22.13.0 or newer.
 - npm bundled with Node.js.
-- SQLite through Node.js `node:sqlite`.
+- SQLite through Node.js `node:sqlite` by default.\n- PostgreSQL client `pg` for the opt-in core database adapter.\n- AWS SDK S3 client for configured remote backup storage.
 - A persistent writable volume for database files and file content.
 
 Install dependencies if the project later declares any, then run:
@@ -14,7 +14,7 @@ npm test
 npm start
 ```
 
-The current package declares no third-party runtime dependencies. Run the full test command against the exact commit intended for deployment.
+The package declares third-party runtime dependencies. Run the full test command against the exact commit intended for deployment. CI starts a disposable PostgreSQL 16 service for the real-server adapter integration test; that test is restricted to the database named `balabase_test`.
 
 ## Required production configuration
 
@@ -24,7 +24,7 @@ Set these values in the deployment environment, not in committed files:
 - `BALABASE_ALLOWED_ORIGIN=https://your-actual-application-origin`
 - `PORT` to the assigned service port, if required by the platform.
 - `HOST` to the platform-required bind address.
-- Persistent paths for the main database, project/authentication database, file metadata database, file quota database, file content directory, and migration recovery audit database.
+- Persistent paths for the main database, project/authentication database, file metadata database, file quota database, file content directory, and migration recovery audit database.\n\nOptional core-database PostgreSQL configuration (not a platform-wide migration):\n\n- `BALABASE_STORAGE_PROVIDER=postgres`\n- `BALABASE_POSTGRES_URL` containing the PostgreSQL connection string, configured privately in the deployment environment.\n- `BALABASE_POSTGRES_POOL_MAX` from 1 to 20 (default 5).\n- TLS certificate verification is enabled by default. Do not set `BALABASE_POSTGRES_SSL=false` except on a deliberately trusted private/local network.\n\n**Do not enable this PostgreSQL option for production yet.** It moves only the core collections/records database. Authentication, sessions, projects, file metadata, quotas, migration audit, and file contents remain on their existing stores. PostgreSQL backup/restore integration and migration of all platform stores are still required before it can satisfy the durable-storage acceptance gate.
 
 The server currently defaults to port 3000 and host 0.0.0.0. Confirm platform networking and firewall rules before exposing the service.
 
