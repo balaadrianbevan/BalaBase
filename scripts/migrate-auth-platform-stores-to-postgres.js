@@ -65,8 +65,11 @@ export async function migrateAuthPlatformStores({
       new PostgresProjectStore({pool,schemaName}),
       new PostgresDatabaseShardMigrationRecoveryAuditStore({pool,schemaName})
     ];
-    const health = await Promise.all(stores.map(store => store.checkConnection()));
-    if (health.some(value => value !== true)) throw new Error("PostgreSQL target initialization failed.");
+    // Serialize DDL initialization; concurrent CREATE SCHEMA IF NOT EXISTS
+    // calls can race on PostgreSQL's namespace uniqueness constraint.
+    for (const store of stores) {
+      if (await store.checkConnection() !== true) throw new Error("PostgreSQL target initialization failed.");
+    }
 
     const counts = Object.fromEntries(Object.entries(source).map(([key,value]) => [key,value.length]));
     const summary = {mode:apply ? "apply" : "dry-run",sourcePaths:Object.fromEntries(Object.entries(sourcePaths).map(([k,v])=>[k,resolve(v)])),targetSchema:schemaName,sourceRows:counts,sourcePreserved:true,applied:false,verified:false};
