@@ -31,3 +31,14 @@ evidence of provider-level durability or a measured platform-wide RPO.
 Do not activate PostgreSQL runtime or mark Gate 5 passed until every platform store,
 file bytes, backups, restoration, provider durability, and measured RPO/RTO are
 verified.
+
+
+## Verification coverage
+
+The disposable PostgreSQL integration suite exercises the ledger across core
+database writes, user/session/project changes, file metadata, quota reservations,
+quota commits/cancellations, and migration recovery audit appends. Dedicated
+unit tests cover transaction ordering, rollback, missing watermark-row failure,
+schema validation, and client release. These are implementation tests only;
+they do not establish runtime routing, object-store durability, platform-wide
+backup consistency, measured RPO, or measured RTO.

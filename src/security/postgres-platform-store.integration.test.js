@@ -54,7 +54,10 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  await projects.addMember(cascadeProject.id,user.id,member.id,"viewer");
  const cascadeToken="9".repeat(64);
  await sessions.create(cascadeToken,{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
+ const watermarkBeforeCascade=await readWatermark();
  assert.equal(await users.deleteUser(user.id),true);
+ assert.equal(await readWatermark(),watermarkBeforeCascade+1,
+  "account deletion and cascading session/project cleanup must share one tracked transaction");
  assert.equal(await sessions.get(cascadeToken),null);
  assert.equal(await projects.getProject(cascadeProject.id),null);
  assert.equal(await projects.getMember(cascadeProject.id,member.id),null);

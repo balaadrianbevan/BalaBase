@@ -91,6 +91,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       await rm(localDirectory,{recursive:true,force:true});
     }
 
+    const watermarkBeforeReservations=await readWatermark();
     const attempts=await Promise.allSettled([
       quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
       quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
@@ -98,15 +99,23 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     ]);
     assert.equal(attempts.filter(x=>x.status==="fulfilled").length,2);
     assert.equal(attempts.filter(x=>x.status==="rejected").length,1);
+    assert.equal(await readWatermark(),watermarkBeforeReservations+2,
+      "only successful quota reservations advance the ledger");
     const usage=await quota.getUsage("owner-a","project-a");
     assert.equal(usage.reservedBytes,80);
     assert.equal(usage.reservedFiles,2);
 
     const reservations=attempts.filter(x=>x.status==="fulfilled").map(x=>x.value);
+    const watermarkBeforeCommit=await readWatermark();
     const committed=await quota.commitUpload(reservations[0].reservationId);
     assert.equal(committed.success,true);
+    assert.equal(await readWatermark(),watermarkBeforeCommit+1,
+      "quota commit must advance the ledger atomically");
     assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,40);
+    const watermarkBeforeCancel=await readWatermark();
     assert.equal((await quota.cancelUpload(reservations[1].reservationId)).success,true);
+    assert.equal(await readWatermark(),watermarkBeforeCancel+1,
+      "quota cancellation must advance the ledger atomically");
     assert.equal((await quota.getUsage("owner-a","project-a")).reservedBytes,0);
 
     const expiryQuota=new PostgresFileStorageQuota({
