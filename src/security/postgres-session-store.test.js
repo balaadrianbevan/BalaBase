@@ -7,6 +7,9 @@ test("PostgresSessionStore stores only token hashes and retrieves sessions",asyn
  assert.equal(await s.create(hash,{userId:"user-1",createdAt:"2026-01-01T00:00:00.000Z",expiresAt:"2027-01-01T00:00:00.000Z"}),true);
  const insert=p.calls.find(x=>x.sql.includes('INSERT INTO')&&x.sql.includes('"sessions"'));
  assert.ok(insert);assert.equal(insert.values[0],hash);assert.equal(insert.values[1],"user-1");
+ const ddl=p.calls.find(x=>x.sql.includes('CREATE TABLE IF NOT EXISTS')&&x.sql.includes('"sessions"'));
+ assert.match(ddl.sql,/FOREIGN KEY\(user_id\)/);
+ assert.match(ddl.sql,/ON DELETE CASCADE/);
  assert.equal((await s.get(hash)).userId,"user-1");
 });
 test("PostgresSessionStore rejects malformed token hashes",async()=>{

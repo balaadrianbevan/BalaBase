@@ -43,5 +43,15 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  assert.deepEqual(await projects.deleteProject(project.id,user.id),{success:true,projectId:project.id});
  await assert.rejects(()=>projects.deleteProject("missing",user.id),e=>e.code==="PROJECT_ACCESS_DENIED");
  assert.equal(await users.deleteUser(member.id),true);assert.equal(await users.deleteUser(user.id),true);
+ // Account deletion must revoke sessions and remove owned projects and memberships.
+ const cascadeProject=await projects.createProject({name:"Cascade verification",ownerUserId:user.id});
+ await projects.addMember(cascadeProject.id,user.id,member.id,"viewer");
+ const cascadeToken="9".repeat(64);
+ await sessions.create(cascadeToken,{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
+ assert.equal(await users.deleteUser(user.id),true);
+ assert.equal(await sessions.get(cascadeToken),null);
+ assert.equal(await projects.getProject(cascadeProject.id),null);
+ assert.equal(await projects.getMember(cascadeProject.id,member.id),null);
+ assert.equal(await users.deleteUser(member.id),true);
  assert.equal((await Promise.all([users.checkConnection(),sessions.checkConnection(),projects.checkConnection()])).every(Boolean),true);
 });

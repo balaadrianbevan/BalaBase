@@ -8,6 +8,12 @@ test("PostgresProjectStore creates projects and owner membership in one transact
  assert.equal(project.owner_user_id,"owner");
  const sql=p.calls.map(x=>x.sql).join("\n");
  assert.match(sql,/BEGIN/);assert.match(sql,/COMMIT/);assert.match(sql,/"project_members"/);
+ const projectDdl=p.calls.find(x=>x.sql.includes('CREATE TABLE IF NOT EXISTS')&&x.sql.includes('"projects"'));
+ const memberDdl=p.calls.find(x=>x.sql.includes('CREATE TABLE IF NOT EXISTS')&&x.sql.includes('"project_members"'));
+ assert.match(projectDdl.sql,/FOREIGN KEY\(owner_user_id\)/);
+ assert.match(projectDdl.sql,/ON DELETE CASCADE/);
+ assert.match(memberDdl.sql,/FOREIGN KEY\(user_id\)/);
+ assert.match(memberDdl.sql,/ON DELETE CASCADE/);
  const schemaReady=p.calls.findIndex(x=>x.sql.includes('CREATE TABLE IF NOT EXISTS')&&x.sql.includes('"projects"'));
  const transactionStart=p.calls.findIndex(x=>x.sql==="BEGIN");
  assert.ok(schemaReady>=0&&transactionStart>schemaReady,"schema must initialize before transaction starts");

@@ -56,6 +56,37 @@ function memberRow(row) {
   return {...row,created_at:Number(row.created_at)};
 }
 
+async function ensurePlatformUsersTable(pool, schemaSql) {
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS ${schemaSql}`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS ${schemaSql}."users" (
+    id TEXT PRIMARY KEY,email TEXT NOT NULL,normalized_email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active'
+      CHECK(status IN ('active','disabled')),
+    email_verified_at BIGINT,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL
+  )`);
+}
+
+async function ensureCascadeForeignKey(pool, schemaSql, tableName, constraintName, columnName, referencedTable) {
+  const tableSql = `${schemaSql}."${tableName}"`;
+  await pool.query(`DO $balabase$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = '${constraintName}'
+          AND conrelid = '${tableSql}'::regclass
+      ) THEN
+        ALTER TABLE ${tableSql}
+          ADD CONSTRAINT "${constraintName}"
+          FOREIGN KEY (${columnName})
+          REFERENCES ${schemaSql}."${referencedTable}"(id)
+          ON DELETE CASCADE NOT VALID;
+      END IF;
+    END
+  $balabase$`);
+  await pool.query(`ALTER TABLE ${tableSql}
+    VALIDATE CONSTRAINT "${constraintName}"`);
+}
+
 class PostgresStoreBase {
   constructor({pool,schemaName="balabase"}={}) {
     validatePool(pool);
@@ -80,13 +111,7 @@ class PostgresStoreBase {
 
 export class PostgresUserStore extends PostgresStoreBase {
   async initialize() {
-    await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${this.schemaSql}`);
-    await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schemaSql}."users" (
-      id TEXT PRIMARY KEY,email TEXT NOT NULL,normalized_email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'active'
-        CHECK(status IN ('active','disabled')),
-      email_verified_at BIGINT,created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL
-    )`);
+    await ensurePlatformUsersTable(this.pool, this.schemaSql);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_users_status ON ${this.schemaSql}."users"(status)`);
   }
   async createUser({email:address,passwordHash:hash}={}) {
@@ -160,12 +185,15 @@ export class PostgresSessionStore extends SessionStore {
   }
   async ensureReady() {
     if(this.closed) throw Object.assign(new Error("Store is closed."),{code:"STORE_CLOSED"});
-    if(!this.ready) this.ready=(async()=>{
-      await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${this.schemaSql}`);
+    if(!this.ready)this.ready=(async()=>{
+      await ensurePlatformUsersTable(this.pool, this.schemaSql);
       await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schemaSql}."sessions" (
         token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL,
-        expires_at TIMESTAMPTZ NOT NULL)`);
-      await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON ${this.schemaSql}."sessions"(user_id)`);
+        expires_at TIMESTAMPTZ NOT NULL,
+        CONSTRAINT fk_sessions_user FOREIGN KEY(user_id)
+          REFERENCES ${this.schemaSql}."users"(id) ON DELETE CASCADE)`);
+      await ensureCascadeForeignKey(this.pool, this.schemaSql, "sessions", "fk_sessions_user", "user_id", "users");
+            await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON ${this.schemaSql}."sessions"(user_id)`);
       await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON ${this.schemaSql}."sessions"(expires_at)`);
     })().catch(error=>{this.ready=null;throw error;});
     return this.ready;
@@ -204,16 +232,22 @@ export class PostgresSessionStore extends SessionStore {
 
 export class PostgresProjectStore extends PostgresStoreBase {
   async initialize() {
-    await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${this.schemaSql}`);
+    await ensurePlatformUsersTable(this.pool, this.schemaSql);
     await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schemaSql}."projects" (
       id TEXT PRIMARY KEY,name TEXT NOT NULL,owner_user_id TEXT NOT NULL,
-      created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL)`);
+      created_at BIGINT NOT NULL,updated_at BIGINT NOT NULL,
+      CONSTRAINT fk_projects_owner FOREIGN KEY(owner_user_id)
+        REFERENCES ${this.schemaSql}."users"(id) ON DELETE CASCADE)`);
+    await ensureCascadeForeignKey(this.pool, this.schemaSql, "projects", "fk_projects_owner", "owner_user_id", "users");
     await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schemaSql}."project_members" (
       project_id TEXT NOT NULL,user_id TEXT NOT NULL,
       role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')),
       created_at BIGINT NOT NULL,PRIMARY KEY(project_id,user_id),
-      FOREIGN KEY(project_id) REFERENCES ${this.schemaSql}."projects"(id) ON DELETE CASCADE)`);
-    await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_project_members_user ON ${this.schemaSql}."project_members"(user_id)`);
+      FOREIGN KEY(project_id) REFERENCES ${this.schemaSql}."projects"(id) ON DELETE CASCADE,
+      CONSTRAINT fk_project_members_user FOREIGN KEY(user_id)
+        REFERENCES ${this.schemaSql}."users"(id) ON DELETE CASCADE)`);
+    await ensureCascadeForeignKey(this.pool, this.schemaSql, "project_members", "fk_project_members_user", "user_id", "users");
+        await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_project_members_user ON ${this.schemaSql}."project_members"(user_id)`);
   }
   async getProject(id) {
     requiredId(id,"project ID");

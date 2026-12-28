@@ -32,4 +32,10 @@ test("authentication, trusted sessions and project authorization run on injected
  assert.equal(health.success,true);
  await system.logout.logout(loggedIn.session.token);
  assert.equal(await system.sessionManager.validateSession(loggedIn.session.token),null);
+
+ const secondLogin=await system.login.login({email:"postgres-auth@example.test",password:"A-secure-test-password-2026"});
+ assert.equal(secondLogin.success,true);
+ assert.ok(await system.sessionManager.validateSession(secondLogin.session.token));
+ assert.equal(await system.userStore.deleteUser(registered.user.id),true);
+ assert.equal(await system.sessionManager.validateSession(secondLogin.session.token),null);
 });

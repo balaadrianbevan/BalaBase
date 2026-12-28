@@ -12,6 +12,21 @@ test("PostgresUserStore creates schema and parameterized user rows",async()=>{
  assert.ok(insert); assert.equal(insert.values[2],"person@example.test");
  assert.ok(p.calls.some(x=>x.sql.includes("CREATE TABLE IF NOT EXISTS")));
 });
+test("PostgresUserStore reports whether an account was deleted", async () => {
+ const calls=[];
+ const p={
+  query:async(sql,values=[])=>{
+   calls.push({sql,values});
+   if(sql.includes('DELETE FROM')&&sql.includes('"users"')) return {rows:[],rowCount:1};
+   return {rows:[],rowCount:1};
+  },
+  connect:async()=>({query:async()=>({rows:[],rowCount:1}),release(){}})
+ };
+ const s=new PostgresUserStore({pool:p});
+ assert.equal(await s.deleteUser("user-1"),true);
+ assert.ok(calls.some(x=>x.sql.includes('DELETE FROM')&&x.values[0]==="user-1"));
+});
+
 test("PostgresUserStore rejects invalid email and password hashes",async()=>{
  const s=new PostgresUserStore({pool:pool()});
  await assert.rejects(()=>s.createUser({email:"bad",passwordHash:"bad"}),e=>e.code==="INVALID_EMAIL");
