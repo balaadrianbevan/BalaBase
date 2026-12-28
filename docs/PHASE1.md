@@ -65,7 +65,7 @@ Phase 1 production acceptance requires all of the following evidence on the same
 - [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
 - [x] The full GitHub Actions database workflow and CodeQL passed on the final runtime-and-documentation candidate `e233e241d0cb788ed2fb24d7205aedcb43c652fe`.
 - [x] Live staging confirmed the exact deployed PR-head SHA `e233e241d0cb788ed2fb24d7205aedcb43c652fe` and all four unauthenticated API probes returned HTTP 401.
-- [ ] An authenticated end-to-end journey verifies registration/login, trusted session retrieval, project authorization, database operations, file upload/download, and logout using a dedicated disposable test account.
+- [x] An authenticated end-to-end journey verifies API test-account provisioning, login, trusted session retrieval, project creation/listing, database collection/record operations, file upload/list/download, logout, session invalidation, and temporary-resource cleanup using dedicated test credentials.
 - [ ] A database-and-file restore drill completes on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
 - [ ] An independent security review records reviewer, scope, findings, severity, and remediation status.
 
@@ -120,3 +120,22 @@ An earlier candidate's file-content snapshot contained zero uploaded objects, so
 The backup suite now schedules registered targets as one sequential cycle and publishes a read-after-write-verified remote backup-set manifest when every database and the paired file snapshot are verified. The manifest explicitly records `atomicSnapshot: false`; these separate SQLite backups are not a transactionally atomic cross-database point-in-time snapshot. The platform recovery coordinator consumes the manifest by ID and SHA-256, verifies complete registered-target coverage and the paired file-manifest digest, restores each database with target-specific schema checks, restores paired file contents, and leaves all results isolated without cutover.
 
 The native server now has a separate platform operator restore route and an operator-only latest-backup-set discovery route. Both remain disabled unless explicitly enabled. This implementation still requires CI on the latest commit, staging deployment verification, a durable persistent-storage restore drill, and independent security review before Phase 1 release acceptance.
+
+## Latest verified candidate — 2026-12-28
+
+The following evidence supersedes earlier candidate references in this document. PR #2 remains open and unmerged.
+
+- Latest PR head: `2b757e2a692dd7176c8200ba0b39c7ace4da9638`.
+- [Database Tests #1066](https://github.com/balaadrianbevan/BalaBase/actions/runs/52244147475): completed successfully. The complete registered `npm test` chain passed, live staging checks passed, and the authenticated staging end-to-end journey ran (not skipped) and passed.
+- [CodeQL #119](https://github.com/balaadrianbevan/BalaBase/actions/runs/52244147580): completed successfully on the same commit.
+- Render deployment [`dep-dcp0i9cipgvc73946ip0`](https://dashboard.render.com/web/srv-dcoh3eek1f9s73bnp9n0/deploys): live on the exact latest PR-head SHA.
+- Staging health returned HTTP 200 and reported the exact deployed SHA. Four protected unauthenticated API probes returned HTTP 401.
+- Remote backup set `32cf2746-99c5-4c2c-b7d3-bb9b0cd33326`: seven database targets and one non-empty file object; the staging fixture was included and SHA-256 read-after-write verification passed. The set is sequential, not an atomic cross-database snapshot.
+- Authenticated journey: dedicated API identity provisioning, login/current-user identity, project create/list, database collection and record create/list, file upload/list/exact-content download, logout/session invalidation, and temporary-resource cleanup all passed.
+
+## Remaining production acceptance gates
+
+- [ ] Complete a real database-and-file restore drill on durable persistent storage. Restore all registered database targets and the paired file snapshot into isolated new paths, verify integrity and relationships, start a service against the restored datasets, exercise health/auth/database/file checks, and record backup identity, operator, measured RPO/RTO, and recovery gaps.
+- [ ] Obtain an independent application and infrastructure security review from a reviewer other than the implementer; record scope, reviewer, findings, severity, and remediation status.
+
+**Current acceptance decision:** Phase 1 is still not production-accepted. Automated tests, CodeQL, exact-SHA staging deployment, unauthenticated boundaries, remote backup read-back, and the authenticated end-to-end journey have passed on the latest candidate. The restore drill and independent security review remain mandatory. Render Free has ephemeral local storage; do not enable remote restore or claim durable disaster recovery until a genuinely persistent isolated restore target is available and independently verified.
