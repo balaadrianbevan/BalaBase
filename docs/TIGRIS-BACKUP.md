@@ -81,3 +81,19 @@ Do not enable this endpoint on an ephemeral filesystem. Do not treat a configure
 The staging workflow sets `BALABASE_REQUIRE_REMOTE_BACKUP_VERIFICATION=true`. After confirming the exact deployed commit and unauthenticated API boundaries, it polls `GET /health` until the latest remote backup set is fully verified or the bounded wait expires. The gate requires remote storage configuration, successful remote writes and exact-object read-back SHA-256 verification for every registered database target, the verified backup-set manifest, and the paired remote file snapshot. It also checks that the manifest records the sequential consistency mode and explicitly states that the cross-database backup is not atomic.
 
 This gate proves that the live service uploaded and retrieved the current backup objects and verified their hashes. It does **not** prove that a restore succeeds. A separate isolated database-and-file restore drill on durable storage, followed by restored-service validation and measured RPO/RTO, remains mandatory.
+
+
+## Manual real-Tigris isolated restore drill
+
+The repository includes a manually dispatched GitHub Actions workflow at `.github/workflows/remote-tigris-restore-drill.yml`. It is restricted to the Phase 1 working branch and has read-only GitHub repository permissions. It uses a temporary GitHub-hosted runner directory, downloads the latest structurally valid seven-target backup-set manifest and paired file snapshot, and verifies all database and file objects through `TigrisRemoteRestoreService`. The runner removes its temporary restore workspace when the job finishes. A non-secret JSON report is retained as a short-lived workflow artifact.
+
+The workflow requires two **new, dedicated** GitHub Actions secrets:
+
+- `BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID`
+- `BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY`
+
+These must be newly issued credentials for this drill, not credentials previously used or shared elsewhere. Restrict the key to the `balabase-phase1-backups` bucket and list/get operations only if the provider supports that permission scope. If the provider cannot issue a bucket-scoped read-only key, do not substitute an existing read-write or account-wide key; pause and review the access-control options first. Never put credential values in source control, workflow inputs, logs, artifacts, or chat.
+
+Run the workflow manually from the `fix/phase1-normalize-nested-module-paths` branch only after the two new secrets have been configured privately. The workflow has no push, pull-request, or scheduled trigger. It performs only object listing and object reads. It does not upload, overwrite, or delete remote objects; it does not call the staging API; and it does not activate the protected restore endpoint.
+
+A successful run demonstrates that the selected real remote database backups and paired file snapshot can be downloaded and integrity-checked in an isolated temporary environment. The report records backup age and download/verification duration. These measurements are not a service RTO: the workflow does not start the restored BalaBase application or test a durable hosting disk. The seven database copies remain sequential rather than an atomic cross-database snapshot. The final Phase 1 durable-storage restore drill, restored-service validation, and independent security review are still required.
