@@ -30,7 +30,7 @@ function createFakePool() {
       return { rows: [{ connected: 1 }], rowCount: 1 };
     }
 
-    if (sql.includes("INSERT INTO database_collections")) {
+    if (sql.includes("INSERT INTO") && sql.includes("database_collections")) {
       return {
         rows: [{
           id: "collection-1",
@@ -89,7 +89,18 @@ test("1. requires a compatible PostgreSQL pool", () => {
   );
 });
 
-test("2. initializes tenant-scoped schema and verifies durability", async () => {
+test("2. rejects unsafe schema names", () => {
+  const fake = createFakePool();
+  assert.throws(
+    () => new PostgresStorageAdapter({
+      pool: fake.pool,
+      schemaName: 'public"; DROP SCHEMA public; --'
+    }),
+    TypeError
+  );
+});
+
+test("3. initializes an isolated tenant-scoped schema and verifies durability", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -105,7 +116,7 @@ test("2. initializes tenant-scoped schema and verifies durability", async () => 
   await adapter.close();
 });
 
-test("3. creates collections with parameterized tenant-scoped SQL", async () => {
+test("4. creates collections with parameterized tenant-scoped SQL", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -121,7 +132,7 @@ test("3. creates collections with parameterized tenant-scoped SQL", async () => 
   assert.equal(collection.id, "collection-1");
 
   const insert = fake.poolCalls.find(call =>
-    call.sql.includes("INSERT INTO database_collections")
+    call.sql.includes("INSERT INTO") && call.sql.includes("database_collections")
   );
 
   assert.ok(insert);
@@ -132,7 +143,7 @@ test("3. creates collections with parameterized tenant-scoped SQL", async () => 
   await adapter.close();
 });
 
-test("4. rejects invalid tenant identifiers", async () => {
+test("5. rejects invalid tenant identifiers", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -144,7 +155,7 @@ test("4. rejects invalid tenant identifiers", async () => {
   await adapter.close();
 });
 
-test("5. rejects reserved record fields", async () => {
+test("6. rejects reserved record fields", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -156,7 +167,7 @@ test("5. rejects reserved record fields", async () => {
   await adapter.close();
 });
 
-test("6. executes database operations on the active transaction client", async () => {
+test("7. executes database operations on the active transaction client", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -177,7 +188,7 @@ test("6. executes database operations on the active transaction client", async (
   await adapter.close();
 });
 
-test("7. rolls back when a transaction callback fails", async () => {
+test("8. rolls back when a transaction callback fails", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -194,7 +205,7 @@ test("7. rolls back when a transaction callback fails", async () => {
   await adapter.close();
 });
 
-test("8. rejects unsupported transaction isolation levels", async () => {
+test("9. rejects unsupported transaction isolation levels", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -210,7 +221,7 @@ test("8. rejects unsupported transaction isolation levels", async () => {
   await adapter.close();
 });
 
-test("9. reports a closed pool as unavailable", async () => {
+test("10. reports a closed pool as unavailable", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -223,7 +234,7 @@ test("9. reports a closed pool as unavailable", async () => {
   assert.equal(status.durabilityReady, false);
 });
 
-test("10. closes the pool only once", async () => {
+test("11. closes the pool only once", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -232,7 +243,7 @@ test("10. closes the pool only once", async () => {
   assert.equal(fake.isEnded(), true);
 });
 
-test("11. scopes record reads by user, project, and collection", async () => {
+test("12. scopes record reads by user, project, and collection", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -244,7 +255,7 @@ test("11. scopes record reads by user, project, and collection", async () => {
   );
 
   const query = fake.poolCalls.find(call =>
-    call.sql.includes("FROM database_records")
+    call.sql.includes("FROM") && call.sql.includes("database_records")
   );
 
   assert.ok(query);
