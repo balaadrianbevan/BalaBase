@@ -29,6 +29,7 @@ function makeSet({ createdAt = "2026-12-28T00:00:00.000Z", breakPairing = false,
   const bytes = Buffer.from(JSON.stringify(manifest));
   return {
     key: "backup-sets/" + backupSetId + "/manifest.json",
+    sizeBytes: bytes.length,
     object: { body: bytes, sha256: sha256(bytes) },
     manifest
   };
@@ -39,7 +40,7 @@ async function run() {
   const newer = makeSet({ createdAt: "2026-12-28T00:00:00.000Z" });
   const objects = new Map([[older.key, older.object], [newer.key, newer.object]]);
   const selected = await selectLatestBackupSet({
-    listings: [{ key: older.key }, { key: newer.key }],
+    listings: [{ key: older.key, sizeBytes: older.sizeBytes }, { key: newer.key, sizeBytes: newer.sizeBytes }],
     getObject: async ({ key }) => objects.get(key)
   });
   assert.equal(selected.key, newer.key, "selects the newest valid seven-target set");
@@ -48,7 +49,7 @@ async function run() {
 
   const missing = makeSet({ omitTarget: "sessions" });
   const fallback = await selectLatestBackupSet({
-    listings: [{ key: older.key }, { key: missing.key }],
+    listings: [{ key: older.key, sizeBytes: older.sizeBytes }, { key: missing.key, sizeBytes: missing.sizeBytes }],
     getObject: async ({ key }) => key === older.key ? older.object : missing.object
   });
   assert.equal(fallback.key, older.key, "ignores a manifest missing a required target");
@@ -56,14 +57,14 @@ async function run() {
   const mismatched = makeSet({ breakPairing: true });
   await assert.rejects(
     () => selectLatestBackupSet({
-      listings: [{ key: mismatched.key }],
+      listings: [{ key: mismatched.key, sizeBytes: mismatched.sizeBytes }],
       getObject: async () => mismatched.object
     }),
     /No structurally valid seven-target backup-set manifest/
   );
 
   await assert.rejects(
-    () => selectLatestBackupSet({ listings: [{ key: older.key }], getObject: async () => ({ body: older.object.body, sha256: "0".repeat(64) }) }),
+    () => selectLatestBackupSet({ listings: [{ key: older.key, sizeBytes: older.sizeBytes }], getObject: async () => ({ body: older.object.body, sha256: "0".repeat(64) }) }),
     /No structurally valid seven-target backup-set manifest/
   );
   process.stdout.write("PASS: remote restore drill manifest selection tests\n");
