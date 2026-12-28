@@ -1,0 +1,48 @@
+name: BalaBase Isolated Tigris Restore Drill
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: balabase-isolated-tigris-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  restore-drill:
+    if: github.ref == 'refs/heads/fix/phase1-normalize-nested-module-paths'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the selected Phase 1 branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Test remote restore drill manifest validation
+        run: node scripts/remote-tigris-restore-drill-selection.test.js
+
+      - name: Download and verify the latest real Tigris backup set in isolation
+        env:
+          BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID: ${{ secrets.BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID }}
+          BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY: ${{ secrets.BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY }}
+        run: node scripts/remote-tigris-restore-drill.js
+
+      - name: Preserve the non-secret drill report
+        if: always() && hashFiles('balabase-remote-restore-drill-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: balabase-remote-restore-drill-report-${{ github.run_id }}
+          path: balabase-remote-restore-drill-report.json
+          if-no-files-found: error
+          retention-days: 7
