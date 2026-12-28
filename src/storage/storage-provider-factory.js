@@ -51,12 +51,12 @@ function validateProviderFactories(providerFactories) {
   return providerFactories;
 }
 
-function closeProvider(provider) {
+async function closeProvider(provider) {
   if (typeof provider?.close !== "function") {
     return false;
   }
 
-  provider.close();
+  await provider.close();
   return true;
 }
 
@@ -135,13 +135,13 @@ export function createStorageProvider(options = {}) {
 
     let closed = false;
 
-    function close() {
+    async function close() {
       if (closed) {
         return false;
       }
 
       closed = true;
-      closeProvider(provider);
+      await closeProvider(provider);
 
       return true;
     }
@@ -157,7 +157,10 @@ export function createStorageProvider(options = {}) {
   } catch (error) {
     if (provider) {
       try {
-        closeProvider(provider);
+        const closing = closeProvider(provider);
+        closing.catch(() => {
+          // Preserve the original initialization error.
+        });
       } catch {
         // Preserve the original initialization error.
       }
