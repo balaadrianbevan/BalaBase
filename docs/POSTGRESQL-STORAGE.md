@@ -12,8 +12,14 @@ Phase 1 durable-storage acceptance complete on the basis of this adapter.
 
 ## Runtime configuration
 
-Only configure PostgreSQL after a dedicated database has been provisioned,
-its access policy reviewed, and a tested backup/restore procedure exists.
+The adapter is currently for isolated development and CI verification.
+The server deliberately refuses to start in production when PostgreSQL is
+selected because the platform-wide backup/restore pipeline and all-store
+migration have not been completed. Do not remove that guard until those
+acceptance gates are implemented and verified.
+
+Only configure a non-production test environment after a dedicated disposable
+database has been provisioned and its access policy reviewed.
 
 Required environment variables:
 
