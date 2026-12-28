@@ -86,6 +86,10 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       try {
       const initialCleanup=await worker.processBatch();
       assert.equal(initialCleanup.completed,1);
+      const duplicateRelease=await quota.releaseStorage({
+        ownerId:"owner-a",projectId:"project-a",size:20,operationId:queuedDelete.operationId
+      });
+      assert.equal(duplicateRelease.alreadyReleased,true);
       assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,0);
       const protectedFiles=createQuotaEnforcedFileStorage({fileStorage:rawFiles,quota});
       const uploaded=await protectedFiles.upload({
