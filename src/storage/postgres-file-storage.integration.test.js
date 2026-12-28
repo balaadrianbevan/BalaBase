@@ -29,7 +29,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     const metadata=new PostgresFileMetadataStore({pool,schemaName});
     const quota=new PostgresFileStorageQuota({
       pool,schemaName,defaultMaxBytes:100,defaultMaxFiles:2,
-      defaultOwnerMaxBytes:150,defaultOwnerMaxFiles:3,reservationTTLms:150
+      defaultOwnerMaxBytes:150,defaultOwnerMaxFiles:3,reservationTTLms:60000
     });
     t.after(async()=>{
       await pool.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);
@@ -72,11 +72,15 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal((await quota.cancelUpload(reservations[1].reservationId)).success,true);
     assert.equal((await quota.getUsage("owner-a","project-a")).reservedBytes,0);
 
-    const expiring=await quota.reserveUpload({ownerId:"owner-a",projectId:"project-b",size:10});
-    await new Promise(resolve=>setTimeout(resolve,200));
-    const cleaned=await quota.cleanupExpiredReservations();
+    const expiryQuota=new PostgresFileStorageQuota({
+      pool,schemaName,defaultMaxBytes:100,defaultMaxFiles:2,
+      defaultOwnerMaxBytes:150,defaultOwnerMaxFiles:3,reservationTTLms:100
+    });
+    const expiring=await expiryQuota.reserveUpload({ownerId:"owner-a",projectId:"project-b",size:10});
+    await new Promise(resolve=>setTimeout(resolve,150));
+    const cleaned=await expiryQuota.cleanupExpiredReservations();
     assert.ok(cleaned.cleanedReservations>=1);
-    await assert.rejects(()=>quota.commitUpload(expiring.reservationId),
+    await assert.rejects(()=>expiryQuota.commitUpload(expiring.reservationId),
       error=>error.code==="RESERVATION_NOT_FOUND");
 
     await quota.reconcileProjectUsage({ownerId:"owner-a",projectId:"project-a",usedBytes:30,usedFiles:1});
