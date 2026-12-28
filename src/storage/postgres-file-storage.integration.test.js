@@ -17,6 +17,7 @@ import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
 } from "./postgres-file-storage.js";
+import {ensurePostgresCommitLedger} from "./postgres-commit-ledger.js";
 
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
 const requireDigest=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -46,6 +47,11 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     const health=await metadata.checkConnection();
     assert.equal(health.connected,true);
     assert.equal(await quota.checkConnection(),true);
+    await ensurePostgresCommitLedger({pool,schemaName});
+    const readWatermark=async()=>Number((await pool.query(
+      `SELECT committed_sequence FROM "${schemaName}"."balabase_recovery_watermark" WHERE singleton_id=1`
+    )).rows[0].committed_sequence);
+    assert.equal(await readWatermark(),0);
 
     const file={
       id:randomUUID(),ownerId:"owner-a",projectId:"project-a",
@@ -54,6 +60,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     };
     const inserted=await metadata.insertFile(file);
     assert.equal(inserted.id,file.id);
+    assert.equal(await readWatermark(),1,"file metadata insert must advance the platform commit ledger");
     assert.equal((await metadata.getFile("owner-a","project-a",file.id)).name,"hello.txt");
     assert.equal(await metadata.getFile("owner-b","project-a",file.id),null);
     assert.equal((await metadata.getFileWithStoredName("owner-a","project-a",file.id)).storedName,file.storedName);

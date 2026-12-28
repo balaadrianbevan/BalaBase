@@ -5,6 +5,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { randomUUID } from "node:crypto";
+import { runPostgresWriteTransaction } from "./postgres-commit-ledger.js";
 
 export const DEFAULT_FILE_STORAGE_QUOTA = Object.freeze({
   maxBytes: 100 * 1024 * 1024, maxFiles: 1000
@@ -68,27 +69,17 @@ class PostgresStoreBase {
   }
   async transaction(callback, ownerId) {
     await this.ensureSchema();
-    const client = await this.pool.connect();
-    let began = false, releaseError;
-    try {
-      await client.query("BEGIN"); began = true;
-      if (ownerId) {
-        // Serialize all quota mutations for an owner, including absent-row creation.
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ownerId]);
-      }
-      const result = await callback(client);
-      await client.query("COMMIT"); began = false;
-      return result;
-    } catch (error) {
-      if (began) {
-        try { await client.query("ROLLBACK"); }
-        catch (rollbackError) {
-          releaseError = rollbackError;
-          throw new AggregateError([error, rollbackError], "Storage transaction and rollback failed.");
+    return runPostgresWriteTransaction({
+      pool: this.pool,
+      schemaName: this.schemaName,
+      callback: async client => {
+        if (ownerId) {
+          // Serialize all quota mutations for an owner, including absent-row creation.
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ownerId]);
         }
-      } else releaseError = error;
-      throw error;
-    } finally { client.release(releaseError); }
+        return callback(client);
+      }
+    });
   }
   async close() { this.closed = true; /* Shared pool lifecycle belongs to server composition. */ }
 }
@@ -109,14 +100,15 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       ON ${this.schema}."stored_files"(owner_id)`);
   }
   async insertFile(file) {
-    await this.ensureSchema();
-    const result = await this.pool.query(`
-      INSERT INTO ${this.schema}."stored_files"
-      (id, owner_id, project_id, original_name, stored_name, content_type, size, created_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
-    `, [file.id, validId(file.ownerId,"owner ID"), validId(file.projectId,"project ID"),
-      file.originalName, file.storedName, file.contentType, file.size, file.createdAt]);
-    return mapFile(result.rows[0]);
+    return this.transaction(async client => {
+      const result = await client.query(`
+        INSERT INTO ${this.schema}."stored_files"
+        (id, owner_id, project_id, original_name, stored_name, content_type, size, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+      `, [file.id, validId(file.ownerId,"owner ID"), validId(file.projectId,"project ID"),
+        file.originalName, file.storedName, file.contentType, file.size, file.createdAt]);
+      return mapFile(result.rows[0]);
+    });
   }
   async getFile(ownerId, projectId, fileId) {
     await this.ensureSchema();

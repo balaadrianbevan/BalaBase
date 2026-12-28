@@ -4,6 +4,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import {randomUUID} from "node:crypto";
+import {runPostgresWriteTransaction} from "./postgres-commit-ledger.js";
 
 const EVENT_TYPES=new Set([
  "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
@@ -21,7 +22,7 @@ const OUTCOMES=new Set(["REQUESTED","SUCCEEDED","FAILED","DENIED","UNKNOWN"]);
 const MAX_METADATA_BYTES=16384;
 
 function validatePool(pool){
- if(!pool||typeof pool.query!=="function")throw new TypeError("A PostgreSQL pool with query() is required.");
+ if(!pool||typeof pool.query!=="function"||typeof pool.connect!=="function")throw new TypeError("A PostgreSQL pool with query() and connect() is required.");
 }
 function schema(value="balabase"){
  if(typeof value!=="string"||!/^[a-z][a-z0-9_]{0,62}$/.test(value))throw new TypeError("Invalid PostgreSQL schema name.");
@@ -64,7 +65,7 @@ function mapRow(row){
 
 export class PostgresDatabaseShardMigrationRecoveryAuditStore{
  constructor({pool,schemaName="balabase"}={}){
-  validatePool(pool);this.pool=pool;this.schemaSql=schema(schemaName);
+  validatePool(pool);this.pool=pool;this.schemaName=schemaName;this.schemaSql=schema(schemaName);
   this.ready=null;this.closed=false;
  }
  ensureOpen(){if(this.closed)throw Object.assign(new Error("Recovery audit store is closed."),{code:"AUDIT_STORE_CLOSED"});}
@@ -112,10 +113,15 @@ export class PostgresDatabaseShardMigrationRecoveryAuditStore{
   const metadataJson=serializeMetadata(event.metadata);
   const createdAt=new Date().toISOString();
   try{
-   await this.query(`INSERT INTO ${this.schemaSql}."database_shard_migration_recovery_audit"
-    (id,actor_user_id,project_id,resource_id,event_type,permission,decision,outcome,error_code,metadata_json,created_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)`,
-    [id,actorUserId,projectId,resourceId,eventType,permission,decision,outcome,errorCode,metadataJson,createdAt]);
+   await this.ensureReady();
+   await runPostgresWriteTransaction({
+    pool:this.pool,
+    schemaName:this.schemaName,
+    callback:client=>client.query(`INSERT INTO ${this.schemaSql}."database_shard_migration_recovery_audit"
+     (id,actor_user_id,project_id,resource_id,event_type,permission,decision,outcome,error_code,metadata_json,created_at)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)`,
+     [id,actorUserId,projectId,resourceId,eventType,permission,decision,outcome,errorCode,metadataJson,createdAt])
+   });
   }catch(error){throw Object.assign(new Error("Could not append audit record: "+error.message),{code:"AUDIT_WRITE_FAILED",cause:error});}
   return this.getById(id,actorUserId,projectId);
  }

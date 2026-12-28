@@ -7,16 +7,18 @@ as application data so rollback cannot leave a false commit record and a committ
 write cannot omit its watermark update.
 
 ## Current implementation scope
-The PostgreSQL core storage adapter creates one watermark row per configured
-schema. It advances the sequence once for each successful outer transaction
-containing one or more adapter-managed writes. It stores the transaction ID and a
-database-generated timestamp, updates on the same checked-out PostgreSQL client
-before COMMIT, and rolls back with application writes.
+A shared PostgreSQL commit ledger creates one watermark row per configured schema.
+The core adapter and the PostgreSQL user, session, project, file-metadata,
+file-quota, and migration-recovery-audit stores advance the same sequence for
+successful write transactions. Each increment occurs on the same checked-out
+PostgreSQL client and in the same transaction as the store changes, with a
+transaction ID and database-generated timestamp. Rollback reverts both the
+application changes and the watermark update.
 
 ## Explicit exclusions
-This initial implementation does not cover users, sessions, projects, file
-metadata, file quotas, migration recovery audit, or remote file objects. It is not
-a platform-wide RPO metric and does not establish provider-level storage durability.
+This implementation does not yet cover remote object-store bytes or prove that
+all runtime writes are routed through these PostgreSQL stores. It is not yet
+evidence of provider-level durability or a measured platform-wide RPO.
 
 ## Required next work
 1. Route every platform write store through a shared transactional commit ledger,
