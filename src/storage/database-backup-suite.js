@@ -67,7 +67,9 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
       fileManifest.remoteDatabaseBackupKey !== metadataBackup.key ||
       fileManifest.databaseBackupSha256 !== metadataBackup.sha256 ||
       !Array.isArray(fileManifest.uploadedFiles) ||
-      fileManifest.uploadedFiles.length !== remoteSnapshot.uploaded.length) {
+      fileManifest.uploadedFiles.length !== remoteSnapshot.uploaded.length ||
+      fileManifest.fileCount !== remoteSnapshot.fileCount ||
+      fileManifest.totalBytes !== remoteSnapshot.totalBytes) {
     throw new Error("Remote file snapshot manifest is not paired to the metadata database backup.");
   }
 
