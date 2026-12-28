@@ -79,10 +79,11 @@ test("checks unauthenticated boundaries without sending cookies or credentials",
   });
 
   assert.equal(result.passed, true);
-  assert.equal(result.checked, 3);
+  assert.equal(result.checked, 4);
   assert.deepEqual(requested, [
     "https://api.example.com/api/auth/me",
     "https://api.example.com/api/projects",
+    "https://api.example.com/api/database/projects/smoke-check/collections",
     "https://api.example.com/api/storage/projects/smoke-check/files"
   ]);
 });
