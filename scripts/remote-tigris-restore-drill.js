@@ -4,7 +4,6 @@
  * No staging API calls, cutover, object writes, or remote deletes.
  * FOR THE GLORY OF YAHUAH
  */
-import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +11,6 @@ import { TigrisObjectStorage } from "../src/storage/tigris-object-storage.js";
 import { TigrisRemoteRestoreService } from "../src/storage/tigris-remote-restore-service.js";
 
 import { REQUIRED_RESTORE_TARGETS, selectLatestBackupSet } from "./remote-tigris-restore-drill-selection.js";
-const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const required = (name) => {
   const value = process.env[name];
   if (typeof value !== "string" || !value.trim()) throw new Error("Missing required GitHub Actions secret: " + name);
