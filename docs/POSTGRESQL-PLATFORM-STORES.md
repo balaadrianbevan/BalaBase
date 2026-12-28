@@ -19,3 +19,9 @@ The application composition layer must inject one managed pool into all three st
 ## Recovery note
 
 A PostgreSQL connection is not itself proof of durable recovery. Production acceptance still requires durable provider configuration, independent backups, tested restoration, authenticated application checks, and measured RPO/RTO.
+
+## Verification added
+
+The database workflow now includes the measured-recovery branch and runs the PostgreSQL platform-store suite against its disposable PostgreSQL 16 service. Real-server coverage exercises user credentials and updates, hashed session lifecycle, project membership permissions, and project CRUD. Staging smoke checks are skipped on this feature branch because Render staging is not deployed from it.
+
+PostgreSQL BIGINT timestamps are converted to JavaScript numbers to preserve the existing SQLite store contract. Project creation waits for schema initialization before opening its transaction.

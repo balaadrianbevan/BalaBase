@@ -8,6 +8,9 @@ test("PostgresProjectStore creates projects and owner membership in one transact
  assert.equal(project.owner_user_id,"owner");
  const sql=p.calls.map(x=>x.sql).join("\n");
  assert.match(sql,/BEGIN/);assert.match(sql,/COMMIT/);assert.match(sql,/"project_members"/);
+ const schemaReady=p.calls.findIndex(x=>x.sql.includes('CREATE TABLE IF NOT EXISTS')&&x.sql.includes('"projects"'));
+ const transactionStart=p.calls.findIndex(x=>x.sql==="BEGIN");
+ assert.ok(schemaReady>=0&&transactionStart>schemaReady,"schema must initialize before transaction starts");
 });
 test("PostgresProjectStore validates role input",async()=>{
  const s=new PostgresProjectStore({pool:pool()});
