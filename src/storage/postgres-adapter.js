@@ -165,7 +165,9 @@ export class PostgresStorageAdapter extends StorageInterface {
         schema_version INTEGER NOT NULL DEFAULT 1,
         database_version TEXT NOT NULL DEFAULT '1.0.0',
         created_at TIMESTAMPTZ NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL
+        updated_at TIMESTAMPTZ NOT NULL,
+        CONSTRAINT uq_database_collections_tenant_identity
+          UNIQUE (id, user_id, project_id)
       )
     `);
 
@@ -188,14 +190,18 @@ export class PostgresStorageAdapter extends StorageInterface {
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS ${this.schemaSql}."database_records" (
         id TEXT PRIMARY KEY,
-        collection_id TEXT NOT NULL
-          REFERENCES ${this.schemaSql}."database_collections"(id)
-          ON DELETE CASCADE,
+        collection_id TEXT NOT NULL,
         user_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
         data_json JSONB NOT NULL,
         created_at TIMESTAMPTZ NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL
+        updated_at TIMESTAMPTZ NOT NULL,
+        CONSTRAINT fk_database_records_tenant_collection
+          FOREIGN KEY (collection_id, user_id, project_id)
+          REFERENCES ${this.schemaSql}."database_collections"(
+            id, user_id, project_id
+          )
+          ON DELETE CASCADE
       )
     `);
 
