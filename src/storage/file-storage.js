@@ -34,6 +34,12 @@ const STORED_FILENAME_PATTERN =
 export class BalaBaseFileStorage {
   constructor(options = {}) {
     this.metadataStore = options.metadataStore || null;
+    this.contentStore = options.contentStore || null;
+    if (this.contentStore && (
+      typeof this.contentStore.putObject !== "function" ||
+      typeof this.contentStore.getObject !== "function" ||
+      typeof this.contentStore.deleteObject !== "function"
+    )) throw new TypeError("A compatible remote file content store is required.");
 
     this.databasePath =
       options.databasePath ||
@@ -210,6 +216,8 @@ export class BalaBaseFileStorage {
     });
 
     let fileWritten = false;
+    let remoteObjectWritten = false;
+    const normalizedContentType = this.validateContentType(contentType);
 
     try {
       await writeFile(temporaryPath, data, {
@@ -220,10 +228,15 @@ export class BalaBaseFileStorage {
       await rename(temporaryPath, finalPath);
       fileWritten = true;
 
+      if (this.contentStore) {
+        await this.contentStore.putObject({ storedName, body: data, contentType: normalizedContentType });
+        remoteObjectWritten = true;
+      }
+
       if (this.metadataStore) {
         return await this.metadataStore.insertFile({
           id, ownerId, projectId, originalName, storedName,
-          contentType: this.validateContentType(contentType),
+          contentType: normalizedContentType,
           size: data.length, createdAt: now
         });
       }
@@ -234,12 +247,15 @@ export class BalaBaseFileStorage {
           content_type, size, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `).run(id, ownerId, projectId, originalName, storedName,
-        this.validateContentType(contentType), data.length, now);
+        normalizedContentType, data.length, now);
 
       return this.getFile(ownerId, projectId, id);
 
     } catch (error) {
       await unlink(temporaryPath).catch(() => {});
+      if (remoteObjectWritten) {
+        await this.contentStore.deleteObject({ storedName }).catch(() => {});
+      }
 
       if (fileWritten) {
         await unlink(finalPath).catch(() => {});
@@ -303,8 +319,14 @@ export class BalaBaseFileStorage {
       return null;
     }
 
-    const path = this.getStoredPath(row.storedName || row.stored_name);
-    const data = await readFile(path);
+    const storedName = row.storedName || row.stored_name;
+    const path = this.getStoredPath(storedName);
+    const data = this.contentStore
+      ? await this.contentStore.getObject({ storedName })
+      : await readFile(path);
+    if (!Buffer.isBuffer(data) || data.length !== Number(row.size)) {
+      throw new Error("Stored file content failed size verification.");
+    }
 
     return {
       file: this.metadataStore ? {
@@ -330,7 +352,9 @@ export class BalaBaseFileStorage {
 
     if (!row) return { success: false };
 
-    const path = this.getStoredPath(row.storedName || row.stored_name);
+    const storedName = row.storedName || row.stored_name;
+    if (this.contentStore) await this.contentStore.deleteObject({ storedName });
+    const path = this.getStoredPath(storedName);
     await unlink(path).catch(error => {
       if (error.code !== "ENOENT") throw error;
     });
@@ -355,7 +379,8 @@ export class BalaBaseFileStorage {
       return {
         connected: true,
         provider: "BalaBase File Storage",
-        version: "1.2.0"
+        contentStorage: this.contentStore ? "remote-object-storage" : "local-filesystem",
+        version: "1.3.0"
       };
     } catch {
       return { connected: false, provider: "BalaBase File Storage" };
