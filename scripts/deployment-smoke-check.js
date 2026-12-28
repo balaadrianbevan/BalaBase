@@ -340,12 +340,31 @@ export async function runRemoteBackupSmokeCheck(
   // A successful empty snapshot proves only that no file objects were present.
   // The dedicated staging smoke check must prove a real file was uploaded.
   const uploadedFiles = remoteSnapshot.uploaded;
+  const uploadedBytes = uploadedFiles.reduce((total, file) => {
+    if (
+      !file ||
+      typeof file.key !== "string" ||
+      !file.key.trim() ||
+      !Number.isSafeInteger(file.sizeBytes) ||
+      file.sizeBytes < 1 ||
+      typeof file.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(file.sha256)
+    ) {
+      throw remoteBackupFailure("The remote file snapshot contains an invalid uploaded-file record.", backups);
+    }
+    const nextTotal = total + file.sizeBytes;
+    if (!Number.isSafeInteger(nextTotal)) {
+      throw remoteBackupFailure("The remote file snapshot total size is invalid.", backups);
+    }
+    return nextTotal;
+  }, 0);
+
   const fixtureProof = backupSet.fileSnapshot?.smokeFixture;
   if (requireFileContents) {
     const fixtureObject = uploadedFiles.find(file =>
       file?.key === fixtureProof?.key &&
-      file.sizeBytes === fixtureProof?.sizeBytes &&
-      file.sha256 === fixtureProof?.sha256
+      file?.sizeBytes === fixtureProof?.sizeBytes &&
+      file?.sha256 === fixtureProof?.sha256
     );
     if (
       fixtureProof?.verified !== true ||
@@ -366,25 +385,6 @@ export async function runRemoteBackupSmokeCheck(
       );
     }
   }
-
-  const uploadedBytes = uploadedFiles.reduce((total, file) => {
-    if (
-      !file ||
-      typeof file.key !== "string" ||
-      !file.key.trim() ||
-      !Number.isSafeInteger(file.sizeBytes) ||
-      file.sizeBytes < 1 ||
-      typeof file.sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(file.sha256)
-    ) {
-      throw remoteBackupFailure("The remote file snapshot contains an invalid uploaded-file record.", backups);
-    }
-    const nextTotal = total + file.sizeBytes;
-    if (!Number.isSafeInteger(nextTotal)) {
-      throw remoteBackupFailure("The remote file snapshot total size is invalid.", backups);
-    }
-    return nextTotal;
-  }, 0);
 
   if (
     uploadedFiles.length === 0 ||
