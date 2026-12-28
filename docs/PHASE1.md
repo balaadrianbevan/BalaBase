@@ -139,3 +139,31 @@ The following evidence supersedes earlier candidate references in this document.
 - [ ] Obtain an independent application and infrastructure security review from a reviewer other than the implementer; record scope, reviewer, findings, severity, and remediation status.
 
 **Current acceptance decision:** Phase 1 is still not production-accepted. Automated tests, CodeQL, exact-SHA staging deployment, unauthenticated boundaries, remote backup read-back, and the authenticated end-to-end journey have passed on the latest candidate. The restore drill and independent security review remain mandatory. Render Free has ephemeral local storage; do not enable remote restore or claim durable disaster recovery until a genuinely persistent isolated restore target is available and independently verified.
+
+
+## Phase 1 acceptance evidence reconciliation — 2026-12-28
+
+This section supersedes earlier candidate-specific statements above where they conflict with the current PR head or the evidence listed here.
+
+- Current PR #2 head at this reconciliation: `802c4fdf4ca4e9b529a31c55ca824ec23384d992`.
+- PR #2 remains open and unmerged.
+- Database Tests workflow run [#1085](https://github.com/balaadrianbevan/BalaBase/actions/runs/52252161989) completed successfully on this head. Its job confirms the full registered test command, staging wake, exact deployed-commit/API-boundary smoke step all passed.
+- CodeQL run [#138](https://github.com/balaadrianbevan/BalaBase/actions/runs/52252161954) completed successfully on this head.
+- Render deployment [`dep-dcp1l84s728c73aopjg0`](https://dashboard.render.com/web/srv-dcoh3eek1f9s73bnp9n0/deploys) is live on exact commit `802c4fdf4ca4e9b529a31c55ca824ec23384d992`.
+- The latest Database Tests run did not execute the authenticated staging journey. The trusted `workflow_run` workflow is present on the PR branch but is not yet available from the default branch. Therefore authenticated E2E on the current head remains unverified.
+- The isolated Tigris restore script and manual workflow are present on the PR branch. The manual workflow is not yet dispatchable from the default branch, and the dedicated read-only restore credentials have not been verified as configured. No real restore drill is claimed.
+- Render staging is on the Free plan with ephemeral local storage. No durable database/file restore target or restored service on verified persistent storage has been demonstrated. No paid upgrade or billable resource is authorized by this record.
+- The user reports that their brother, described as a certified student of Livingstone International University with a degree in ICT/software engineering, reviewed the BalaBase security record and assessed its security as very good. This is recorded as a positive technical review of the security record. The reviewed commit, detailed test scope, findings/severity register, and evidence of a full application/infrastructure audit have not been supplied in this record; do not describe it as a completed comprehensive independent security audit.
+- Tigris backup write/read-back verification previously passed for seven database targets and a paired non-empty file object. This is remote backup verification only, not a successful restore. The database targets are sequential, not an atomic cross-database snapshot.
+
+### Remaining gates
+
+- [ ] Run the trusted authenticated staging E2E against the exact current candidate, without exposing credentials to PR-controlled code.
+- [ ] Run the real Tigris isolated restore drill using newly issued, dedicated read-only credentials stored only as GitHub Actions secrets; retain and review the non-secret report.
+- [ ] Validate restored database and file data together, start BalaBase against the restored copies, and exercise health, authentication, database, and file operations.
+- [ ] Demonstrate the restore on a genuinely durable persistent-storage target. Render Free's ephemeral filesystem does not satisfy this gate. Do not enable restore or claim durability based only on an environment-variable assertion.
+- [ ] Record the recovery operator, selected backup-set ID and manifest digest, integrity results, measured restore duration, backup age/RPO, service recovery/RTO, and any limitations.
+- [ ] Complete and retain a written security-review record with reviewer, qualifications as reported, exact commit, scope, methods, findings, severity, and remediation. Treat the brother's reported positive review as a review of the security record unless the broader scope is evidenced.
+- [ ] After all gates are satisfied, rerun full CI, CodeQL, exact-SHA staging and authenticated E2E on the final head; only then consider merge under the project owner's explicit release authorization.
+
+**Acceptance decision:** Phase 1 is not production-accepted until the remaining gates above are evidenced. No restore drill, durable-storage validation, or comprehensive independent audit is claimed as completed.
