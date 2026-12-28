@@ -149,6 +149,8 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       }
     });
     const snapshot=await backupService.createSnapshot();
+    assert.equal(snapshot.consistency,"repeatable_read_read_only");
+    assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
     assert.equal(snapshot.snapshot.tables.length,5);
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});

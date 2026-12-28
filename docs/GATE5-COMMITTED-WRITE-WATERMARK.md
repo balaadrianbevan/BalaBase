@@ -42,3 +42,11 @@ unit tests cover transaction ordering, rollback, missing watermark-row failure,
 schema validation, and client release. These are implementation tests only;
 they do not establish runtime routing, object-store durability, platform-wide
 backup consistency, measured RPO, or measured RTO.
+
+## File metadata backup consistency
+
+The PostgreSQL file metadata/quota snapshot now executes all five table reads on one
+checked-out client inside `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`.
+The resulting snapshot labels this consistency mode explicitly. This establishes a
+single PostgreSQL MVCC view for those five tables; it does not include remote file
+object bytes and does not establish platform-wide atomicity across separate databases.

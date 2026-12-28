@@ -90,10 +90,7 @@ and never deletes or modifies source SQLite files.
 
 `PostgresFileStorageBackupService` snapshots the five PostgreSQL file
 metadata/quota tables, verifies SHA-256 after object-storage upload, and can
-restore into a new isolated PostgreSQL schema. The platform backup suite now
-accepts this service as an optional dependency, re-verifies its remote object,
-and records the snapshot key, schema, size, and SHA-256 in the backup-set
-manifest. The isolated Tigris restore drill restores that snapshot into a fresh
+restore into a new isolated PostgreSQL schema. Each snapshot now reads all five tables through one checked-out PostgreSQL client in a\nread-only REPEATABLE READ transaction. This provides a single MVCC-consistent view across\nmetadata, quotas, usage, and reservations while concurrent writes continue. The platform\nbackup suite accepts this service as an optional dependency, re-verifies its remote object,\nand records the snapshot key, schema, size, and SHA-256 in the backup-set manifest. The isolated Tigris restore drill restores that snapshot into a fresh
 PostgreSQL schema when the selected backup set contains one. File bytes are
 not included in this PostgreSQL table snapshot; the SQLite file-content
 snapshot remains a separate object set.

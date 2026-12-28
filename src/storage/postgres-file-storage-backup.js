@@ -64,24 +64,52 @@ export class PostgresFileStorageBackupService {
     if(typeof snapshotId!=="string"||!/^[a-f0-9-]{16,64}$/i.test(snapshotId))
       throw new TypeError("A valid snapshot ID is required.");
     await this.ensureSchema();
-    const tables=[];
-    for(const [name,columns] of Object.entries(TABLES)){
-      const result=await this.pool.query(`SELECT ${columns.map(identifier).join(",")}
-        FROM ${this.schema}.${identifier(name)} ORDER BY ${identifier(columns[0])},${identifier(columns[1]||columns[0])}`);
-      tables.push({name,columns:[...columns],rows:result.rows.map(normalizeRow)});
+
+    // One read-only REPEATABLE READ transaction gives all five tables one
+    // PostgreSQL MVCC snapshot, even while concurrent application writes continue.
+    const client=await this.pool.connect();
+    let began=false,releaseError;
+    try {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      began=true;
+      const tables=[];
+      for(const [name,columns] of Object.entries(TABLES)){
+        const result=await client.query(`SELECT ${columns.map(identifier).join(",")}
+          FROM ${this.schema}.${identifier(name)} ORDER BY ${identifier(columns[0])},${identifier(columns[1]||columns[0])}`);
+        tables.push({name,columns:[...columns],rows:result.rows.map(normalizeRow)});
+      }
+      const snapshot={
+        version:1,snapshotId,sourceSchema:this.schemaName,
+        consistency:"repeatable_read_read_only",
+        createdAt:new Date().toISOString(),
+        tables
+      };
+      const bytes=Buffer.from(JSON.stringify(snapshot));
+      await client.query("COMMIT");
+      began=false;
+      return Object.freeze({
+        success:true,snapshotId,sourceSchema:this.schemaName,
+        consistency:snapshot.consistency,
+        createdAt:snapshot.createdAt,sha256:digest(bytes),
+        sizeBytes:bytes.length,bytes,snapshot
+      });
+    } catch(error) {
+      if(began) {
+        try { await client.query("ROLLBACK"); }
+        catch(rollbackError) {
+          releaseError=rollbackError;
+          throw new AggregateError([error,rollbackError],
+            "PostgreSQL file storage snapshot and rollback both failed.");
+        }
+      } else {
+        releaseError=error;
+      }
+      throw error;
+    } finally {
+      client.release(releaseError);
     }
-    const snapshot={
-      version:1,snapshotId,sourceSchema:this.schemaName,
-      createdAt:new Date().toISOString(),
-      tables
-    };
-    const bytes=Buffer.from(JSON.stringify(snapshot));
-    return Object.freeze({
-      success:true,snapshotId,sourceSchema:this.schemaName,
-      createdAt:snapshot.createdAt,sha256:digest(bytes),
-      sizeBytes:bytes.length,bytes,snapshot
-    });
   }
+
   async uploadSnapshot({snapshot,key}={}) {
     if(!this.objectStorage) throw new Error("Object storage is not configured.");
     if(!snapshot?.success||!Buffer.isBuffer(snapshot.bytes)||digest(snapshot.bytes)!==snapshot.sha256)
