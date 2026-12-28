@@ -407,3 +407,34 @@ test("validates deployment wait bounds before polling", async () => {
     /interval/
   );
 });
+
+test("fails fast on persistent Tigris authorization or signature failures", async () => {
+  let calls = 0;
+  let waits = 0;
+  const payload = verifiedRemoteHealthPayload();
+  payload.backups.remoteWriteVerified = false;
+  payload.backups.remoteReadVerified = false;
+  payload.backups.remoteStorageVerified = false;
+  payload.backups.targets.core = {
+    scheduled: true,
+    remoteWriteVerified: false,
+    remoteReadVerified: false,
+    remoteStorageVerified: false,
+    lastError: "HTTP 403 signature rejected"
+  };
+
+  await assert.rejects(
+    waitForRemoteBackupSmokeCheck("https://api.example.com", {
+      attempts: 10,
+      intervalMs: 10000,
+      sleepImplementation: async () => { waits++; },
+      fetchImplementation: async () => {
+        calls++;
+        return { status: 200, json: async () => payload };
+      }
+    }),
+    /stopped early because Tigris reported an authorization\/signature failure/
+  );
+  assert.equal(calls, 1);
+  assert.equal(waits, 0);
+});

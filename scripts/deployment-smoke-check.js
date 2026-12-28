@@ -358,6 +358,30 @@ export async function waitForRemoteBackupSmokeCheck(
       return await runRemoteBackupSmokeCheck(baseUrl, fetchImplementation);
     } catch (error) {
       lastError = error;
+      const diagnosticsMarker = "Safe backup diagnostics: ";
+      const diagnosticsStart = typeof error?.message === "string"
+        ? error.message.indexOf(diagnosticsMarker)
+        : -1;
+      if (diagnosticsStart >= 0) {
+        try {
+          const diagnostics = JSON.parse(
+            error.message.slice(diagnosticsStart + diagnosticsMarker.length)
+          );
+          const authorizationFailure =
+            diagnostics.lastBackupSetErrorCategory === "authorization_or_signature_failure" ||
+            diagnostics.targets?.some(target =>
+              target.lastErrorCategory === "authorization_or_signature_failure"
+            );
+          if (authorizationFailure) {
+            throw new Error(
+              `Remote backup verification stopped early because Tigris reported an authorization/signature failure: ${error.message}`,
+              { cause: error }
+            );
+          }
+        } catch (diagnosticError) {
+          if (diagnosticError?.cause === error) throw diagnosticError;
+        }
+      }
       if (attempt < attempts) await sleepImplementation(intervalMs);
     }
   }
