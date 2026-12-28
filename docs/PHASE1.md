@@ -63,25 +63,27 @@ Phase 1 production acceptance requires all of the following evidence on the same
 - [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact in automated tests.
 - [x] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
 - [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
-- [ ] The full GitHub Actions database workflow and CodeQL both pass on the same latest PR head.
-- [ ] The live staging health check confirms the exact deployed PR-head SHA and all unauthenticated API probes return HTTP 401.
+- [x] The full GitHub Actions database workflow and CodeQL both pass on the same latest PR head.
+- [x] The live staging health check confirms the exact deployed PR-head SHA and all four unauthenticated API probes return HTTP 401.
 - [ ] An authenticated end-to-end journey verifies registration/login, trusted session retrieval, project authorization, database operations, file upload/download, and logout using a dedicated disposable test account.
 - [ ] A database-and-file restore drill completes on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
 - [ ] An independent security review records reviewer, scope, findings, severity, and remediation status.
 
 A green CI run verifies automated repository behavior. A live health response verifies only the health endpoint. Neither proves production scale, infrastructure redundancy, operational monitoring, or disaster recovery.
 
-## Evidence log — candidate commit — 2026-12-27
+## Evidence log — latest verified PR head — 2026-12-28
 
 - Repository: `balaadrianbevan/BalaBase`.
 - Branch: `fix/phase1-normalize-nested-module-paths`.
-- Candidate commit: `17d83daa010ed51ad3abca4a9b192e733538338f`.
-- Pull request: [#2](https://github.com/balaadrianbevan/BalaBase/pull/2), open and unmerged.
-- [Database Tests #975](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317184): the full `npm test` step passed; the live smoke step failed because staging did not yet expose a valid deployment commit SHA.
-- [CodeQL #30](https://github.com/balaadrianbevan/BalaBase/actions/runs/52133317196): analysis passed.
-- Repository audit: 250 test files registered; no known nested-path patterns.
-- Staging returned a healthy response, but exact commit identity was not verified. The next smoke-check update waits a bounded period for the rolling deployment to expose the expected SHA; it does not weaken the comparison.
-- The previous baseline run [Database Tests #974](https://github.com/balaadrianbevan/BalaBase/actions/runs/52128225695) passed live unauthenticated API-boundary checks, but that result was on the earlier baseline commit, not this candidate.
+- PR #2 head: `5a0b5125a81bc660f10f628af66333d9bb5e850e` ([commit](https://github.com/balaadrianbevan/BalaBase/commit/5a0b5125a81bc660f10f628af66333d9bb5e850e)); PR remains open and unmerged.
+- [Database Tests #1060](https://github.com/balaadrianbevan/BalaBase/actions/runs/52234139291): complete `npm test` chain passed; live staging verification passed.
+- [CodeQL #113](https://github.com/balaadrianbevan/BalaBase/actions/runs/52234139313): analysis passed.
+- Render deployment `dep-dcovgs4s728c73ahhf80` is live on the exact PR-head SHA.
+- Live staging `/health`: HTTP 200, operational, exact deployed SHA confirmed.
+- Four unauthenticated protected API probes — authentication, projects, database, and file storage — each returned HTTP 401.
+- Remote backup verification passed for backup set `7185953a-9cf1-4bb8-bb48-a8b43a0e8b29`: seven registered database targets and one non-empty file object; the staging fixture was included and SHA-256 read-after-write verified.
+- The backup set is sequential and explicitly not an atomic cross-database snapshot. Remote upload/read-back verification is not a restore drill.
+- Authenticated end-to-end testing, durable database-and-file restore on persistent storage, and independent security review remain outstanding.
 
 ## Remaining external release gates
 
