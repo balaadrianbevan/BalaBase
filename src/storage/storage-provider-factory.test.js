@@ -77,7 +77,7 @@ const externalMetadata = {
   }
 };
 
-test("1. creates a SQLite storage provider", t => {
+test("1. creates a SQLite storage provider", async t => {
   const directory = createTemporaryDirectory(t);
 
   const result = createStorageProvider({
@@ -90,10 +90,10 @@ test("1. creates a SQLite storage provider", t => {
   assert.equal(result.providerId, "test-primary");
   assert.equal(result.config.providerType, "sqlite");
 
-  result.close();
+  await result.close();
 });
 
-test("2. registers the created SQLite provider", t => {
+test("2. registers the created SQLite provider", async t => {
   const directory = createTemporaryDirectory(t);
 
   const result = createStorageProvider({
@@ -103,10 +103,10 @@ test("2. registers the created SQLite provider", t => {
   assert.equal(result.registry.has("sqlite-primary"), true);
   assert.equal(result.registry.get("sqlite-primary"), result.provider);
 
-  result.close();
+  await result.close();
 });
 
-test("3. exposes SQLite capabilities honestly", t => {
+test("3. exposes SQLite capabilities honestly", async t => {
   const directory = createTemporaryDirectory(t);
 
   const result = createStorageProvider({
@@ -118,7 +118,7 @@ test("3. exposes SQLite capabilities honestly", t => {
   assert.equal(result.descriptor.capabilities.sharding, false);
   assert.equal(result.descriptor.capabilities.durableWrites, false);
 
-  result.close();
+  await result.close();
 });
 
 test("4. confirms the SQLite provider connection", async t => {
@@ -132,7 +132,7 @@ test("4. confirms the SQLite provider connection", async t => {
 
   assert.equal(status.connected, true);
 
-  result.close();
+  await result.close();
 });
 
 test("5. creates an explicitly injected external provider", async () => {
@@ -152,7 +152,7 @@ test("5. creates an explicitly injected external provider", async () => {
   assert.equal(result.descriptor.name, "Injected Test Provider");
   assert.equal((await result.provider.checkConnection()).connected, true);
 
-  result.close();
+  await result.close();
   assert.equal(provider.closed, true);
 });
 
@@ -203,18 +203,18 @@ test("9. rejects invalid provider IDs", () => {
   );
 });
 
-test("10. closes the SQLite provider only once", t => {
+test("10. closes the SQLite provider only once", async t => {
   const directory = createTemporaryDirectory(t);
 
   const result = createStorageProvider({
     databasePath: path.join(directory, "database.sqlite")
   });
 
-  assert.equal(result.close(), true);
-  assert.equal(result.close(), false);
+  assert.equal(await result.close(), true);
+  assert.equal(await result.close(), false);
 });
 
-test("11. returns immutable factory results", t => {
+test("11. returns immutable factory results", async t => {
   const directory = createTemporaryDirectory(t);
 
   const result = createStorageProvider({
@@ -223,5 +223,5 @@ test("11. returns immutable factory results", t => {
 
   assert.equal(Object.isFrozen(result), true);
 
-  result.close();
+  await result.close();
 });
