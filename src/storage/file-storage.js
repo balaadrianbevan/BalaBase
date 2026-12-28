@@ -249,7 +249,7 @@ export class BalaBaseFileStorage {
     }
   }
 
-  async getFile(ownerId, projectId, fileId) {
+  getFile(ownerId, projectId, fileId) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
     fileId = this.validateId(fileId, "file ID");
@@ -267,7 +267,7 @@ export class BalaBaseFileStorage {
     return this.mapFile(row);
   }
 
-  async listFiles(ownerId, projectId) {
+  listFiles(ownerId, projectId) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
 
@@ -344,9 +344,9 @@ export class BalaBaseFileStorage {
     return { success: true };
   }
 
-  async checkConnection() {
+  checkConnection() {
     try {
-      if (this.metadataStore) return await this.metadataStore.checkConnection();
+      if (this.metadataStore) return this.metadataStore.checkConnection();
       this.database.prepare("SELECT 1").get();
       return {
         connected: true,
@@ -358,7 +358,7 @@ export class BalaBaseFileStorage {
     }
   }
 
-  async close() {
+  close() {
     if (this.metadataStore) return;
     this.database.close();
   }
