@@ -359,33 +359,6 @@ export async function runRemoteBackupSmokeCheck(
     return nextTotal;
   }, 0);
 
-  const fixtureProof = backupSet.fileSnapshot?.smokeFixture;
-  if (requireFileContents) {
-    const fixtureObject = uploadedFiles.find(file =>
-      file?.key === fixtureProof?.key &&
-      file?.sizeBytes === fixtureProof?.sizeBytes &&
-      file?.sha256 === fixtureProof?.sha256
-    );
-    if (
-      fixtureProof?.verified !== true ||
-      fileSnapshot.smokeFixture?.verified !== true ||
-      fileSnapshot.smokeFixture.key !== fixtureProof.key ||
-      fileSnapshot.smokeFixture.sizeBytes !== fixtureProof.sizeBytes ||
-      fileSnapshot.smokeFixture.sha256 !== fixtureProof.sha256 ||
-      typeof fixtureProof.key !== "string" ||
-      !Number.isSafeInteger(fixtureProof.sizeBytes) ||
-      fixtureProof.sizeBytes < 1 ||
-      typeof fixtureProof.sha256 !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(fixtureProof.sha256) ||
-      !fixtureObject
-    ) {
-      throw remoteBackupFailure(
-        "The exact staging file-backup fixture is not present in the verified remote backup-set manifest.",
-        backups
-      );
-    }
-  }
-
   if (
     uploadedFiles.length === 0 ||
     !Number.isSafeInteger(fileSnapshot.totalBytes) ||
@@ -416,6 +389,33 @@ export async function runRemoteBackupSmokeCheck(
       "The remote file-content snapshot must contain at least one non-empty, checksum-identified file and matching file-count/byte totals.",
       backups
     );
+  }
+
+  const fixtureProof = backupSet.fileSnapshot?.smokeFixture;
+  if (requireFileContents) {
+    const fixtureObject = uploadedFiles.find(file =>
+      file?.key === fixtureProof?.key &&
+      file?.sizeBytes === fixtureProof?.sizeBytes &&
+      file?.sha256 === fixtureProof?.sha256
+    );
+    if (
+      fixtureProof?.verified !== true ||
+      fileSnapshot.smokeFixture?.verified !== true ||
+      fileSnapshot.smokeFixture.key !== fixtureProof.key ||
+      fileSnapshot.smokeFixture.sizeBytes !== fixtureProof.sizeBytes ||
+      fileSnapshot.smokeFixture.sha256 !== fixtureProof.sha256 ||
+      typeof fixtureProof.key !== "string" ||
+      !Number.isSafeInteger(fixtureProof.sizeBytes) ||
+      fixtureProof.sizeBytes < 1 ||
+      typeof fixtureProof.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(fixtureProof.sha256) ||
+      !fixtureObject
+    ) {
+      throw remoteBackupFailure(
+        "The exact staging file-backup fixture is not present in the verified remote backup-set manifest.",
+        backups
+      );
+    }
   }
 
   return Object.freeze({
