@@ -103,6 +103,8 @@ export class PostgresFileStorageBackupService {
     if(!validSchema(targetSchemaName)||targetSchemaName===this.schemaName)
       throw new TypeError("Restore requires a new isolated PostgreSQL target schema.");
     validateSnapshot(snapshot,expectedSha256);
+    if(snapshot.sourceSchema!==this.schemaName)
+      throw new Error("PostgreSQL file storage snapshot source schema does not match the configured provider.");
     const target=identifier(targetSchemaName);
     await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${target}`);
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:targetSchemaName});
