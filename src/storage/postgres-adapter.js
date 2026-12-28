@@ -714,7 +714,7 @@ export class PostgresStorageAdapter extends StorageInterface {
         transactionReady: false,
         durabilityReady: false,
         durabilitySettingsReady: false,
-        error: error.message
+        error: "PostgreSQL storage is unavailable."
       };
     }
   }
