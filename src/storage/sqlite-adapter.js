@@ -173,9 +173,11 @@ export class SQLiteStorageAdapter extends StorageInterface {
     });
   }
 
-  getCommittedWriteWatermark() {
+  async getCommittedWriteWatermark() {
     this.assertOpen();
-    return this.committedWriteWatermark.read();
+    return this.runReadOperation(() =>
+      this.committedWriteWatermark.read()
+    );
   }
 
   /*

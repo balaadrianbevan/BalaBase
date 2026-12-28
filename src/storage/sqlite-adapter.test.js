@@ -41,7 +41,7 @@ try {
   });
 
   await test("Initialize committed-write watermark at sequence zero", async () => {
-    const watermark = adapter.getCommittedWriteWatermark();
+    const watermark = await adapter.getCommittedWriteWatermark();
     assert.equal(watermark.sequence, 0);
     assert.equal(watermark.lastTransactionId, null);
     assert.equal(watermark.committedAt, null);
@@ -52,7 +52,7 @@ try {
       name: "watermark_collection",
       fields: []
     });
-    const watermark = adapter.getCommittedWriteWatermark();
+    const watermark = await adapter.getCommittedWriteWatermark();
     assert.equal(watermark.sequence, 1);
     assert.ok(watermark.lastTransactionId);
     assert.ok(Number.isFinite(Date.parse(watermark.committedAt)));

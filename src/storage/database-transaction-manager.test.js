@@ -113,9 +113,9 @@ try {
   await test(
     "Persist committed-write watermark atomically with successful transactions",
     async () => {
-      const before = adapter.getCommittedWriteWatermark();
+      const before = await adapter.getCommittedWriteWatermark();
       const transaction = await manager.runTransaction(async () => "watermark-check");
-      const after = adapter.getCommittedWriteWatermark();
+      const after = await adapter.getCommittedWriteWatermark();
 
       assert.equal(transaction.success, true);
       assert.equal(after.sequence, before.sequence + 1);
