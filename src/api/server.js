@@ -426,6 +426,9 @@ const fileOperationWorker = postgresFilePool
   : null;
 
 if (fileOperationWorker) {
+  // Initialize the durable outbox and quota idempotency ledger before polling.
+  await postgresFileMetadataStore.ensureSchema();
+  await fileStorageQuota.ensureSchema();
   fileOperationWorker.onError = error => {
     console.error("BalaBase file operation worker error:", error.message);
   };
