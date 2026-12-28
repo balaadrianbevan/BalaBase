@@ -20,6 +20,9 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install project dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
       - name: Run database tests
         run: npm test
 
