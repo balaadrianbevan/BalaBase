@@ -192,7 +192,7 @@ function classifyBackupError(value) {
   if (/(sha-?256|checksum|hash mismatch|integrity)/.test(message)) {
     return "integrity_verification_failure";
   }
-  if (/http\\s*[45]\\d\\d/.test(message)) return "remote_http_failure";
+  if (/http\s*[45]\d\d/.test(message)) return "remote_http_failure";
   return "other_backup_failure";
 }
 
