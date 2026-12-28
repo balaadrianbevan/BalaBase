@@ -51,6 +51,14 @@ function createValidBackup(
         collection_id TEXT NOT NULL,
         data TEXT NOT NULL
       );
+
+      CREATE TABLE balabase_recovery_watermark (
+        singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+        committed_sequence INTEGER NOT NULL,
+        last_transaction_id TEXT,
+        committed_at TEXT
+      );
+      INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-backup-7', '2026-12-28T10:00:00.000Z');
     `);
   } finally {
     database.close();
@@ -105,6 +113,13 @@ test(
       entry.integrityCheck,
       true
     );
+
+    assert.deepEqual(entry.recoveryWatermark, {
+      version: 1,
+      sequence: 7,
+      lastTransactionId: "tx-backup-7",
+      committedAt: "2026-12-28T10:00:00.000Z"
+    });
 
     assert.equal(
       manifest.listBackups().length,

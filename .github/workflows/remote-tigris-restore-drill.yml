@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - fix/phase1-normalize-nested-module-paths
+      - fix/phase1-measured-recovery-slo
 
 permissions:
   contents: read
@@ -35,7 +36,7 @@ jobs:
       - name: Check out the selected Phase 1 branch
         uses: actions/checkout@v4
         with:
-          ref: fix/phase1-normalize-nested-module-paths
+          ref: ${{ github.ref }}
           persist-credentials: false
 
       - name: Set up Node.js
@@ -49,12 +50,22 @@ jobs:
       - name: Test remote restore drill manifest validation
         run: node scripts/remote-tigris-restore-drill-selection.test.js
 
+      - name: Test committed-write watermark and backup-manifest integration
+        run: |
+          node src/storage/sqlite-committed-write-watermark.test.js
+          node src/storage/database-transaction-manager.test.js
+          node src/storage/sqlite-adapter.test.js
+          node --test src/storage/database-backup-manifest.test.js src/storage/database-backup-suite.test.js
+
       - name: Download and verify the latest real Tigris backup set in isolation
         env:
           BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID: ${{ secrets.BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID }}
           BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY: ${{ secrets.BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY }}
           BALABASE_RESTORE_TEST_POSTGRES_URL: postgres://balabase:balabase_restore_test@localhost:5432/balabase_restore_test
         run: node scripts/remote-tigris-restore-drill.js
+
+      - name: Validate recovery SLO measurement contract
+        run: node scripts/remote-tigris-restore-drill-slo.test.js
 
       - name: Preserve the non-secret drill report
         if: always() && hashFiles('balabase-remote-restore-drill-report.json') != ''

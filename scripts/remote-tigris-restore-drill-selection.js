@@ -45,6 +45,19 @@ function validateManifest(item, bytes, objectSha256) {
   }
   if (Object.keys(REQUIRED_RESTORE_TARGETS).some(id => !byTarget.has(id))) return null;
 
+  // A legacy backup may still be fully restorable even if it predates the
+  // committed-write watermark. Keep restore verification separate from RPO
+  // proof: a missing watermark must be reported, never inferred as measured.
+  const coreWatermark = byTarget.get("core")?.recoveryWatermark ?? null;
+  if (coreWatermark !== null && (
+      coreWatermark.version !== 1 ||
+      !Number.isSafeInteger(coreWatermark.sequence) || coreWatermark.sequence < 0 ||
+      (coreWatermark.lastTransactionId !== null && typeof coreWatermark.lastTransactionId !== "string") ||
+      (coreWatermark.committedAt !== null && !Number.isFinite(Date.parse(coreWatermark.committedAt))) ||
+      (coreWatermark.sequence === 0 && (coreWatermark.lastTransactionId !== null || coreWatermark.committedAt !== null)) ||
+      (coreWatermark.sequence > 0 && (!coreWatermark.lastTransactionId || !Number.isFinite(Date.parse(coreWatermark.committedAt))))
+  )) return null;
+
   const metadata = byTarget.get("file-metadata");
   const snapshot = manifest.fileSnapshot;
   if (!snapshot || !UUID.test(snapshot.snapshotId ?? "") ||
@@ -55,7 +68,14 @@ function validateManifest(item, bytes, objectSha256) {
       !Number.isSafeInteger(snapshot.fileCount) || snapshot.fileCount < 0 ||
       !Number.isSafeInteger(snapshot.totalBytes) || snapshot.totalBytes < 0) return null;
 
-  return { key: item.key, manifest, sha256: actualSha256, byTarget };
+  return {
+    key: item.key,
+    manifest,
+    sha256: actualSha256,
+    byTarget,
+    coreRecoveryWatermark: coreWatermark,
+    trueCommittedWriteRpoEvidenceAvailable: coreWatermark !== null
+  };
 }
 
 export async function selectLatestBackupSet({ listings, getObject }) {
@@ -76,5 +96,11 @@ export async function selectLatestBackupSet({ listings, getObject }) {
   }
   valid.sort((a, b) => Date.parse(b.manifest.createdAt) - Date.parse(a.manifest.createdAt));
   if (valid.length === 0) throw new Error("No structurally valid seven-target backup-set manifest was found.");
+  // Prefer a watermark-bearing backup when timestamps tie, but never reject a
+  // valid legacy set solely because it cannot support committed-write RPO proof.
+  valid.sort((a, b) =>
+    Number(b.trueCommittedWriteRpoEvidenceAvailable) - Number(a.trueCommittedWriteRpoEvidenceAvailable) ||
+    Date.parse(b.manifest.createdAt) - Date.parse(a.manifest.createdAt)
+  );
   return valid[0];
 }

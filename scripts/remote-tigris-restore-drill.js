@@ -16,6 +16,7 @@ import { TigrisRemoteRestoreService } from "../src/storage/tigris-remote-restore
 import { PostgresFileStorageBackupService } from "../src/storage/postgres-file-storage-backup.js";
 
 import { REQUIRED_RESTORE_TARGETS, selectLatestBackupSet } from "./remote-tigris-restore-drill-selection.js";
+import { measureRecoverySlo } from "../src/storage/recovery-slo.js";
 const required = (name) => {
   const value = process.env[name];
   if (typeof value !== "string" || !value.trim()) throw new Error("Missing required GitHub Actions secret: " + name);
@@ -152,7 +153,7 @@ async function main() {
     listings,
     getObject: options => storage.getObject(options)
   });
-  const { manifest, byTarget } = selected;
+  const { manifest, byTarget, coreRecoveryWatermark, trueCommittedWriteRpoEvidenceAvailable } = selected;
   const metadata = byTarget.get("file-metadata");
   const postgresSnapshotEntry = manifest.postgresFileStorageSnapshot ?? null;
   const snapshot = manifest.fileSnapshot;
@@ -246,6 +247,8 @@ async function main() {
     }
     const firstHealth = firstRuntime.health;
     const firstStartupSeconds = Number(((now() - restoredServiceStartedAt) / 1000).toFixed(3));
+    const recoveryCompletedAt = new Date();
+    const recoverySlo = measureRecoverySlo({ backupCreatedAt: manifest.createdAt, drillStartedAt: startedAt, serviceHealthyAt: recoveryCompletedAt, rpoTargetMinutes: 15, rtoTargetMinutes: 60 });
     await stopRestoredService(firstRuntime.child);
 
     const restartStartedAt = now();
@@ -282,7 +285,14 @@ async function main() {
         remoteRestoreApiEnabled: false,
         platformRestoreApiEnabled: false
       },
+      committedWriteWatermark: {
+        present: trueCommittedWriteRpoEvidenceAvailable,
+        sequence: coreRecoveryWatermark?.sequence ?? null,
+        committedAt: coreRecoveryWatermark?.committedAt ?? null,
+        trueRpoMeasured: false
+      },
       measured: {
+        recoverySlo,
         startedAt: startedAt.toISOString(),
         completedAt: completedAt.toISOString(),
         downloadAndVerificationSeconds: Number(((now() - startedClock) / 1000).toFixed(3))
@@ -294,6 +304,7 @@ async function main() {
         "Service startup and one restart were tested on an isolated ephemeral GitHub Actions runner, not durable hosting storage.",
         "Measured startup/restart durations are a controlled smoke-test measurement, not a production RTO commitment.",
         "The drill does not prove persistence across host replacement or authorize production cutover.",
+        ...(trueCommittedWriteRpoEvidenceAvailable ? [] : ["This legacy backup set has no committed-write watermark; backup-age is only an RPO proxy and true committed-write RPO remains unmeasured."]),
         ...(postgresFileStorageResult ? [] : ["No PostgreSQL file-store snapshot was present in this backup set; the optional PostgreSQL restore path was not exercised."])
       ]
     };

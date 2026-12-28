@@ -111,6 +111,33 @@ try {
   );
 
   await test(
+    "Persist committed-write watermark atomically with successful transactions",
+    async () => {
+      const before = await adapter.getCommittedWriteWatermark();
+      const transaction = await manager.runTransaction(async () => "watermark-check");
+      const after = await adapter.getCommittedWriteWatermark();
+
+      assert.equal(transaction.success, true);
+      assert.equal(after.sequence, before.sequence + 1);
+      assert.equal(after.lastTransactionId, transaction.transactionId);
+      assert.ok(Number.isFinite(Date.parse(after.committedAt)));
+    }
+  );
+
+  await test(
+    "Do not advance committed-write watermark after rollback",
+    async () => {
+      const before = adapter.getCommittedWriteWatermark();
+      await assert.rejects(() => manager.runTransaction(async () => {
+        throw new Error("watermark rollback check");
+      }), /watermark rollback check/);
+      const after = adapter.getCommittedWriteWatermark();
+      assert.equal(after.sequence, before.sequence);
+      assert.equal(after.lastTransactionId, before.lastTransactionId);
+    }
+  );
+
+  await test(
     "Roll back all writes when a transaction fails",
     async () => {
       await assert.rejects(

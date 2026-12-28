@@ -2,6 +2,8 @@
 
 ## Status
 
+The Stage 5 candidate now includes PostgreSQL-backed user, session, project, migration-audit, core-database and file-metadata/quota adapters plus controlled SQLite migration utilities. Disposable PostgreSQL 16 integration coverage exists for these components. This remains a migration/testing capability, not a live platform-wide cutover: the server deliberately refuses PostgreSQL runtime activation, and no Render PostgreSQL instance is configured.
+
 The PostgreSQL adapter is an opt-in provider for the core collections and
 records database. SQLite remains the default provider.
 

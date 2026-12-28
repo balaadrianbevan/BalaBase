@@ -1,7 +1,7 @@
 
 /*
  * BALABASE DATABASE TRANSACTION MANAGER
- * Version: 3.2.0
+ * Version: 3.3.0
  *
  * Features:
  * - Serialized transactions
@@ -77,7 +77,8 @@ function getState(connection) {
       rollbackFailed: 0,
       unavailable: false,
       unavailableReason: null,
-      lastFailureTransactionId: null
+      lastFailureTransactionId: null,
+      lastCommittedTransactionId: null
     };
 
     databaseStates.set(connection, state);
@@ -358,10 +359,17 @@ export class DatabaseTransactionManager {
             })
           );
 
+          if (typeof this.adapter.recordCommittedWrite === "function") {
+            await this.adapter.recordCommittedWrite({
+              transactionId
+            });
+          }
+
           await this.transactionAdapter.commit();
 
           began = false;
           this.state.committed++;
+          this.state.lastCommittedTransactionId = transactionId;
 
           return {
             success: true,
@@ -430,7 +438,9 @@ export class DatabaseTransactionManager {
       unavailable: this.state.unavailable,
       unavailableReason: this.state.unavailableReason,
       lastFailureTransactionId:
-        this.state.lastFailureTransactionId
+        this.state.lastFailureTransactionId,
+      lastCommittedTransactionId:
+        this.state.lastCommittedTransactionId
     };
   }
 }
