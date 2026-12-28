@@ -353,12 +353,9 @@ export class BalaBaseFileStorage {
     if (!row) return { success: false };
 
     const storedName = row.storedName || row.stored_name;
-    if (this.contentStore) await this.contentStore.deleteObject({ storedName });
-    const path = this.getStoredPath(storedName);
-    await unlink(path).catch(error => {
-      if (error.code !== "ENOENT") throw error;
-    });
 
+    // Remove the metadata reference first. If remote deletion then fails,
+    // the object is an unreferenced orphan rather than a broken live record.
     if (this.metadataStore) {
       const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
       if (!result.success) throw new Error("File metadata changed during deletion.");
@@ -368,6 +365,12 @@ export class BalaBaseFileStorage {
         WHERE id = ? AND owner_id = ? AND project_id = ?
       `).run(fileId, ownerId, projectId);
     }
+
+    if (this.contentStore) await this.contentStore.deleteObject({ storedName });
+    const path = this.getStoredPath(storedName);
+    await unlink(path).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+    });
 
     return { success: true };
   }
