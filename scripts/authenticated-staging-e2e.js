@@ -2,7 +2,9 @@
 
 /*
  * BalaBase authenticated staging end-to-end verification.
- * Uses a pre-provisioned dedicated test account; never creates accounts.
+ * Uses a dedicated test identity. If the identity exists only in the
+ * dashboard's separate identity provider, it provisions the matching
+ * BalaBase API test identity through the public registration route.
  * All created project resources are removed in a finally block.
  */
 
@@ -77,8 +79,25 @@ async function jsonRequest(path, method, payload) {
 }
 
 try {
-  // Login only: a missing or invalid test account must fail without creating users.
-  const login = await jsonRequest("/api/auth/login", "POST", { email, password });
+  // The dashboard currently has its own Firebase identity store, while
+  // the independent BalaBase API authenticates against its SQLite user
+  // store. Provision this dedicated test identity in the API if needed.
+  let login = await jsonRequest("/api/auth/login", "POST", { email, password });
+
+  if (login.response.status === 401) {
+    const registration = await jsonRequest("/api/auth/register", "POST", { email, password });
+
+    if (registration.response.status === 201 && registration.body?.success === true) {
+      console.log("PASS: dedicated BalaBase API test identity provisioned");
+    } else if (registration.response.status !== 409) {
+      expectStatus(registration, 201, "BalaBase API test-account registration");
+    }
+
+    // If registration returned 409, the API identity already exists;
+    // retry login so an incorrect password still fails closed.
+    login = await jsonRequest("/api/auth/login", "POST", { email, password });
+  }
+
   expectStatus(login, 200, "Login");
   assert(login.body?.success === true, "Login response did not confirm success.");
 
