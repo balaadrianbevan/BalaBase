@@ -5,18 +5,22 @@
 The PostgreSQL adapter is an opt-in provider for the core collections and
 records database. SQLite remains the default provider.
 
-This adapter is not yet a platform-wide storage migration. Authentication
-users, sessions, projects, file metadata, file quotas, migration audit data,
-and file contents still use their existing configured stores. Do not mark
-Phase 1 durable-storage acceptance complete on the basis of this adapter.
+This is not yet a platform-wide storage migration. Authentication users,
+sessions, projects, migration audit data, and file contents still use their
+existing configured stores. PostgreSQL file metadata and quota adapters have
+been implemented and are covered by a disposable real-PostgreSQL integration
+test, but their production/runtime cutover is blocked pending platform-wide
+backup and restore support. Do not mark Phase 1 durable-storage acceptance
+complete on the basis of these adapters.
 
 ## Runtime configuration
 
-The adapter is currently for isolated development and CI verification.
-The server deliberately refuses to start in production when PostgreSQL is
-selected because the platform-wide backup/restore pipeline and all-store
-migration have not been completed. Do not remove that guard until those
-acceptance gates are implemented and verified.
+The server deliberately refuses to start in every environment when
+PostgreSQL is selected. This fail-closed guard remains until all platform
+stores, file objects, backup/restore, and isolated recovery verification are
+complete. The adapter and file metadata/quota stores are exercised through
+isolated tests only. Do not remove that guard until the full acceptance gates
+are implemented and verified.
 
 Only configure a non-production test environment after a dedicated disposable
 database has been provisioned and its access policy reviewed.
@@ -36,10 +40,15 @@ Never place connection URLs or passwords in source control, logs, issue comments
 or chat messages. Configure secrets only through the hosting provider's
 private environment-variable interface.
 
-The adapter validates the schema identifier and creates its tables inside that
-schema. It does not modify SQLite files or copy existing records. Do not point
-it at production until a separate, reviewed migration tool has been designed
-and tested.
+The adapters validate the schema identifier and create their tables inside
+that schema. They do not automatically copy SQLite records. A controlled,
+restartable file metadata/quota migration utility is available:
+`npm run migrate:file-storage:postgres` performs a read-only dry run.
+Apply mode requires `--apply`, `BALABASE_MIGRATION_WRITES_PAUSED=true`,
+and (in production) `BALABASE_ALLOW_STORAGE_MIGRATION=true`. The source
+SQLite databases are opened read-only and are never deleted. The migration
+does not copy file bytes or migrate users, sessions, projects, or audit stores.
+Run only in a maintenance window after taking verified backups.
 
 ## Transaction and tenant behavior
 
@@ -61,7 +70,10 @@ The normal repository test suite includes:
 - fake-pool adapter contract tests;
 - core database provider-transaction tests;
 - a real PostgreSQL integration test, enabled only in the CI workflow against
-  its disposable `balabase_test` service database.
+  its disposable `balabase_test` service database;
+- real PostgreSQL file metadata/quota integration tests covering tenant
+  isolation, quota enforcement under concurrent reservations, commit/cancel,
+  expiry cleanup, reconciliation, and quota updates.
 
 The live integration test creates a random isolated schema and removes it
 after the test. It covers tenant isolation, CRUD, transaction commit/rollback,
@@ -71,8 +83,11 @@ a hosting durability proof, or authorization to switch the staging service.
 ## Not yet implemented
 
 - migration and reconciliation of all seven platform databases;
-- PostgreSQL-backed auth, session, project, file metadata, quota, and audit stores;
-- durable file-object storage integration;
+- PostgreSQL-backed auth, session, project, and migration-audit stores;
+- inclusion of PostgreSQL tables in platform backup/restore and the Tigris
+  isolated restore drill;
+- durable file-object storage integration (file bytes still use the local
+  filesystem);
 - cross-store consistency and backup orchestration;
 - production-grade migration cutover and rollback;
 - independent security review and persistent-host restore drill.
