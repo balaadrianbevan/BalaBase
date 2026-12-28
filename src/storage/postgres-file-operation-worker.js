@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 /*
  * BALABASE POSTGRESQL FILE OPERATION OUTBOX WORKER
  * Durable file deletion and quota-release processing.
