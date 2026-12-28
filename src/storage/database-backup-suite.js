@@ -42,8 +42,16 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
       key: remote.key,
       sha256: remote.sha256,
       manifestId: result.manifestEntry.id,
-      createdAt: result.manifestEntry.createdAt
+      createdAt: result.manifestEntry.createdAt,
+      ...(result.manifestEntry.recoveryWatermark
+        ? { recoveryWatermark: result.manifestEntry.recoveryWatermark }
+        : {})
     });
+  }
+
+  const coreTarget = targets.find(target => target.targetId === "core");
+  if (!coreTarget?.recoveryWatermark || coreTarget.recoveryWatermark.version !== 1) {
+    throw new Error("The core backup is missing its committed-write recovery watermark.");
   }
 
   const metadataResult = results["file-metadata"];
