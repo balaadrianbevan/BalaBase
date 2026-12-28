@@ -55,8 +55,9 @@ jobs:
             echo "::error::expected_commit must be a full 40-character Git commit SHA."
             exit 1
           fi
+          expected_commit="$(printf '%s' "$EXPECTED_COMMIT_INPUT" | tr '[:upper:]' '[:lower:]')"
           candidate_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fix/phase1-normalize-nested-module-paths" --jq '.object.sha')"
-          if [ "$candidate_sha" != "$EXPECTED_COMMIT_INPUT" ]; then
+          if [ "$candidate_sha" != "$expected_commit" ]; then
             echo "::error::Requested SHA is not the current head of the approved Phase 1 candidate branch."
             exit 1
           fi
