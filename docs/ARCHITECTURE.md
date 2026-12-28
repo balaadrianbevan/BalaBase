@@ -15,8 +15,7 @@ Node.js HTTP server
     |-- Database routes
     |     |-- Database API
     |     |-- Storage provider factory
-    |     |-- SQLite storage adapter
-    |     |-- Transaction manager
+    |     |-- Storage provider factory\n    |     |-- SQLite storage adapter (default)\n    |     |-- PostgreSQL storage adapter (opt-in, core records only)\n    |     |-- Provider-managed transaction context
     |-- File routes
     |     |-- File metadata SQLite store
     |     |-- Filesystem content store
