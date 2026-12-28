@@ -12,7 +12,9 @@ const TABLES = Object.freeze({
   project_file_quotas: ["owner_id","project_id","max_bytes","max_files","updated_at"],
   project_file_usage: ["owner_id","project_id","used_bytes","used_files","reserved_bytes","reserved_files","updated_at"],
   owner_file_quotas: ["owner_id","max_bytes","max_files","updated_at"],
-  file_upload_reservations: ["id","owner_id","project_id","size","created_at","expires_at"]
+  file_upload_reservations: ["id","owner_id","project_id","size","created_at","expires_at"],
+  file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","status","attempts","available_at","lease_until","last_error","created_at","completed_at"],
+  file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const validSchema = value => typeof value==="string" && /^[a-z][a-z0-9_]{0,62}$/.test(value);
@@ -65,7 +67,7 @@ export class PostgresFileStorageBackupService {
       throw new TypeError("A valid snapshot ID is required.");
     await this.ensureSchema();
 
-    // One read-only REPEATABLE READ transaction gives all five tables one
+    // One read-only REPEATABLE READ transaction gives all seven tables one
     // PostgreSQL MVCC snapshot, even while concurrent application writes continue.
     const client=await this.pool.connect();
     let began=false,releaseError;
