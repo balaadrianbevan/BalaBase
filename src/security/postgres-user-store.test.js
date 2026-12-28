@@ -15,14 +15,12 @@ test("PostgresUserStore creates schema and parameterized user rows",async()=>{
 });
 test("PostgresUserStore reports whether an account was deleted", async () => {
  const calls=[];
- const p={
-  query:async(sql,values=[])=>{
-   calls.push({sql,values});
-   if(sql.includes('DELETE FROM')&&sql.includes('"users"')) return {rows:[],rowCount:1};
-   return {rows:[],rowCount:1};
-  },
-  connect:async()=>({query:async()=>({rows:[],rowCount:1}),release(){}})
+ const query=async(sql,values=[])=>{
+  calls.push({sql,values});
+  if(sql.includes('DELETE FROM')&&sql.includes('"users"')) return {rows:[],rowCount:1};
+  return {rows:[],rowCount:1};
  };
+ const p={query,connect:async()=>({query,release(){}})};
  const s=new PostgresUserStore({pool:p});
  assert.equal(await s.deleteUser("user-1"),true);
  assert.ok(calls.some(x=>x.sql.includes('DELETE FROM')&&x.values[0]==="user-1"));
