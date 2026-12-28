@@ -32,8 +32,11 @@ function validateSnapshot(snapshot, expectedSha256) {
     throw new Error("PostgreSQL file storage snapshot SHA-256 mismatch.");
   for(const [name,columns] of Object.entries(TABLES)){
     const table=snapshot.tables.find(item=>item?.name===name);
-    if(!table||!Array.isArray(table.rows)||table.rows.some(row=>
-      !row||typeof row!=="object"||Object.keys(row).some(key=>!columns.includes(key))))
+    if(!table||!Array.isArray(table.rows)||!Array.isArray(table.columns)||
+      table.columns.length!==columns.length||
+      table.columns.some((column,index)=>column!==columns[index])||
+      table.rows.some(row=>!row||typeof row!=="object"||
+        Object.keys(row).some(key=>!columns.includes(key))))
       throw new Error("PostgreSQL file storage snapshot table is invalid: "+name);
   }
   if(snapshot.tables.length!==Object.keys(TABLES).length)
