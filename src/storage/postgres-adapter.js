@@ -222,6 +222,20 @@ export class PostgresStorageAdapter extends StorageInterface {
     return this.pool.query(text, values);
   }
 
+  async runWriteOperation(callback) {
+    if (typeof callback !== "function") {
+      throw new TypeError("A write operation callback is required.");
+    }
+
+    const active = transactionContext.getStore();
+
+    if (active?.adapter === this) {
+      return callback();
+    }
+
+    return this.runInTransaction(callback);
+  }
+
   mapCollection(row) {
     if (!row) return null;
 
@@ -263,6 +277,12 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async createCollection(userId, projectId, collection) {
+    return this.runWriteOperation(
+      () => this.createCollectionInternal(userId, projectId, collection)
+    );
+  }
+
+  async createCollectionInternal(userId, projectId, collection) {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
 
@@ -325,6 +345,12 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async updateCollection(userId, projectId, collectionId, updates) {
+    return this.runWriteOperation(
+      () => this.updateCollectionInternal(userId, projectId, collectionId, updates)
+    );
+  }
+
+  async updateCollectionInternal(userId, projectId, collectionId, updates) {
     const existing = await this.getCollection(
       userId,
       projectId,
@@ -387,6 +413,12 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async deleteCollection(userId, projectId, collectionId) {
+    return this.runWriteOperation(
+      () => this.deleteCollectionInternal(userId, projectId, collectionId)
+    );
+  }
+
+  async deleteCollectionInternal(userId, projectId, collectionId) {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
@@ -400,10 +432,23 @@ export class PostgresStorageAdapter extends StorageInterface {
     return { success: result.rowCount === 1 };
   }
 
-  async listRecords(userId, projectId, collectionId) {
+  async listRecords(userId, projectId, collectionId, options = {}) {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
+
+    const collection = await this.getCollection(
+      userId,
+      projectId,
+      collectionId
+    );
+
+    if (!collection) {
+      throw new PostgresStorageAdapterError(
+        "Collection does not exist.",
+        "COLLECTION_NOT_FOUND"
+      );
+    }
 
     const result = await this.query(`
       SELECT *
@@ -418,6 +463,12 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async createRecord(userId, projectId, collectionId, data) {
+    return this.runWriteOperation(
+      () => this.createRecordInternal(userId, projectId, collectionId, data)
+    );
+  }
+
+  async createRecordInternal(userId, projectId, collectionId, data) {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
@@ -476,6 +527,12 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async updateRecord(userId, projectId, collectionId, recordId, data) {
+    return this.runWriteOperation(
+      () => this.updateRecordInternal(userId, projectId, collectionId, recordId, data)
+    );
+  }
+
+  async updateRecordInternal(userId, projectId, collectionId, recordId, data) {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
@@ -510,6 +567,12 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async deleteRecord(userId, projectId, collectionId, recordId) {
+    return this.runWriteOperation(
+      () => this.deleteRecordInternal(userId, projectId, collectionId, recordId)
+    );
+  }
+
+  async deleteRecordInternal(userId, projectId, collectionId, recordId) {
     this.validateId(userId, "User ID");
     this.validateId(projectId, "Project ID");
     this.validateId(collectionId, "Collection ID");
