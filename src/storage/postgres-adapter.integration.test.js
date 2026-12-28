@@ -75,6 +75,8 @@ test(
     assert.equal(health.transactionReady, true);
     assert.equal(health.durabilityReady, false);
     assert.equal(health.durabilitySettingsReady, true);
+    const watermarkBefore = await adapter.readCommittedWriteWatermark();
+    assert.equal(watermarkBefore.sequence, 0);
 
     const collection = await adapter.createCollection(
       "tenant-a",
@@ -88,6 +90,11 @@ test(
 
     assert.ok(collection.id);
     assert.equal(collection.name, "customers");
+
+    const watermarkAfterCollection = await adapter.readCommittedWriteWatermark();
+    assert.equal(watermarkAfterCollection.sequence, watermarkBefore.sequence + 1);
+    assert.ok(watermarkAfterCollection.lastTransactionId);
+    assert.ok(watermarkAfterCollection.committedAt);
 
     assert.equal(
       await adapter.getCollection(
@@ -154,6 +161,7 @@ test(
     assert.equal(records.length, 1);
     assert.equal(records[0].id, record.id);
 
+    const watermarkBeforeRollback = await adapter.readCommittedWriteWatermark();
     await assert.rejects(
       () => adapter.runInTransaction(async () => {
         await adapter.createCollection(
@@ -181,6 +189,9 @@ test(
     );
 
     assert.equal(rolledBack.rowCount, 0);
+
+    const watermarkAfterRollback = await adapter.readCommittedWriteWatermark();
+    assert.equal(watermarkAfterRollback.sequence, watermarkBeforeRollback.sequence);
 
     assert.deepEqual(
       await adapter.deleteRecord(

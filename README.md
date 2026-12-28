@@ -83,3 +83,14 @@ GitHub Actions runs `npm test` for pull requests targeting `main` and pushes to 
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Operations runbook](docs/OPERATIONS.md)
 - [Testing and CI](docs/TESTING.md)
+
+
+## PostgreSQL committed-write watermark
+
+The PostgreSQL core storage adapter maintains a transactionally updated committed-write
+sequence. Adapter-managed writes advance the sequence on the same PostgreSQL client
+and before the transaction commits; rollback also rolls back the watermark update.
+Multiple adapter writes inside one outer transaction advance it once. This is
+currently core-adapter scope only: it does not cover authentication, sessions,
+projects, file metadata, quotas, migration audit, or remote file objects. It is
+not a platform-wide RPO measurement.

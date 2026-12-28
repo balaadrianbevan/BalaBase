@@ -169,3 +169,18 @@ This section supersedes earlier candidate-specific statements above where they c
 - [ ] After all gates are satisfied, rerun full CI, CodeQL, exact-SHA staging and authenticated E2E on the final head; only then consider merge under the project owner's explicit release authorization.
 
 **Acceptance decision:** Phase 1 is not production-accepted until the remaining gates above are evidenced. No restore drill, durable-storage validation, or comprehensive independent audit is claimed as completed.
+
+
+## Gate 5 implementation note — PostgreSQL core write watermark
+
+The Stage 5 candidate adds a PostgreSQL committed-write sequence to the core
+PostgresStorageAdapter. Each adapter-managed write transaction advances the
+sequence in the same database transaction as its application changes. Nested
+writes in one outer transaction produce one increment, and rollback reverts both
+application changes and the watermark. The real-server integration test checks
+these properties against the disposable CI PostgreSQL service.
+
+**Scope limitation:** this is only a core-adapter watermark. It does not yet cover
+authentication, sessions, projects, file metadata, quotas, migration audit, or
+remote file objects. It does not prove platform-wide RPO, provider-level durable
+storage, or Gate 5 completion. PostgreSQL runtime activation remains fail-closed.
