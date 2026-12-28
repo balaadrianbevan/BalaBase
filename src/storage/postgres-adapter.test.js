@@ -100,7 +100,7 @@ test("2. rejects unsafe schema names", () => {
   );
 });
 
-test("3. initializes an isolated tenant-scoped schema and verifies durability", async () => {
+test("3. initializes an isolated schema and reports database durability settings", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
@@ -117,7 +117,7 @@ test("3. initializes an isolated tenant-scoped schema and verifies durability", 
   await adapter.close();
 });
 
-test("5. retries schema initialization after a transient failure", async () => {
+test("4. retries schema initialization after a transient failure", async () => {
   const fake = createFakePool();
   const originalQuery = fake.pool.query.bind(fake.pool);
   let failOnce = true;
@@ -143,7 +143,7 @@ test("5. retries schema initialization after a transient failure", async () => {
   await adapter.close();
 });
 
-test("6. creates collections with parameterized tenant-scoped SQL", async () => {
+test("5. creates collections with parameterized tenant-scoped SQL", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
 
