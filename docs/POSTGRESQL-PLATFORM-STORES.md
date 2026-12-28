@@ -1,0 +1,21 @@
+# PostgreSQL platform stores
+
+This change introduces PostgreSQL implementations for the account, session and project store contracts.
+
+## Safety boundaries
+
+- A trusted caller injects a configured node-postgres pool. This module never reads environment variables or secrets.
+- SQL values are parameterized. Schema identifiers are validated before interpolation.
+- Password hashes retain the existing BalaBase scrypt format. Public user objects never expose password hashes.
+- Session rows contain SHA-256 token hashes only; raw session tokens are never persisted.
+- Project creation inserts the project and owner membership in one PostgreSQL transaction.
+- Project membership roles are constrained to owner, editor and viewer. The owner role cannot be changed through the member-role API.
+- The SQLite authentication runtime remains the default. These adapters are not yet wired into the live application.
+
+## Required next integration
+
+The application composition layer must inject one managed pool into all three stores, add lifecycle ownership and health reporting, and prove registration/login/session revocation/project authorization against PostgreSQL. Existing SQLite data must be migrated with count and identity reconciliation before switching any runtime. Do not enable the PostgreSQL runtime until those gates pass.
+
+## Recovery note
+
+A PostgreSQL connection is not itself proof of durable recovery. Production acceptance still requires durable provider configuration, independent backups, tested restoration, authenticated application checks, and measured RPO/RTO.
