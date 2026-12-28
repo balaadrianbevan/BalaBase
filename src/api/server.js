@@ -267,12 +267,9 @@ const configuredStorageProvider =
 // adapter is tested independently, but the platform backup/restore
 // pipeline still expects SQLite files and the other platform stores
 // have not yet been migrated.
-if (
-  configuredStorageProvider === "postgres" &&
-  process.env.NODE_ENV === "production"
-) {
+if (configuredStorageProvider === "postgres") {
   throw new Error(
-    "PostgreSQL runtime activation is blocked until platform-wide backup/restore and all-store migration support are complete."
+    "PostgreSQL runtime activation is blocked in every environment until all platform stores, file objects, backup/restore, and isolated recovery verification are complete. The PostgreSQL adapters and migration tooling may be exercised only by their isolated tests and migration utilities."
   );
 }
 
