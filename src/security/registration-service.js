@@ -80,7 +80,7 @@ export class BalaBaseRegistrationService {
     this.validatePassword(password);
 
     const existingUser =
-      this.userStore.getUserByEmail(normalizedEmail);
+      await this.userStore.getUserByEmail(normalizedEmail);
 
     if (existingUser) {
       throw new RegistrationError(
@@ -92,7 +92,7 @@ export class BalaBaseRegistrationService {
     const passwordHash = await hashPassword(password);
 
     try {
-      const user = this.userStore.createUser({
+      const user = await this.userStore.createUser({
         email: normalizedEmail,
         passwordHash
       });
