@@ -87,6 +87,20 @@ async function runTests() {
       assert.equal(registeredUser.status, "active");
     });
 
+    await test("Support asynchronous user-store reads and writes", async () => {
+      const asyncStore = {
+        getUserByEmail: async email => store.getUserByEmail(email),
+        createUser: async values => store.createUser(values)
+      };
+      const asyncRegistration = new BalaBaseRegistrationService(asyncStore);
+      const result = await asyncRegistration.register({
+        email: "async-registration@example.com",
+        password
+      });
+      assert.equal(result.success, true);
+      assert.equal(result.user.email, "async-registration@example.com");
+    });
+
     await test("Store a hashed password", async () => {
       const credentials = store.getCredentialByEmail(
         "student@example.com"
