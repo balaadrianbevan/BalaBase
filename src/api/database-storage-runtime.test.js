@@ -158,7 +158,7 @@ test("5. composes a trusted injected external provider", async t => {
   assert.equal(status.connected, true);
 });
 
-test("6. closes an injected provider only once", t => {
+test("6. closes an injected provider only once", async t => {
   const provider = createExternalProvider();
 
   const runtime = createDatabaseStorageRuntime({
@@ -169,8 +169,8 @@ test("6. closes an injected provider only once", t => {
     providerMetadata: externalMetadata
   });
 
-  assert.equal(runtime.close(), true);
-  assert.equal(runtime.close(), false);
+  assert.equal(await runtime.close(), true);
+  assert.equal(await runtime.close(), false);
   assert.equal(provider.closed, true);
 });
 
