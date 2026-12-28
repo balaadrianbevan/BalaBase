@@ -557,6 +557,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     });
 
     let began = false;
+    let releaseError;
 
     try {
       await client.query("BEGIN");
@@ -579,16 +580,19 @@ export class PostgresStorageAdapter extends StorageInterface {
         try {
           await client.query("ROLLBACK");
         } catch (rollbackError) {
+          releaseError = rollbackError;
           throw new AggregateError(
             [error, rollbackError],
             "PostgreSQL transaction and rollback both failed."
           );
         }
+      } else {
+        releaseError = error;
       }
 
       throw error;
     } finally {
-      client.release();
+      client.release(releaseError);
     }
   }
 
@@ -599,7 +603,8 @@ export class PostgresStorageAdapter extends StorageInterface {
         provider: this.providerName,
         version: this.version,
         transactionReady: false,
-        durabilityReady: false
+        durabilityReady: false,
+        durabilitySettingsReady: false
       };
     }
 
@@ -622,7 +627,10 @@ export class PostgresStorageAdapter extends StorageInterface {
         provider: this.providerName,
         version: this.version,
         transactionReady: true,
-        durabilityReady,
+        // PostgreSQL settings are checked, but this cannot prove that
+        // the hosting provider's underlying storage is durable.
+        durabilityReady: false,
+        durabilitySettingsReady: durabilityReady,
         durability: {
           fsync: fsync.rows[0]?.fsync ?? null,
           synchronousCommit:
@@ -636,6 +644,7 @@ export class PostgresStorageAdapter extends StorageInterface {
         version: this.version,
         transactionReady: false,
         durabilityReady: false,
+        durabilitySettingsReady: false,
         error: error.message
       };
     }
