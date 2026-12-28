@@ -224,25 +224,35 @@ test("rejects unsafe keys, invalid prefixes, and non-HTTPS endpoints", async () 
   );
 });
 
-test("maps authorization errors to safe diagnostics without exposing credentials", async () => {
-  const mock = mockClient(() => {
-    const error = new Error("private SDK error must not escape");
-    error.$metadata = { httpStatusCode: 403 };
-    throw error;
-  });
-  const storage = new TigrisObjectStorage({
-    ...config,
-    client: mock.client
-  });
+test("preserves safe S3 authorization codes without exposing credentials or raw errors", async () => {
+  for (const providerCode of [
+    "SignatureDoesNotMatch",
+    "InvalidAccessKeyId",
+    "AccessDenied"
+  ]) {
+    const mock = mockClient(() => {
+      const error = new Error("private SDK error must not escape");
+      error.name = providerCode;
+      error.Code = providerCode;
+      error.$metadata = { httpStatusCode: 403 };
+      throw error;
+    });
+    const storage = new TigrisObjectStorage({
+      ...config,
+      client: mock.client
+    });
 
-  await assert.rejects(
-    storage.putObject({ key: "database/test.sqlite", body: "x" }),
-    error =>
-      error instanceof TigrisObjectStorageError &&
-      error.status === 403 &&
-      error.code === "TIGRIS_AUTHORIZATION_ERROR" &&
-      !/test-secret-only|TESTACCESSKEY|private SDK error/.test(error.message)
-  );
+    await assert.rejects(
+      storage.putObject({ key: "database/test.sqlite", body: "x" }),
+      error =>
+        error instanceof TigrisObjectStorageError &&
+        error.status === 403 &&
+        error.code === "TIGRIS_AUTHORIZATION_ERROR" &&
+        error.providerCode === providerCode &&
+        error.message.includes(providerCode) &&
+        !/test-secret-only|TESTACCESSKEY|private SDK error/.test(error.message)
+    );
+  }
 });
 
 test("rejects repeated continuation tokens and enforces listing limits", async () => {
