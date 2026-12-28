@@ -1,0 +1,88 @@
+/*
+ * PostgreSQL file metadata and quota integration tests.
+ * Enabled only against the disposable CI database.
+ * FOR THE GLORY OF YAHUAH
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import {
+  PostgresFileMetadataStore,
+  PostgresFileStorageQuota
+} from "./postgres-file-storage.js";
+
+const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
+const enabled=process.env.CI==="true" &&
+  process.env.BALABASE_RUN_POSTGRES_INTEGRATION==="true" &&
+  typeof connectionString==="string" && connectionString.length>0;
+
+test("PostgreSQL file metadata and quota stores enforce isolation, atomic reservations, expiry and reconciliation",
+  {skip:enabled?false:"Disposable CI PostgreSQL service is not enabled."},
+  async t=>{
+    const parsed=new URL(connectionString);
+    if(decodeURIComponent(parsed.pathname)!=="/balabase_test" ||
+      !["postgres","localhost","127.0.0.1"].includes(parsed.hostname))
+      throw new Error("Only the disposable local CI PostgreSQL database is permitted.");
+    const pool=new Pool({connectionString,max:5,connectionTimeoutMillis:5000});
+    const schemaName=`balabase_files_${randomUUID().replaceAll("-","")}`;
+    const metadata=new PostgresFileMetadataStore({pool,schemaName});
+    const quota=new PostgresFileStorageQuota({
+      pool,schemaName,defaultMaxBytes:100,defaultMaxFiles:2,
+      defaultOwnerMaxBytes:150,defaultOwnerMaxFiles:3,reservationTTLms:150
+    });
+    t.after(async()=>{
+      await pool.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);
+      await pool.end();
+    });
+
+    const health=await metadata.checkConnection();
+    assert.equal(health.connected,true);
+    assert.equal(await quota.checkConnection(),true);
+
+    const file={
+      id:randomUUID(),ownerId:"owner-a",projectId:"project-a",
+      originalName:"hello.txt",storedName:`${randomUUID()}.bin`,
+      contentType:"text/plain",size:20,createdAt:new Date().toISOString()
+    };
+    const inserted=await metadata.insertFile(file);
+    assert.equal(inserted.id,file.id);
+    assert.equal((await metadata.getFile("owner-a","project-a",file.id)).name,"hello.txt");
+    assert.equal(await metadata.getFile("owner-b","project-a",file.id),null);
+    assert.equal((await metadata.getFileWithStoredName("owner-a","project-a",file.id)).storedName,file.storedName);
+    assert.equal((await metadata.listFiles("owner-a","project-a")).length,1);
+    assert.deepEqual(await metadata.deleteFile("owner-b","project-a",file.id),{success:false});
+    assert.equal((await metadata.deleteFile("owner-a","project-a",file.id)).success,true);
+
+    const attempts=await Promise.allSettled([
+      quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
+      quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
+      quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40})
+    ]);
+    assert.equal(attempts.filter(x=>x.status==="fulfilled").length,2);
+    assert.equal(attempts.filter(x=>x.status==="rejected").length,1);
+    const usage=await quota.getUsage("owner-a","project-a");
+    assert.equal(usage.reservedBytes,80);
+    assert.equal(usage.reservedFiles,2);
+
+    const reservations=attempts.filter(x=>x.status==="fulfilled").map(x=>x.value);
+    const committed=await quota.commitUpload(reservations[0].reservationId);
+    assert.equal(committed.success,true);
+    assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,40);
+    assert.equal((await quota.cancelUpload(reservations[1].reservationId)).success,true);
+    assert.equal((await quota.getUsage("owner-a","project-a")).reservedBytes,0);
+
+    const expiring=await quota.reserveUpload({ownerId:"owner-a",projectId:"project-b",size:10});
+    await new Promise(resolve=>setTimeout(resolve,200));
+    const cleaned=await quota.cleanupExpiredReservations();
+    assert.ok(cleaned.cleanedReservations>=1);
+    await assert.rejects(()=>quota.commitUpload(expiring.reservationId),
+      error=>error.code==="RESERVATION_NOT_FOUND");
+
+    await quota.reconcileProjectUsage({ownerId:"owner-a",projectId:"project-a",usedBytes:30,usedFiles:1});
+    assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,30);
+    await assert.rejects(()=>quota.setQuota({ownerId:"owner-a",projectId:"project-a",maxBytes:10,maxFiles:1}),
+      error=>error.code==="QUOTA_BELOW_USAGE");
+    await quota.setOwnerQuota({ownerId:"owner-a",maxBytes:200,maxFiles:5});
+    assert.equal((await quota.getOwnerQuota("owner-a")).maxBytes,200);
+  });
