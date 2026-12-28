@@ -150,7 +150,13 @@ function verifiedRemoteHealthPayload() {
         remoteSnapshot: {
           success: true,
           manifestKey,
-          uploaded: [{ key: "file-snapshots/snapshot-1/file.bin", sizeBytes: 24 }]
+          fileCount: 1,
+          totalBytes: 24,
+          uploaded: [{
+            key: "file-snapshots/snapshot-1/file.bin",
+            sizeBytes: 24,
+            sha256: "b".repeat(64)
+          }]
         }
       },
       remoteStorageProvider: "tigris"
