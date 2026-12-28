@@ -22,7 +22,7 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
-async function publishBackupSet({ results, runtimes, targetDefinitions, objectStorage, startedAt }) {
+async function publishBackupSet({ results, runtimes, targetDefinitions, objectStorage, startedAt, postgresFileStorageSnapshot = null }) {
   if (!objectStorage || typeof objectStorage.putObject !== "function" || typeof objectStorage.getObject !== "function") return null;
   if (!runtimes.has("file-metadata")) return null;
 
@@ -136,7 +136,8 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
       fileCount: fileManifest.fileCount,
       totalBytes: fileManifest.totalBytes,
       ...(smokeFixture ? { smokeFixture } : {})
-    }
+    },
+    ...(postgresFileStorageSnapshot ? { postgresFileStorageSnapshot } : {})
   };
   const key = "backup-sets/" + backupSetId + "/manifest.json";
   const body = Buffer.from(JSON.stringify(manifest, null, 2) + "\n");
@@ -165,6 +166,7 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
     createdAt: completedAt,
     consistency: manifest.consistency,
     fileSnapshot: manifest.fileSnapshot,
+    postgresFileStorageSnapshot: manifest.postgresFileStorageSnapshot ?? null,
     verified: true
   });
 }
@@ -178,6 +180,14 @@ export function createDatabaseBackupSuite(options = {}) {
   }
 
   const environment = options.environment ?? process.env;
+  const postgresFileStorageBackupService = options.postgresFileStorageBackupService ?? null;
+  if (postgresFileStorageBackupService !== null &&
+      (typeof postgresFileStorageBackupService.createSnapshot !== "function" ||
+       typeof postgresFileStorageBackupService.uploadSnapshot !== "function" ||
+       typeof options.objectStorage?.putObject !== "function" ||
+       typeof options.objectStorage?.getObject !== "function")) {
+    throw new TypeError("PostgreSQL file storage backup requires snapshot, upload, and verified object storage methods.");
+  }
   const seen = new Set();
   const runtimes = new Map();
   const targetDefinitions = new Map();
@@ -242,14 +252,42 @@ export function createDatabaseBackupSuite(options = {}) {
         catch (error) { errors[id] = error instanceof Error ? error.message : "Backup failed."; }
       }
       let backupSet = null;
+      let postgresFileStorageSnapshot = null;
+      if (Object.keys(errors).length === 0 && postgresFileStorageBackupService) {
+        try {
+          const snapshot = await postgresFileStorageBackupService.createSnapshot();
+          if (snapshot?.success !== true || !snapshot.snapshot ||
+              !Buffer.isBuffer(snapshot.bytes) || digest(snapshot.bytes) !== snapshot.sha256 ||
+              snapshot.sizeBytes !== snapshot.bytes.length) {
+            throw new Error("PostgreSQL file storage snapshot failed local integrity validation.");
+          }
+          const uploaded = await postgresFileStorageBackupService.uploadSnapshot({ snapshot });
+          if (uploaded?.success !== true || uploaded.verified !== true ||
+              typeof uploaded.key !== "string" || uploaded.sha256 !== snapshot.sha256 ||
+              uploaded.sizeBytes !== snapshot.sizeBytes) {
+            throw new Error("PostgreSQL file storage snapshot failed remote verification.");
+          }
+          const retrieved = await options.objectStorage.getObject({ key: uploaded.key });
+          const retrievedBytes = Buffer.from(retrieved.body);
+          const retrievedSha256 = digest(retrievedBytes);
+          if (retrievedSha256 !== snapshot.sha256 || retrieved.sha256 !== retrievedSha256 ||
+              retrievedBytes.length !== snapshot.sizeBytes) {
+            throw new Error("PostgreSQL file storage snapshot read-after-write verification failed.");
+          }
+          postgresFileStorageSnapshot = Object.freeze({
+            snapshotId: snapshot.snapshotId, sourceSchema: snapshot.sourceSchema,
+            createdAt: snapshot.createdAt, key: uploaded.key, sha256: snapshot.sha256,
+            sizeBytes: snapshot.sizeBytes, verified: true
+          });
+        } catch (error) {
+          errors["postgres-file-storage"] = error instanceof Error ? error.message : "PostgreSQL file storage backup failed.";
+        }
+      }
       if (Object.keys(errors).length === 0) {
         try {
           backupSet = await publishBackupSet({
-            results,
-            runtimes,
-            targetDefinitions,
-            objectStorage: options.objectStorage,
-            startedAt
+            results, runtimes, targetDefinitions, objectStorage: options.objectStorage,
+            startedAt, postgresFileStorageSnapshot
           });
           latestBackupSet = backupSet;
           lastBackupSetError = null;
@@ -345,6 +383,7 @@ export function createDatabaseBackupSuite(options = {}) {
         remoteStorageVerified: everyDatabaseVerified && latestBackupSet?.verified === true,
         remoteStorageProvider: remote ? "tigris" : "local",
         latestBackupSet,
+        postgresFileStorageSnapshot: latestBackupSet?.postgresFileStorageSnapshot ?? null,
         lastBackupSetError,
         remoteRetentionEnabled: remoteRetentionEnabledCount > 0,
         remoteRetentionEnabledCount,
