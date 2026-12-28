@@ -145,7 +145,12 @@ export class PostgresStorageAdapter extends StorageInterface {
     this.assertOpen();
 
     if (!this.schemaReady) {
-      this.schemaReady = this.initializeSchema();
+      this.schemaReady = this.initializeSchema().catch(error => {
+        // A transient connection or DDL failure must not permanently
+        // poison readiness; the next health check may retry safely.
+        this.schemaReady = null;
+        throw error;
+      });
     }
 
     return this.schemaReady;
