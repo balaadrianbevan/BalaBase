@@ -89,26 +89,20 @@ A green CI run verifies automated repository behavior. A live health response ve
 
 | Gate | Current evidence |
 | --- | --- |
-| Full automated test command | Passed on candidate commit `17d83daa`; full workflow was marked failed because the live commit identity was missing. |
-| CodeQL | Passed on candidate commit `17d83daa`. |
-| Exact deployed commit identity | Not verified; staging health did not include a valid SHA at the time of the check. |
-| Live unauthenticated API boundaries on candidate | Pending a successful staging deployment-identity check. |
+| Full automated test command | Passed on PR head `5a0b5125a81bc660f10f628af66333d9bb5e850e` in Database Tests #1060. |
+| CodeQL | Passed on the same PR head in CodeQL #113. |
+| Exact deployed commit identity | Passed; Render deployment `dep-dcovgs4s728c73ahhf80` is live on the exact PR-head SHA. |
+| Live unauthenticated API boundaries | Passed; all four protected API endpoints returned HTTP 401. |
+| Live remote backup upload/read-back | Passed; seven database targets and one non-empty file object, fixture-backed SHA-256 read-after-write verification. This is not a restore drill and the cross-database set is sequential, not atomic. |
 | Authenticated end-to-end journey | Not yet run against a live deployment. |
 | Durable database-and-file restore drill | Not completed. Render Free uses ephemeral local storage; no durable isolated volume, restored service, measured RPO/RTO, or operator record is available. |
 | Independent security review | Not completed. CodeQL is automated static analysis, not an independent application or infrastructure review. |
 
-**Acceptance decision:** Phase 1 is not yet production-accepted. Automated implementation tests and CodeQL are passing, but live deployment identity, authenticated end-to-end verification, durable restore evidence, and independent security review remain outstanding.
+**Acceptance decision:** Phase 1 is not yet production-accepted. The latest CI, CodeQL, exact deployment, unauthenticated API boundaries, and remote backup read-back gates pass. Authenticated end-to-end verification, a durable database-and-file restore drill, and independent security review remain mandatory.
 
+## Previous verification finding now resolved
 
-## Latest verification evidence — 2026-12-28
-
-- Latest previously verified candidate before this correction: `0e1ba01d90585fac9d015e42d1c8d8c7cbbad409`.
-- GitHub Database Tests and CodeQL both passed on that candidate.
-- Staging health returned HTTP 200 and reported the exact candidate SHA; the three unauthenticated protected API probes returned HTTP 401.
-- Tigris remote write/read verification passed for all seven required database backup targets, including SHA-256 read-after-write verification.
-- **File-content restore evidence is still incomplete:** the staging remote file snapshot reported zero uploaded file objects. The previous smoke check incorrectly accepted an empty `uploaded` array as success. This correction makes the dedicated smoke check require at least one uploaded file with a non-empty key, positive byte size, SHA-256 digest, and consistent file-count/byte totals.
-- The correction commit must receive its own complete Database Tests and CodeQL results and staging verification against its exact SHA before those gates can be checked off.
-- Authenticated end-to-end testing, durable database-and-file restore on persistent storage, and independent security review remain outstanding.
+An earlier candidate's file-content snapshot contained zero uploaded objects, so it could not establish file-content backup proof. The latest PR-head staging verification now confirms one non-empty file object matching the staging fixture, with consistent metadata and SHA-256 read-after-write verification. This resolves the earlier empty-snapshot verification gap; it does not establish successful restore or durable disaster recovery.
 
 ## Coordinated platform recovery implementation update
 
