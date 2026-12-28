@@ -63,8 +63,8 @@ Phase 1 production acceptance requires all of the following evidence on the same
 - [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact in automated tests.
 - [x] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
 - [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
-- [ ] Re-run the full GitHub Actions database workflow and CodeQL against the final documentation-bearing PR head; both passed on the latest runtime-bearing commit `5a0b5125a81bc660f10f628af66333d9bb5e850e`.
-- [ ] Reconfirm exact deployed SHA and all four unauthenticated API boundaries against the final documentation-bearing PR head; the runtime-bearing commit `5a0b5125a81bc660f10f628af66333d9bb5e850e` passed this check.
+- [x] The full GitHub Actions database workflow and CodeQL passed on the final runtime-and-documentation candidate `e233e241d0cb788ed2fb24d7205aedcb43c652fe`.
+- [x] Live staging confirmed the exact deployed PR-head SHA `e233e241d0cb788ed2fb24d7205aedcb43c652fe` and all four unauthenticated API probes returned HTTP 401.
 - [ ] An authenticated end-to-end journey verifies registration/login, trusted session retrieval, project authorization, database operations, file upload/download, and logout using a dedicated disposable test account.
 - [ ] A database-and-file restore drill completes on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
 - [ ] An independent security review records reviewer, scope, findings, severity, and remediation status.
@@ -99,6 +99,17 @@ A green CI run verifies automated repository behavior. A live health response ve
 | Independent security review | Not completed. CodeQL is automated static analysis, not an independent application or infrastructure review. |
 
 **Acceptance decision:** Phase 1 is not yet production-accepted. CI, CodeQL, exact deployment, unauthenticated API boundaries, and remote backup read-back passed on runtime-bearing commit `5a0b5125a81bc660f10f628af66333d9bb5e850e`. The current PR head also contains documentation-only commits, so final-head CI and exact-SHA staging confirmation must be repeated before checking those same-head acceptance boxes. Authenticated end-to-end verification, a durable database-and-file restore drill, and independent security review remain mandatory.
+
+## Final candidate verification — 2026-12-28
+
+- Final candidate at time of verification: `e233e241d0cb788ed2fb24d7205aedcb43c652fe`.
+- [Database Tests #1063](https://github.com/balaadrianbevan/BalaBase/actions/runs/52234795023): complete `npm test` chain and live staging verification passed.
+- [CodeQL #116](https://github.com/balaadrianbevan/BalaBase/actions/runs/52234794980): passed.
+- Render deployment [`dep-dcovjo59fdbs73a60lgg`](https://dashboard.render.com/web/srv-dcoh3eek1f9s73bnp9n0/deploys): live on the exact candidate SHA.
+- Staging health: HTTP 200, operational, exact candidate SHA reported.
+- Four protected API routes returned HTTP 401 without a session.
+- Remote backup set `fa3f9eec-2382-4162-bac6-218dfe14dc69`: seven registered database targets and one non-empty file object; fixture-backed SHA-256 read-after-write verification passed.
+- The backup set remains sequential, not an atomic cross-database snapshot; remote read-back does not prove restore.
 
 ## Previous verification finding now resolved
 
