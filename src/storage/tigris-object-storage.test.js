@@ -20,3 +20,13 @@ test("paginates all remote objects",async()=>{
 test("fails closed when Tigris credentials are missing and preserves local mode",()=>{assert.throws(()=>TigrisObjectStorage.fromEnvironment({BALABASE_BACKUP_STORAGE_PROVIDER:"tigris",BALABASE_TIGRIS_BUCKET:config.bucket,BALABASE_TIGRIS_ACCESS_KEY_ID:config.accessKeyId}),/secret access key is required/i);assert.equal(TigrisObjectStorage.fromEnvironment({BALABASE_BACKUP_STORAGE_PROVIDER:"local"}),null);});
 test("rejects unsafe object keys and non-HTTPS endpoints",()=>{const storage=new TigrisObjectStorage(config);assert.throws(()=>storage.objectUrl("../private"),/relative path/);assert.throws(()=>new TigrisObjectStorage({...config,endpoint:"http://example.com"}),/HTTPS/);});
 test("reports remote HTTP failures without exposing credentials",async()=>{const storage=new TigrisObjectStorage({...config,fetch:async()=>new Response("",{status:403})});await assert.rejects(storage.putObject({key:"test.bin",body:"x"}),error=>error instanceof TigrisObjectStorageError&&error.status===403&&!/test-secret-only|TESTACCESSKEY/.test(error.message));});
+
+test("decodes XML entities exactly once, including numeric entities", async () => {
+  const xml = '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>database/a&amp;lt;b&amp;amp;c-&#x26;-&#38;.sqlite</Key><LastModified>2026-12-01T00:00:00Z</LastModified><Size>1</Size></Contents></ListBucketResult>';
+  const storage = new TigrisObjectStorage({
+    ...config,
+    fetch: async () => new Response(xml)
+  });
+  const result = await storage.listObjects({ prefix: "database/" });
+  assert.equal(result.objects[0].key, "database/a&lt;b&amp;c-&-&.sqlite");
+});

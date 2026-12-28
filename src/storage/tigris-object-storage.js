@@ -8,7 +8,27 @@ import { createHash, createHmac } from "node:crypto";
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const hmac = (key, value) => createHmac("sha256", key).update(value).digest();
 const encode = value => encodeURIComponent(value).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-const xmlDecode = value => value.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+const XML_NAMED_ENTITIES = Object.freeze({
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'"
+});
+const xmlDecode = value => value.replace(
+  /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g,
+  entity => {
+    if (Object.hasOwn(XML_NAMED_ENTITIES, entity)) return XML_NAMED_ENTITIES[entity];
+    const codePoint = entity[2] === "x"
+      ? Number.parseInt(entity.slice(3, -1), 16)
+      : Number.parseInt(entity.slice(2, -1), 10);
+    const validXmlCodePoint = codePoint === 0x9 || codePoint === 0xA || codePoint === 0xD ||
+      (codePoint >= 0x20 && codePoint <= 0xD7FF) ||
+      (codePoint >= 0xE000 && codePoint <= 0xFFFD) ||
+      (codePoint >= 0x10000 && codePoint <= 0x10FFFF);
+    return validXmlCodePoint ? String.fromCodePoint(codePoint) : entity;
+  }
+);
 
 function required(value, name) {
   if (typeof value !== "string" || !value.trim()) throw new TypeError(name + " is required.");
