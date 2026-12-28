@@ -35,3 +35,8 @@ The authentication-system composition now accepts injected user, session and pro
 ## Migration recovery audit storage
 
 A PostgreSQL append-only audit-store implementation now mirrors the SQLite audit contract: explicit event/decision/outcome allowlists, bounded metadata, actor-and-project-scoped retrieval, pagination, counts, and database-enforced update/delete immutability. Its real-server integration test uses only the disposable CI PostgreSQL database. The live server still selects SQLite for this audit store until the complete PostgreSQL runtime and backup composition is approved.
+
+
+## Existing SQLite account/project data migration
+
+`npm run migrate:auth-platform:postgres` performs a read-only dry run for users, hashed sessions, projects, project memberships and migration recovery audit rows. Apply mode requires `--apply` and `BALABASE_MIGRATION_WRITES_PAUSED=true`; production additionally requires `BALABASE_ALLOW_STORAGE_MIGRATION=true`. The script opens SQLite sources read-only, checks integrity, copies in one PostgreSQL transaction, detects conflicting existing rows and verifies every migrated row. It is restartable and never deletes or modifies source data. Core database and file metadata/quota migration remain separate controlled migration paths.
