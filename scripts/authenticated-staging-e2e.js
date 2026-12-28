@@ -9,15 +9,19 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { runHealthSmokeCheck, validateExpectedCommit } from "./deployment-smoke-check.js";
 
 const baseUrl = (process.env.BALABASE_E2E_BASE_URL || "").replace(/\/$/, "");
 const email = process.env.BALABASE_E2E_EMAIL;
 const password = process.env.BALABASE_E2E_PASSWORD;
 const origin = process.env.BALABASE_E2E_ORIGIN;
+const expectedCommit = process.env.BALABASE_EXPECTED_COMMIT;
 
-if (!baseUrl || !email || !password || !origin) {
+if (!baseUrl || !email || !password || !origin || !expectedCommit) {
   throw new Error("Authenticated staging E2E configuration is incomplete.");
 }
+
+validateExpectedCommit(expectedCommit);
 
 const runId = randomUUID();
 const projectName = `balabase-e2e-${runId}`;
@@ -79,6 +83,11 @@ async function jsonRequest(path, method, payload) {
 }
 
 try {
+  // Refuse to send test credentials or mutate staging unless the deployed
+  // service is healthy and is exactly the PR candidate this workflow expects.
+  const health = await runHealthSmokeCheck(baseUrl, fetch, expectedCommit);
+  console.log(`PASS: staging health and exact deployed commit ${health.deployedCommitSha}`);
+
   // The dashboard currently has its own Firebase identity store, while
   // the independent BalaBase API authenticates against its SQLite user
   // store. Provision this dedicated test identity in the API if needed.
