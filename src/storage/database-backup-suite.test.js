@@ -93,6 +93,8 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     environment: { BALABASE_BACKUP_ENABLED: "true" },
     afterSuccessfulRun: async ({ backupSet }) => {
       assert.equal(backupSet.verified, true);
+      assert.ok(backupSet.fileSnapshot);
+      assert.equal(typeof backupSet.fileSnapshot.snapshotId, "string");
       successfulRuns++;
     },
     targets: [
@@ -123,6 +125,7 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
     assert.deepEqual(manifest.targets.map(item => item.targetId), ["core", "file-metadata"]);
     assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
+    assert.deepEqual(result.backupSet.fileSnapshot, manifest.fileSnapshot);
   } finally { await suite.close(); core.close(); metadata.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
