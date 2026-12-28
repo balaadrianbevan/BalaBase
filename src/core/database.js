@@ -24,6 +24,10 @@ import {
   DatabaseWriteCoordinator
 } from "../storage/database-write-coordinator.js";
 
+import {
+  StorageInterface
+} from "../storage/storage-interface.js";
+
 export class BalaBaseDatabase {
   constructor(storage, options = {}) {
     if (!storage) {
@@ -67,16 +71,24 @@ export class BalaBaseDatabase {
       );
     }
 
-    if (!this.writeCoordinator) {
-      return callback();
+    if (this.writeCoordinator) {
+      const transaction =
+        await this.writeCoordinator.runTransaction(
+          callback
+        );
+
+      return transaction.result;
     }
 
-    const transaction =
-      await this.writeCoordinator.runTransaction(
-        callback
-      );
+    if (
+      typeof this.storage.runInTransaction === "function" &&
+      this.storage.runInTransaction !==
+        StorageInterface.prototype.runInTransaction
+    ) {
+      return this.storage.runInTransaction(callback);
+    }
 
-    return transaction.result;
+    return callback();
   }
 
   getWriteTransactionStats() {
