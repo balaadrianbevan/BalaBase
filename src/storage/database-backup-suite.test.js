@@ -140,3 +140,75 @@ test("rejects duplicate backup target IDs", () => {
 test("rejects targets without a connected SQLite database", () => {
   assert.throws(() => createDatabaseBackupSuite({ backupDirectory: "/tmp/balabase-backups", targets: [{ id: "core", adapter: {}, sourcePath: "/tmp/core.sqlite" }] }), /connected SQLite database/);
 });
+
+
+test("includes a read-after-write-verified PostgreSQL file-store snapshot in the platform backup-set manifest", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-backup-suite-postgres-files-"));
+  const corePath = join(directory, "core.sqlite"), metaPath = join(directory, "metadata.sqlite");
+  const core = createDatabase(corePath, "core"), metadata = createDatabase(metaPath, "file-metadata");
+  const objects = new Map();
+  const objectStorage = {
+    async putObject({ key, body }) {
+      const bytes = Buffer.from(body), sha256 = createHash("sha256").update(bytes).digest("hex");
+      objects.set(key, bytes);
+      return { key, sizeBytes: bytes.length, sha256 };
+    },
+    async getObject({ key }) {
+      const body = objects.get(key);
+      if (!body) throw new Error("missing object " + key);
+      return { key, body, sizeBytes: body.length, sha256: createHash("sha256").update(body).digest("hex") };
+    }
+  };
+  const pgSnapshot = {
+    version: 1, snapshotId: "pg-file-snapshot-0001", sourceSchema: "balabase",
+    createdAt: "2026-12-28T00:00:00.000Z", tables: []
+  };
+  const pgBytes = Buffer.from(JSON.stringify(pgSnapshot));
+  const pgSha = createHash("sha256").update(pgBytes).digest("hex");
+  const postgresFileStorageBackupService = {
+    async createSnapshot() {
+      return { success: true, snapshotId: pgSnapshot.snapshotId, sourceSchema: pgSnapshot.sourceSchema,
+        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
+    },
+    async uploadSnapshot({ snapshot }) {
+      const key = "postgres-file-storage/" + snapshot.snapshotId + ".json";
+      const uploaded = await objectStorage.putObject({ key, body: snapshot.bytes });
+      return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes, verified: true };
+    }
+  };
+  const suite = createDatabaseBackupSuite({
+    backupDirectory: join(directory, "backups"), objectStorage, postgresFileStorageBackupService,
+    environment: { BALABASE_BACKUP_ENABLED: "true" },
+    targets: [
+      { id: "core", adapter: { database: core }, sourcePath: corePath },
+      { id: "file-metadata", adapter: { database: metadata }, sourcePath: metaPath,
+        afterBackup: async ({ backup, manifestEntry }) => {
+          const key = "file-snapshots/" + manifestEntry.id + "/snapshot-manifest.json";
+          const body = Buffer.from(JSON.stringify({ version: 1, snapshotId: manifestEntry.id,
+            remoteDatabaseBackupKey: backup.remoteObject.key, databaseBackupSha256: backup.sha256,
+            files: [], uploadedFiles: [], fileCount: 0, totalBytes: 0 }));
+          await objectStorage.putObject({ key, body, contentType: "application/json" });
+          return { success: true, snapshotId: manifestEntry.id,
+            remoteSnapshot: { success: true, manifestKey: key, fileCount: 0, totalBytes: 0, uploaded: [] } };
+        }
+      }
+    ]
+  });
+  try {
+    const result = await suite.runOnce();
+    assert.equal(result.success, true, JSON.stringify(result.errors));
+    assert.equal(result.backupSet.verified, true);
+    assert.deepEqual(result.backupSet.postgresFileStorageSnapshot, {
+      snapshotId: pgSnapshot.snapshotId, sourceSchema: "balabase", createdAt: pgSnapshot.createdAt,
+      key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".json", sha256: pgSha,
+      sizeBytes: pgBytes.length, verified: true
+    });
+    const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
+    const manifest = JSON.parse(manifestObject.body.toString("utf8"));
+    assert.deepEqual(manifest.postgresFileStorageSnapshot, result.backupSet.postgresFileStorageSnapshot);
+    assert.deepEqual(suite.getStatus().postgresFileStorageSnapshot, result.backupSet.postgresFileStorageSnapshot);
+  } finally {
+    await suite.close(); core.close(); metadata.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
