@@ -55,7 +55,7 @@ function validateManifest(item, bytes, objectSha256) {
       !Number.isSafeInteger(snapshot.fileCount) || snapshot.fileCount < 0 ||
       !Number.isSafeInteger(snapshot.totalBytes) || snapshot.totalBytes < 0) return null;
 
-  return { key: item.key, bytes, manifest, sha256: actualSha256, byTarget };
+  return { key: item.key, manifest, sha256: actualSha256, byTarget };
 }
 
 export async function selectLatestBackupSet({ listings, getObject }) {
@@ -64,6 +64,7 @@ export async function selectLatestBackupSet({ listings, getObject }) {
   }
   const candidates = listings.filter(item =>
     typeof item?.key === "string" &&
+    Number.isSafeInteger(item.sizeBytes) && item.sizeBytes > 0 && item.sizeBytes <= 5 * 1024 * 1024 &&
     /^backup-sets\/[0-9a-f-]{36}\/manifest\.json$/i.test(item.key)
   );
   const valid = [];
