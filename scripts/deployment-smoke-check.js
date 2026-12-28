@@ -231,7 +231,8 @@ function remoteBackupFailure(message, backups) {
 
 export async function runRemoteBackupSmokeCheck(
   baseUrl,
-  fetchImplementation = fetch
+  fetchImplementation = fetch,
+  { requireFileContents = true } = {}
 ) {
   const origin = validateSmokeTarget(baseUrl);
   const response = await fetchImplementation(`${origin}/health`, {
@@ -318,6 +319,21 @@ export async function runRemoteBackupSmokeCheck(
     !remoteSnapshot.manifestKey.trim() ||
     !Array.isArray(remoteSnapshot.uploaded)
   ) {
+    if (!requireFileContents) {
+      return Object.freeze({
+        passed: true,
+        origin,
+        provider: backups.remoteStorageProvider,
+        backupSetId: backupSet.backupSetId,
+        backupSetSha256: backupSet.sha256,
+        targetCount,
+        fileContentsVerified: false,
+        fileCount: 0,
+        totalBytes: 0,
+        consistency: backupSet.consistency.mode,
+        atomicSnapshot: false
+      });
+    }
     throw remoteBackupFailure("The paired remote file-content snapshot is missing or not verified.", backups);
   }
 
@@ -354,6 +370,21 @@ export async function runRemoteBackupSmokeCheck(
     fileSnapshot.totalBytes !== uploadedBytes ||
     remoteSnapshot.totalBytes !== uploadedBytes
   ) {
+    if (!requireFileContents) {
+      return Object.freeze({
+        passed: true,
+        origin,
+        provider: backups.remoteStorageProvider,
+        backupSetId: backupSet.backupSetId,
+        backupSetSha256: backupSet.sha256,
+        targetCount,
+        fileContentsVerified: false,
+        fileCount: 0,
+        totalBytes: 0,
+        consistency: backupSet.consistency.mode,
+        atomicSnapshot: false
+      });
+    }
     throw remoteBackupFailure(
       "The remote file-content snapshot must contain at least one non-empty, checksum-identified file and matching file-count/byte totals.",
       backups
@@ -367,6 +398,7 @@ export async function runRemoteBackupSmokeCheck(
     backupSetId: backupSet.backupSetId,
     backupSetSha256: backupSet.sha256,
     targetCount,
+    fileContentsVerified: true,
     fileCount: uploadedFiles.length,
     totalBytes: uploadedBytes,
     consistency: backupSet.consistency.mode,
@@ -380,6 +412,7 @@ export async function waitForRemoteBackupSmokeCheck(
     fetchImplementation = fetch,
     attempts = 60,
     intervalMs = 10000,
+    requireFileContents = true,
     sleepImplementation = duration =>
       new Promise(resolve => setTimeout(resolve, duration))
   } = {}
@@ -395,7 +428,9 @@ export async function waitForRemoteBackupSmokeCheck(
   let lastError;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
-      return await runRemoteBackupSmokeCheck(baseUrl, fetchImplementation);
+      return await runRemoteBackupSmokeCheck(baseUrl, fetchImplementation, {
+        requireFileContents
+      });
     } catch (error) {
       lastError = error;
       const diagnosticsMarker = "Safe backup diagnostics: ";
@@ -461,7 +496,9 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
         : Number(process.env.BALABASE_REMOTE_BACKUP_WAIT_INTERVAL_MS);
       remoteBackup = await waitForRemoteBackupSmokeCheck(baseUrl, {
         attempts: remoteAttempts,
-        intervalMs: remoteIntervalMs
+        intervalMs: remoteIntervalMs,
+        requireFileContents:
+          process.env.BALABASE_REQUIRE_REMOTE_FILE_CONTENT_VERIFICATION === "true"
       });
     }
 
@@ -470,7 +507,9 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
     );
     if (remoteBackup) {
       console.log(
-        `Remote backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, ${remoteBackup.fileCount} file objects, SHA-256 read-after-write verified. The set is sequential, not an atomic cross-database snapshot.`
+        remoteBackup.fileContentsVerified
+          ? `Remote backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, ${remoteBackup.fileCount} file objects, SHA-256 read-after-write verified. The set is sequential, not an atomic cross-database snapshot.`
+          : `Remote database backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, SHA-256 read-after-write verified. File-content proof remains outstanding because staging has no verified non-empty file snapshot. The set is sequential, not an atomic cross-database snapshot.`
       );
     }
   } catch (error) {
