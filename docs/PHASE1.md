@@ -63,8 +63,8 @@ Phase 1 production acceptance requires all of the following evidence on the same
 - [x] Authentication, project authorization, tenant isolation, and fail-closed recovery behavior remain intact in automated tests.
 - [x] Transaction atomicity, concurrency, durability, backup verification, restore validation, and migration safety are covered by passing tests.
 - [x] Deployment configuration, persistent data paths, backup/restore operations, and limitations are documented.
-- [x] The full GitHub Actions database workflow and CodeQL both pass on the same latest PR head.
-- [x] The live staging health check confirms the exact deployed PR-head SHA and all four unauthenticated API probes return HTTP 401.
+- [ ] Re-run the full GitHub Actions database workflow and CodeQL against the final documentation-bearing PR head; both passed on the latest runtime-bearing commit `5a0b5125a81bc660f10f628af66333d9bb5e850e`.
+- [ ] Reconfirm exact deployed SHA and all four unauthenticated API boundaries against the final documentation-bearing PR head; the runtime-bearing commit `5a0b5125a81bc660f10f628af66333d9bb5e850e` passed this check.
 - [ ] An authenticated end-to-end journey verifies registration/login, trusted session retrieval, project authorization, database operations, file upload/download, and logout using a dedicated disposable test account.
 - [ ] A database-and-file restore drill completes on durable persistent storage; record backup identity, integrity, restored-service checks, operator record, and measured RPO/RTO.
 - [ ] An independent security review records reviewer, scope, findings, severity, and remediation status.
@@ -98,7 +98,7 @@ A green CI run verifies automated repository behavior. A live health response ve
 | Durable database-and-file restore drill | Not completed. Render Free uses ephemeral local storage; no durable isolated volume, restored service, measured RPO/RTO, or operator record is available. |
 | Independent security review | Not completed. CodeQL is automated static analysis, not an independent application or infrastructure review. |
 
-**Acceptance decision:** Phase 1 is not yet production-accepted. The latest CI, CodeQL, exact deployment, unauthenticated API boundaries, and remote backup read-back gates pass. Authenticated end-to-end verification, a durable database-and-file restore drill, and independent security review remain mandatory.
+**Acceptance decision:** Phase 1 is not yet production-accepted. CI, CodeQL, exact deployment, unauthenticated API boundaries, and remote backup read-back passed on runtime-bearing commit `5a0b5125a81bc660f10f628af66333d9bb5e850e`. The current PR head also contains documentation-only commits, so final-head CI and exact-SHA staging confirmation must be repeated before checking those same-head acceptance boxes. Authenticated end-to-end verification, a durable database-and-file restore drill, and independent security review remain mandatory.
 
 ## Previous verification finding now resolved
 
