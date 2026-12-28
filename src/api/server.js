@@ -295,12 +295,20 @@ if (configuredStorageProvider === "postgres") {
       max: poolMax,
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 30000,
-      ssl: process.env.BALABASE_POSTGRES_SSL === "false"
-        ? false
-        : { rejectUnauthorized: true }
+      // TLS cannot be disabled in production.
+      ssl: process.env.NODE_ENV !== "production" &&
+        process.env.BALABASE_POSTGRES_SSL === "false"
+          ? false
+          : { rejectUnauthorized: true }
     });
 
-    return new PostgresStorageAdapter({ pool });
+    const schemaName =
+      process.env.BALABASE_POSTGRES_SCHEMA || "balabase";
+
+    return new PostgresStorageAdapter({
+      pool,
+      schemaName
+    });
   };
 
   providerMetadata = {
