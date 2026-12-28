@@ -6,7 +6,7 @@ on:
 
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches: [main]
+    branches: [main, fix/phase1-normalize-nested-module-paths]
 
 jobs:
   database-tests:
@@ -46,7 +46,7 @@ jobs:
         run: npm test
 
       - name: Wake BalaBase staging service
-        if: github.ref != 'refs/heads/fix/phase1-measured-recovery-slo'
+        if: github.event_name == 'push' && github.ref != 'refs/heads/fix/phase1-measured-recovery-slo'
         env:
           BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
         run: |

@@ -69,3 +69,35 @@ test("requires the full test command to execute the repository audit", () => {
 
   assert.ok(result.issues.some(issue => issue.includes("full npm test command")));
 });
+
+test("requires CodeQL, database CI and trusted staging E2E coverage for the Stage 5 candidate", () => {
+  const result = analyzePhase1Repository({
+    testPaths: [],
+    scripts: validScripts,
+    engine: ">=22.13.0",
+    workflows: {
+      codeql: "push: branches: [fix/phase1-measured-recovery-slo]",
+      databaseTests: "push: branches: [fix/phase1-measured-recovery-slo]\npull_request: branches: [fix/phase1-normalize-nested-module-paths]",
+      trustedStagingE2E: "head_branch == 'fix/phase1-measured-recovery-slo'"
+    }
+  });
+  assert.equal(result.passed, true);
+  assert.deepEqual(result.issues, []);
+});
+
+test("rejects missing Stage 5 workflow coverage", () => {
+  const result = analyzePhase1Repository({
+    testPaths: [],
+    scripts: validScripts,
+    engine: ">=22.13.0",
+    workflows: {
+      codeql: "push: branches: [main]",
+      databaseTests: "push: branches: [main]",
+      trustedStagingE2E: "head_branch == 'main'"
+    }
+  });
+  assert.equal(result.passed, false);
+  assert.ok(result.issues.some(issue => issue.includes("CodeQL")));
+  assert.ok(result.issues.some(issue => issue.includes("Database CI")));
+  assert.ok(result.issues.some(issue => issue.includes("Trusted staging E2E")));
+});

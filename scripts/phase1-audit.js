@@ -26,7 +26,7 @@ function containsRepeatedDirectory(path, directoryName) {
     segments.slice(first + 1).includes(directoryName);
 }
 
-export function analyzePhase1Repository({ testPaths, scripts, engine }) {
+export function analyzePhase1Repository({ testPaths, scripts, engine, workflows }) {
   const issues = [];
   const scriptText = Object.values(scripts).join(" ");
 
@@ -62,6 +62,23 @@ export function analyzePhase1Repository({ testPaths, scripts, engine }) {
     issues.push("The full npm test command must run the Phase 1 repository audit.");
   }
 
+  if (workflows) {
+    const candidateBranch = "fix/phase1-measured-recovery-slo";
+    const stagingBaseBranch = "fix/phase1-normalize-nested-module-paths";
+    if (!String(workflows.codeql || "").includes(candidateBranch)) {
+      issues.push("CodeQL must analyze pushes from the Stage 5 candidate branch.");
+    }
+    if (
+      !String(workflows.databaseTests || "").includes(candidateBranch) ||
+      !String(workflows.databaseTests || "").includes(stagingBaseBranch)
+    ) {
+      issues.push("Database CI must cover the Stage 5 candidate and its staging PR base.");
+    }
+    if (!String(workflows.trustedStagingE2E || "").includes(candidateBranch)) {
+      issues.push("Trusted staging E2E must evaluate the Stage 5 candidate after database CI.");
+    }
+  }
+
   return {
     passed: issues.length === 0,
     testFileCount: testPaths.length,
@@ -87,10 +104,24 @@ export function auditPhase1Repository(rootDirectory = process.cwd()) {
     }
   }
 
+  const readWorkflow = path => {
+    try {
+      return readFileSync(join(root, path), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    }
+  };
+
   return analyzePhase1Repository({
     testPaths,
     scripts: packageJson.scripts || {},
-    engine: packageJson.engines?.node
+    engine: packageJson.engines?.node,
+    workflows: {
+      codeql: readWorkflow(".github/workflows/codeql.yml"),
+      databaseTests: readWorkflow(".github/workflows/database-tests.yml"),
+      trustedStagingE2E: readWorkflow(".github/workflows/trusted-staging-e2e.yml")
+    }
   });
 }
 
