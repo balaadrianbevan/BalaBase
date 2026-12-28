@@ -108,12 +108,19 @@ async function startRestoredService({ databaseDirectory, fileDirectory, root }) 
 }
 
 async function stopRestoredService(child) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
-  await Promise.race([
-    new Promise(resolve => child.once("exit", resolve)),
-    new Promise((_, reject) => setTimeout(() => reject(new Error("Restored service did not shut down within 15 seconds.")), 15000))
-  ]);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.removeListener("exit", onExit);
+      reject(new Error("Restored service did not shut down within 15 seconds."));
+    }, 15000);
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.once("exit", onExit);
+  });
 }
 
 async function main() {
