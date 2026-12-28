@@ -10,7 +10,7 @@ import { createDatabaseBackupSuite } from "./database-backup-suite.js";
 function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
   if (storeType === "core") {
-    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1');");
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1'); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-core-7', '2026-12-28T10:00:00.000Z');");
   } else if (storeType === "file-metadata") {
     database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL);");
   } else {
@@ -124,6 +124,7 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
     assert.deepEqual(manifest.targets.map(item => item.targetId), ["core", "file-metadata"]);
+    assert.deepEqual(manifest.targets[0].recoveryWatermark, { version: 1, sequence: 7, lastTransactionId: "tx-core-7", committedAt: "2026-12-28T10:00:00.000Z" });
     assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
     assert.deepEqual(result.backupSet.fileSnapshot, manifest.fileSnapshot);
   } finally { await suite.close(); core.close(); metadata.close(); rmSync(directory, { recursive: true, force: true }); }
