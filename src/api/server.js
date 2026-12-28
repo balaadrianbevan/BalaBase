@@ -24,6 +24,7 @@
 
 import { createServer } from "node:http";
 import process from "node:process";
+import { createHash } from "node:crypto";
 
 import { createDatabaseBackupSuite } from "../storage/database-backup-suite.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
@@ -457,6 +458,63 @@ const fileStorageBackupService = new DatabaseFileStorageBackupService({
     process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups"
 });
 
+// A private, quota-accounted fixture makes staging prove a non-empty file
+// backup on every fresh service filesystem. It is removed only after the
+// paired Tigris backup set and every file object pass read-after-write checks.
+const BACKUP_SMOKE_FIXTURE_ENABLED =
+  process.env.BALABASE_BACKUP_FILE_SMOKE_FIXTURE === "true";
+const BACKUP_SMOKE_FIXTURE_OWNER = "balabase-system-backup-smoke";
+const BACKUP_SMOKE_FIXTURE_PROJECT = "balabase-system-backup-smoke";
+const BACKUP_SMOKE_FIXTURE_CONTENT = Buffer.from(
+  "BalaBase Phase 1 remote file-backup verification fixture.\\n"
+);
+let backupSmokeFixture = null;
+
+if (BACKUP_SMOKE_FIXTURE_ENABLED) {
+  if (!backupObjectStorage) {
+    throw new Error(
+      "The file-backup smoke fixture requires configured remote object storage."
+    );
+  }
+
+  // Remove only stale records in this reserved internal namespace.
+  for (const existing of fileStorage.listFiles(
+    BACKUP_SMOKE_FIXTURE_OWNER,
+    BACKUP_SMOKE_FIXTURE_PROJECT
+  )) {
+    const removed = await fileStorage.deleteFile(
+      BACKUP_SMOKE_FIXTURE_OWNER,
+      BACKUP_SMOKE_FIXTURE_PROJECT,
+      existing.id
+    );
+    if (removed?.success !== true) {
+      throw new Error("A stale file-backup smoke fixture could not be removed.");
+    }
+  }
+
+  const file = await fileStorage.upload({
+    ownerId: BACKUP_SMOKE_FIXTURE_OWNER,
+    projectId: BACKUP_SMOKE_FIXTURE_PROJECT,
+    filename: "balabase-backup-verification.txt",
+    contentType: "text/plain",
+    data: BACKUP_SMOKE_FIXTURE_CONTENT
+  });
+  const stored = rawFileStorage.database.prepare(
+    "SELECT stored_name FROM stored_files WHERE id = ?"
+  ).get(file.id);
+  if (!stored || typeof stored.stored_name !== "string") {
+    throw new Error("The uploaded file-backup smoke fixture metadata is unavailable.");
+  }
+  backupSmokeFixture = Object.freeze({
+    id: file.id,
+    storedName: stored.stored_name,
+    sizeBytes: BACKUP_SMOKE_FIXTURE_CONTENT.length,
+    sha256: createHash("sha256")
+      .update(BACKUP_SMOKE_FIXTURE_CONTENT)
+      .digest("hex")
+  });
+}
+
 // VERIFIED BACKUPS FOR EVERY REGISTERED SQLITE STORE
 const databaseBackupTargets = [
   {
@@ -496,10 +554,33 @@ const databaseBackupTargets = [
             databaseBackupKey: backup.remoteObject?.key
           })
         : null;
+      let smokeFixtureProof = null;
+      if (backupSmokeFixture) {
+        const uploadedFixture = remoteSnapshot?.uploaded?.find(item =>
+          item.key.endsWith("/" + backupSmokeFixture.storedName)
+        );
+        if (!uploadedFixture ||
+            uploadedFixture.sizeBytes !== backupSmokeFixture.sizeBytes ||
+            uploadedFixture.sha256 !== backupSmokeFixture.sha256) {
+          throw new Error(
+            "The staging file-backup fixture was not included in the remote snapshot with its expected size and SHA-256."
+          );
+        }
+        smokeFixtureProof = Object.freeze({
+          verified: true,
+          key: uploadedFixture.key,
+          sizeBytes: uploadedFixture.sizeBytes,
+          sha256: uploadedFixture.sha256
+        });
+      }
       fileStorageBackupService.pruneSnapshots({
         retainedSnapshotIds: retainedEntries.map(entry => entry.id)
       });
-      return { ...snapshot, remoteSnapshot };
+      return {
+        ...snapshot,
+        remoteSnapshot,
+        ...(smokeFixtureProof ? { smokeFixture: smokeFixtureProof } : {})
+      };
     }
   },
   {
@@ -519,7 +600,27 @@ const databaseBackupSuite = createDatabaseBackupSuite({
   backupDirectory:
     process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
   objectStorage: backupObjectStorage,
-  targets: databaseBackupTargets
+  targets: databaseBackupTargets,
+  afterSuccessfulRun: async ({ backupSet }) => {
+    if (!backupSmokeFixture) return;
+    const proof = backupSet?.fileSnapshot?.smokeFixture;
+    if (proof?.verified !== true ||
+        proof.sizeBytes !== backupSmokeFixture.sizeBytes ||
+        proof.sha256 !== backupSmokeFixture.sha256) {
+      throw new Error(
+        "The file-backup smoke fixture cannot be cleaned up before its remote proof is verified."
+      );
+    }
+    const removed = await fileStorage.deleteFile(
+      BACKUP_SMOKE_FIXTURE_OWNER,
+      BACKUP_SMOKE_FIXTURE_PROJECT,
+      backupSmokeFixture.id
+    );
+    if (removed?.success !== true) {
+      throw new Error("The verified file-backup smoke fixture could not be cleaned up.");
+    }
+    backupSmokeFixture = null;
+  }
 });
 
 const platformRestoreEnabled =
