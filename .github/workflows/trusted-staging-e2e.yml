@@ -44,6 +44,15 @@ jobs:
       - name: Validate trusted staging test harness syntax
         run: node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js
 
+      - name: Validate candidate commit identity before authenticated staging journey
+        env:
+          BALABASE_EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if ! [[ "$BALABASE_EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Candidate workflow did not provide a full commit SHA."
+            exit 1
+          fi
+
       - name: Run authenticated staging journey against deployed PR candidate
         env:
           BALABASE_E2E_BASE_URL: https://balabase-staging.onrender.com

@@ -79,7 +79,7 @@ test("requires CodeQL, database CI and trusted staging E2E coverage for the Stag
     engine: ">=22.13.0",
     workflows: {
       codeql: "push: branches: [fix/phase1-measured-recovery-slo]",
-      databaseTests: "push: branches: [fix/phase1-measured-recovery-slo]\npull_request: branches: [fix/phase1-normalize-nested-module-paths]",
+      databaseTests: "push: branches: [fix/phase1-measured-recovery-slo]\npull_request: branches: [fix/phase1-normalize-nested-module-paths, fix/phase1-measured-recovery-slo]\nstage5-authenticated-e2e:\nneeds: database-tests\nBALABASE_EXPECTED_COMMIT: ${{ github.sha }}",
       trustedStagingE2E: "head_branch == 'fix/phase1-measured-recovery-slo'"
     }
   });
@@ -125,7 +125,7 @@ test("requires the Stage 5 authenticated E2E job to depend on database CI and pi
     engine: ">=22.13.0",
     workflows: {
       codeql: "push: branches: [fix/phase1-measured-recovery-slo]",
-      databaseTests: "stage5-authenticated-e2e:\nneeds: database-tests\nBALABASE_EXPECTED_COMMIT: ${{ github.sha }}",
+      databaseTests: "push: branches: [fix/phase1-measured-recovery-slo]\npull_request: branches: [fix/phase1-normalize-nested-module-paths, fix/phase1-measured-recovery-slo]\nstage5-authenticated-e2e:\nneeds: database-tests\nBALABASE_EXPECTED_COMMIT: ${{ github.sha }}",
       trustedStagingE2E: "head_branch == 'fix/phase1-measured-recovery-slo'"
     }
   });

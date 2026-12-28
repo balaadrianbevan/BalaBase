@@ -7,31 +7,41 @@ The isolated Tigris drill reports two elapsed-time measurements:
 
 The initial acceptance targets are 15 minutes for backup freshness and 60 minutes for isolated recovery-to-health.
 
-## Important measurement boundaries
+## Measurement boundaries
 
-Backup age is not the same as data-loss RPO. A true RPO measurement requires a durable, independently recorded committed-write watermark and comparison with the newest restored committed write. This drill currently reports `trueCommittedWriteRpoMeasured: false`.
+Backup age is not data-loss RPO. True RPO requires an independently durable committed-write watermark and comparison with the newest restored committed write. The isolated drill explicitly reports `trueCommittedWriteRpoMeasured: false`.
 
-Likewise, an isolated GitHub runner's restore-to-health duration is not a production RTO. Production RTO requires recovery on the actual durable hosting target, including infrastructure provisioning, database and file restoration, application startup, and an authenticated read/write verification.
+An isolated GitHub runner's restore-to-health duration is not production RTO. Production RTO includes durable-host recovery, infrastructure readiness, database and object restoration, application startup, and authenticated read/write verification.
 
-The drill must never claim production acceptance solely because the two elapsed-time proxies are under their targets. A final passing gate requires durable storage across host replacement, a true committed-write watermark, repeated recovery drills, and evidence tied to the tested commit.
+Neither proxy can satisfy production acceptance by itself.
 
+## Stage 5 status — 28 December 2026
 
-## Stage 5 acceptance status snapshot — 28 December 2026
+Candidate commit: `51c5fe3013543c7fe462abcba32ae4eeb0ccea88`.
 
-| Gate | Current evidence | Acceptance status |
+| Gate | Latest evidence | Status |
 |---|---|---|
-| CI and database tests | PostgreSQL 16 integration and database suite passed on commit `9eca16043b63a47b3b81573fcef94d6d94d6d093`; the newer candidate run must also finish green. | In progress |
-| CodeQL | Candidate branch was missing from CodeQL push filters. The workflow and repository audit now require candidate coverage. | Pending a successful candidate analysis |
-| Exact-commit staging | Render staging is on `f143708689ed6c406e07efcba8250ef978ab698f`, not the Stage 5 candidate. | Blocked |
-| Authenticated staging E2E | Trusted E2E now evaluates the candidate after database CI and checks the deployed SHA before credentials or writes. | Pending exact-commit deployment |
-| Durable recovery and measured RPO/RTO | Isolated Tigris restore drill is not a host-replacement recovery. Backup-age is only a proxy; true committed-write RPO is not measured, and production RTO is not measured. | Not accepted |
+| CI/database tests | Candidate run 52355410284 reached the test stage but failed two Phase 1 audit-fixture tests; prior commit run 52352914323 passed. | Fix and rerun required |
+| CodeQL | Candidate pull-request analysis run 52355410360 completed successfully. | Passed for this commit |
+| Exact-commit staging | Render service remains configured for `fix/phase1-normalize-nested-module-paths`; latest live deployment is `f143708689ed6c406e07efcba8250ef978ab698f`. | Blocked |
+| Authenticated staging E2E | Trusted harness pins the candidate SHA and checks it before credentials or mutations. Exact candidate is not deployed. | Blocked |
+| Durable recovery / measured RPO-RTO | Isolated Tigris restore drill run 52355401682 succeeded. It does not prove host-replacement recovery, true committed-write RPO, or production RTO. | Not accepted |
 | Independent security review | No qualified independent review tied to the final candidate commit is recorded. | Pending |
 
-The staging E2E workflow is intentionally safe on a mismatched deployment: it must stop at the exact-commit health check before sending the test credentials or creating temporary resources. The candidate cannot pass staging acceptance until the staging service actually runs that candidate SHA.
+## Infrastructure constraints
 
-No production provider switch is permitted while any platform store or recovery dependency remains local/ephemeral. No paid service or resource is to be created as part of this work.
+The Render workspace currently has no PostgreSQL instances. The staging web service is on the Free plan, one instance, and has no persistent disk. Its local filesystem cannot be accepted as durable active storage across host replacement. No paid resources are authorized or required for this work.
 
+PostgreSQL runtime activation remains fail-closed until core data, users, sessions, projects, migration audit, file metadata, file contents, backup/restore and recovery orchestration are switched and verified as one consistent system.
 
-## Stage 5 candidate authenticated E2E
+## Required acceptance evidence
 
-The candidate push workflow now runs the authenticated E2E job only after the database-test job succeeds. It checks out the trusted default-branch harness, not the candidate's test script, and pins the expected deployment to the exact pushed commit SHA. The harness performs the health/commit check before using E2E credentials or creating resources. A mismatched deployment therefore fails safely without sending credentials or mutating staging.
+1. CI and CodeQL pass on the same exact candidate commit.
+2. Staging deploy reports that exact commit SHA.
+3. Authenticated staging journey passes against that deployment and cleans up its temporary resources.
+4. Active database and file-object stores survive host replacement.
+5. A recovery drill restores all required stores and files, then proves authenticated read/write.
+6. True committed-write RPO is at most 15 minutes and full production RTO is at most 60 minutes in repeated drills.
+7. A qualified independent reviewer completes and documents a review of the final candidate commit.
+
+Do not infer any of these results from code presence, an isolated backup download, or a simulated review.
