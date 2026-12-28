@@ -5,12 +5,15 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { Pool } from "pg";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { TigrisObjectStorage } from "../src/storage/tigris-object-storage.js";
 import { TigrisRemoteRestoreService } from "../src/storage/tigris-remote-restore-service.js";
+import { PostgresFileStorageBackupService } from "../src/storage/postgres-file-storage-backup.js";
 
 import { REQUIRED_RESTORE_TARGETS, selectLatestBackupSet } from "./remote-tigris-restore-drill-selection.js";
 const required = (name) => {
@@ -20,6 +23,7 @@ const required = (name) => {
 };
 
 const now = () => performance.now();
+const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
 async function reserveLocalPort() {
   const server = createNetServer();
@@ -150,6 +154,7 @@ async function main() {
   });
   const { manifest, byTarget } = selected;
   const metadata = byTarget.get("file-metadata");
+  const postgresSnapshotEntry = manifest.postgresFileStorageSnapshot ?? null;
   const snapshot = manifest.fileSnapshot;
 
   const root = mkdtempSync(join(tmpdir(), "balabase-real-tigris-restore-"));
@@ -196,6 +201,38 @@ async function main() {
       throw new Error("Paired file snapshot restore verification failed.");
     }
 
+    let postgresFileStorageResult = null;
+    if (postgresSnapshotEntry !== null) {
+      if (postgresSnapshotEntry.verified !== true || typeof postgresSnapshotEntry.key !== "string" ||
+          typeof postgresSnapshotEntry.sourceSchema !== "string" || typeof postgresSnapshotEntry.sha256 !== "string" ||
+          !Number.isSafeInteger(postgresSnapshotEntry.sizeBytes)) {
+        throw new Error("PostgreSQL file storage snapshot reference is invalid.");
+      }
+      const remoteSnapshot = await storage.getObject({ key: postgresSnapshotEntry.key });
+      const snapshotBytes = Buffer.from(remoteSnapshot.body);
+      const snapshotSha256 = digest(snapshotBytes);
+      if (snapshotSha256 !== postgresSnapshotEntry.sha256 || remoteSnapshot.sha256 !== snapshotSha256 ||
+          snapshotBytes.length !== postgresSnapshotEntry.sizeBytes) {
+        throw new Error("PostgreSQL file storage snapshot failed remote integrity verification.");
+      }
+      const postgresSnapshot = JSON.parse(snapshotBytes.toString("utf8"));
+      const pool = new Pool({ connectionString: required("BALABASE_RESTORE_TEST_POSTGRES_URL"), max: 2, connectionTimeoutMillis: 10000 });
+      const targetSchemaName = "restore_" + randomUUID().replace(/-/g, "").slice(0, 24);
+      try {
+        const service = new PostgresFileStorageBackupService({ pool, schemaName: postgresSnapshotEntry.sourceSchema });
+        const restored = await service.restoreSnapshot({ snapshot: postgresSnapshot, expectedSha256: snapshotSha256, targetSchemaName });
+        if (restored?.success !== true || restored.targetSchema !== targetSchemaName ||
+            restored.snapshotId !== postgresSnapshotEntry.snapshotId || restored.sha256 !== postgresSnapshotEntry.sha256) {
+          throw new Error("Isolated PostgreSQL file storage restore verification failed.");
+        }
+        postgresFileStorageResult = { verified: true, snapshotId: restored.snapshotId,
+          sourceSchema: restored.sourceSchema, targetSchema: restored.targetSchema, restoredTables: restored.restoredTables };
+      } finally {
+        await pool.query('DROP SCHEMA IF EXISTS "' + targetSchemaName + '" CASCADE').catch(() => {});
+        await pool.end();
+      }
+    }
+
     const restoredServiceStartedAt = now();
     let firstRuntime;
     try {
@@ -234,6 +271,7 @@ async function main() {
       files: {
         verified: true
       },
+      postgresFileStorage: postgresFileStorageResult ?? { snapshotPresent: false, restored: false },
       restoredService: {
         startedSuccessfully: true,
         healthStatus: "operational",
@@ -255,7 +293,8 @@ async function main() {
         "The backup-set manifest checksum is not an independent signature or external trust root.",
         "Service startup and one restart were tested on an isolated ephemeral GitHub Actions runner, not durable hosting storage.",
         "Measured startup/restart durations are a controlled smoke-test measurement, not a production RTO commitment.",
-        "The drill does not prove persistence across host replacement or authorize production cutover."
+        "The drill does not prove persistence across host replacement or authorize production cutover.",
+        ...(postgresFileStorageResult ? [] : ["No PostgreSQL file-store snapshot was present in this backup set; the optional PostgreSQL restore path was not exercised."])
       ]
     };
     writeFileSync("balabase-remote-restore-drill-report.json", JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
