@@ -56,6 +56,9 @@ jobs:
           BALABASE_RESTORE_TEST_POSTGRES_URL: postgres://balabase:balabase_restore_test@localhost:5432/balabase_restore_test
         run: node scripts/remote-tigris-restore-drill.js
 
+      - name: Validate recovery SLO measurement contract
+        run: node scripts/remote-tigris-restore-drill-slo.test.js
+
       - name: Preserve the non-secret drill report
         if: always() && hashFiles('balabase-remote-restore-drill-report.json') != ''
         uses: actions/upload-artifact@v4

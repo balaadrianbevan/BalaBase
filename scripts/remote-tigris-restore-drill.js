@@ -16,6 +16,7 @@ import { TigrisRemoteRestoreService } from "../src/storage/tigris-remote-restore
 import { PostgresFileStorageBackupService } from "../src/storage/postgres-file-storage-backup.js";
 
 import { REQUIRED_RESTORE_TARGETS, selectLatestBackupSet } from "./remote-tigris-restore-drill-selection.js";
+import { measureRecoverySlo } from "../src/storage/recovery-slo.js";
 const required = (name) => {
   const value = process.env[name];
   if (typeof value !== "string" || !value.trim()) throw new Error("Missing required GitHub Actions secret: " + name);
@@ -246,6 +247,8 @@ async function main() {
     }
     const firstHealth = firstRuntime.health;
     const firstStartupSeconds = Number(((now() - restoredServiceStartedAt) / 1000).toFixed(3));
+    const recoveryCompletedAt = new Date();
+    const recoverySlo = measureRecoverySlo({ backupCreatedAt: manifest.createdAt, drillStartedAt: startedAt, serviceHealthyAt: recoveryCompletedAt, rpoTargetMinutes: 15, rtoTargetMinutes: 60 });
     await stopRestoredService(firstRuntime.child);
 
     const restartStartedAt = now();
@@ -283,6 +286,7 @@ async function main() {
         platformRestoreApiEnabled: false
       },
       measured: {
+        recoverySlo,
         startedAt: startedAt.toISOString(),
         completedAt: completedAt.toISOString(),
         downloadAndVerificationSeconds: Number(((now() - startedClock) / 1000).toFixed(3))
