@@ -126,6 +126,7 @@ async function main() {
       snapshotId: snapshot.snapshotId,
       databaseBackupKey: metadata.key,
       databaseBackupSha256: metadata.sha256,
+      expectedManifestSha256: snapshot.manifestSha256,
       destinationPath: join(fileParent, "files")
     });
     if (!fileResult.success || !fileResult.verified || !fileResult.isolated ||
