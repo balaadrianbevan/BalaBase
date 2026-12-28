@@ -343,12 +343,16 @@ export async function runRemoteBackupSmokeCheck(
   const fixtureProof = backupSet.fileSnapshot?.smokeFixture;
   if (requireFileContents) {
     const fixtureObject = uploadedFiles.find(file =>
-      file.key === fixtureProof?.key &&
+      file?.key === fixtureProof?.key &&
       file.sizeBytes === fixtureProof?.sizeBytes &&
       file.sha256 === fixtureProof?.sha256
     );
     if (
       fixtureProof?.verified !== true ||
+      fileSnapshot.smokeFixture?.verified !== true ||
+      fileSnapshot.smokeFixture.key !== fixtureProof.key ||
+      fileSnapshot.smokeFixture.sizeBytes !== fixtureProof.sizeBytes ||
+      fileSnapshot.smokeFixture.sha256 !== fixtureProof.sha256 ||
       typeof fixtureProof.key !== "string" ||
       !Number.isSafeInteger(fixtureProof.sizeBytes) ||
       fixtureProof.sizeBytes < 1 ||
