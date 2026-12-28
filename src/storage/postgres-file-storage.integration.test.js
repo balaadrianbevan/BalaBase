@@ -7,6 +7,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BalaBaseFileStorage } from "./file-storage.js";
+import { createQuotaEnforcedFileStorage } from "./file-storage-quota-integration.js";
 import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
@@ -53,6 +58,29 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal((await metadata.listFiles("owner-a","project-a")).length,1);
     assert.deepEqual(await metadata.deleteFile("owner-b","project-a",file.id),{success:false});
     assert.equal((await metadata.deleteFile("owner-a","project-a",file.id)).success,true);
+
+    const localDirectory=await mkdtemp(join(tmpdir(),"balabase-pg-files-"));
+    try {
+      const rawFiles=new BalaBaseFileStorage({
+        storagePath:join(localDirectory,"objects"),
+        metadataStore:metadata
+      });
+      const protectedFiles=createQuotaEnforcedFileStorage({fileStorage:rawFiles,quota});
+      const uploaded=await protectedFiles.upload({
+        ownerId:"file-owner",projectId:"file-project",filename:"pg-backed.txt",
+        contentType:"text/plain",data:Buffer.from("PostgreSQL metadata")
+      });
+      assert.equal(uploaded.name,"pg-backed.txt");
+      assert.equal((await protectedFiles.listFiles("file-owner","file-project")).length,1);
+      const downloaded=await protectedFiles.download("file-owner","file-project",uploaded.id);
+      assert.equal(downloaded.data.toString(),"PostgreSQL metadata");
+      assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,19);
+      assert.equal((await protectedFiles.deleteFile("file-owner","file-project",uploaded.id)).success,true);
+      assert.equal(await protectedFiles.getFile("file-owner","file-project",uploaded.id),null);
+      assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,0);
+    } finally {
+      await rm(localDirectory,{recursive:true,force:true});
+    }
 
     const attempts=await Promise.allSettled([
       quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
