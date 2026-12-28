@@ -1,0 +1,55 @@
+name: BalaBase Trusted Staging E2E
+
+on:
+  workflow_run:
+    workflows: ["BalaBase Database Tests"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: balabase-trusted-staging-e2e
+  cancel-in-progress: false
+
+jobs:
+  authenticated-e2e:
+    # This workflow runs from the default branch after the PR workflow completes.
+    # It never checks out or executes code from the pull request head.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_branch == 'fix/phase1-normalize-nested-module-paths' &&
+      github.event.workflow_run.repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out trusted default-branch test harness
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Run authenticated staging journey against deployed PR candidate
+        env:
+          BALABASE_E2E_BASE_URL: https://balabase-staging.onrender.com
+          BALABASE_E2E_ORIGIN: https://balaadrianbevan.github.io
+          BALABASE_E2E_EMAIL: ${{ secrets.BALABASE_E2E_EMAIL }}
+          BALABASE_E2E_PASSWORD: ${{ secrets.BALABASE_E2E_PASSWORD }}
+          BALABASE_EXPECTED_COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -z "$BALABASE_E2E_EMAIL" ] || [ -z "$BALABASE_E2E_PASSWORD" ]; then
+            echo "::error::Authenticated staging E2E secrets are not configured."
+            exit 1
+          fi
+          node scripts/authenticated-staging-e2e.js
