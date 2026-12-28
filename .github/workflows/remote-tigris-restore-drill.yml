@@ -12,13 +12,13 @@ concurrency:
 
 jobs:
   restore-drill:
-    if: github.ref == 'refs/heads/fix/phase1-normalize-nested-module-paths'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out the selected Phase 1 branch
         uses: actions/checkout@v4
         with:
+          ref: fix/phase1-normalize-nested-module-paths
           persist-credentials: false
 
       - name: Set up Node.js
