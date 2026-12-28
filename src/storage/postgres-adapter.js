@@ -83,6 +83,10 @@ export class PostgresStorageAdapter extends StorageInterface {
     }
   }
 
+  get schemaSql() {
+    return `"${this.schemaName}"`;
+  }
+
   validateId(value, label) {
     if (
       typeof value !== "string" ||
@@ -148,12 +152,10 @@ export class PostgresStorageAdapter extends StorageInterface {
   }
 
   async initializeSchema() {
-    const schema = `"${this.schemaName}"`;
-
-    await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+    await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${this.schemaSql}`);
 
     await this.pool.query(`
-      CREATE TABLE IF NOT EXISTS ${schema}."database_collections" (
+      CREATE TABLE IF NOT EXISTS ${this.schemaSql}."database_collections" (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
@@ -170,7 +172,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     await this.pool.query(`
       CREATE UNIQUE INDEX IF NOT EXISTS
         idx_database_collections_tenant_name
-      ON ${schema}."database_collections" (
+      ON ${this.schemaSql}."database_collections" (
         user_id,
         project_id,
         LOWER(name)
@@ -180,14 +182,14 @@ export class PostgresStorageAdapter extends StorageInterface {
     await this.pool.query(`
       CREATE INDEX IF NOT EXISTS
         idx_database_collections_project
-      ON ${schema}."database_collections"(user_id, project_id)
+      ON ${this.schemaSql}."database_collections"(user_id, project_id)
     `);
 
     await this.pool.query(`
-      CREATE TABLE IF NOT EXISTS ${schema}."database_records" (
+      CREATE TABLE IF NOT EXISTS ${this.schemaSql}."database_records" (
         id TEXT PRIMARY KEY,
         collection_id TEXT NOT NULL
-          REFERENCES ${schema}."database_collections"(id)
+          REFERENCES ${this.schemaSql}."database_collections"(id)
           ON DELETE CASCADE,
         user_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
@@ -200,7 +202,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     await this.pool.query(`
       CREATE INDEX IF NOT EXISTS
         idx_database_records_tenant_collection
-      ON ${schema}."database_records"(
+      ON ${this.schemaSql}."database_records"(
         user_id,
         project_id,
         collection_id
@@ -252,7 +254,7 @@ export class PostgresStorageAdapter extends StorageInterface {
 
     const result = await this.query(`
       SELECT *
-      FROM ${schema}."database_collections"
+      FROM ${this.schemaSql}."database_collections"
       WHERE user_id = $1 AND project_id = $2
       ORDER BY created_at ASC
     `, [userId, projectId]);
@@ -284,7 +286,7 @@ export class PostgresStorageAdapter extends StorageInterface {
       : [];
 
     const result = await this.query(`
-      INSERT INTO ${schema}."database_collections" (
+      INSERT INTO ${this.schemaSql}."database_collections" (
         id, user_id, project_id, name, description,
         fields_json, schema_version, database_version,
         created_at, updated_at
@@ -315,7 +317,7 @@ export class PostgresStorageAdapter extends StorageInterface {
 
     const result = await this.query(`
       SELECT *
-      FROM ${schema}."database_collections"
+      FROM ${this.schemaSql}."database_collections"
       WHERE id = $1 AND user_id = $2 AND project_id = $3
     `, [collectionId, userId, projectId]);
 
@@ -364,7 +366,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     }
 
     const result = await this.query(`
-      UPDATE ${schema}."database_collections"
+      UPDATE ${this.schemaSql}."database_collections"
       SET name = $1,
           description = $2,
           fields_json = $3::jsonb,
@@ -390,7 +392,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     this.validateId(collectionId, "Collection ID");
 
     const result = await this.query(`
-      DELETE FROM ${schema}."database_collections"
+      DELETE FROM ${this.schemaSql}."database_collections"
       WHERE id = $1 AND user_id = $2 AND project_id = $3
       RETURNING id
     `, [collectionId, userId, projectId]);
@@ -405,7 +407,7 @@ export class PostgresStorageAdapter extends StorageInterface {
 
     const result = await this.query(`
       SELECT *
-      FROM ${schema}."database_records"
+      FROM ${this.schemaSql}."database_records"
       WHERE user_id = $1
         AND project_id = $2
         AND collection_id = $3
@@ -437,7 +439,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     const now = new Date().toISOString();
 
     const result = await this.query(`
-      INSERT INTO ${schema}."database_records" (
+      INSERT INTO ${this.schemaSql}."database_records" (
         id, collection_id, user_id, project_id,
         data_json, created_at, updated_at
       )
@@ -463,7 +465,7 @@ export class PostgresStorageAdapter extends StorageInterface {
 
     const result = await this.query(`
       SELECT *
-      FROM ${schema}."database_records"
+      FROM ${this.schemaSql}."database_records"
       WHERE id = $1
         AND user_id = $2
         AND project_id = $3
@@ -480,7 +482,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     this.validateId(recordId, "Record ID");
 
     const result = await this.query(`
-      UPDATE ${schema}."database_records"
+      UPDATE ${this.schemaSql}."database_records"
       SET data_json = $1::jsonb,
           updated_at = $2
       WHERE id = $3
@@ -514,7 +516,7 @@ export class PostgresStorageAdapter extends StorageInterface {
     this.validateId(recordId, "Record ID");
 
     const result = await this.query(`
-      DELETE FROM ${schema}."database_records"
+      DELETE FROM ${this.schemaSql}."database_records"
       WHERE id = $1
         AND user_id = $2
         AND project_id = $3
