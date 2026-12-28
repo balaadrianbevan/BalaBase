@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ import {
 } from "./postgres-file-storage.js";
 
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
-const requireDigest=bytes=>import("node:crypto").then(({createHash})=>createHash("sha256").update(bytes).digest("hex"));
+const requireDigest=bytes=>createHash("sha256").update(bytes).digest("hex");
 const enabled=process.env.CI==="true" &&
   process.env.BALABASE_RUN_POSTGRES_INTEGRATION==="true" &&
   typeof connectionString==="string" && connectionString.length>0;
