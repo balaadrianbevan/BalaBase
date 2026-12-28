@@ -362,16 +362,4 @@ export class BalaBaseFileStorage {
     if (this.metadataStore) return;
     this.database.close();
   }
-}    if (this.metadataStore) {
-      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
-      if (!result.success) {
-        throw new Error("File metadata changed during deletion.");
-      }
-    } else {
-      this.database.prepare(`
-        DELETE FROM stored_files
-        WHERE id = ? AND owner_id = ? AND project_id = ?
-      `).run(fileId, ownerId, projectId);
-    }
-
-
+}
