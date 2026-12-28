@@ -340,6 +340,29 @@ export async function runRemoteBackupSmokeCheck(
   // A successful empty snapshot proves only that no file objects were present.
   // The dedicated staging smoke check must prove a real file was uploaded.
   const uploadedFiles = remoteSnapshot.uploaded;
+  const fixtureProof = backupSet.fileSnapshot?.smokeFixture;
+  if (requireFileContents) {
+    const fixtureObject = uploadedFiles.find(file =>
+      file.key === fixtureProof?.key &&
+      file.sizeBytes === fixtureProof?.sizeBytes &&
+      file.sha256 === fixtureProof?.sha256
+    );
+    if (
+      fixtureProof?.verified !== true ||
+      typeof fixtureProof.key !== "string" ||
+      !Number.isSafeInteger(fixtureProof.sizeBytes) ||
+      fixtureProof.sizeBytes < 1 ||
+      typeof fixtureProof.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/i.test(fixtureProof.sha256) ||
+      !fixtureObject
+    ) {
+      throw remoteBackupFailure(
+        "The exact staging file-backup fixture is not present in the verified remote backup-set manifest.",
+        backups
+      );
+    }
+  }
+
   const uploadedBytes = uploadedFiles.reduce((total, file) => {
     if (
       !file ||
@@ -399,6 +422,7 @@ export async function runRemoteBackupSmokeCheck(
     backupSetSha256: backupSet.sha256,
     targetCount,
     fileContentsVerified: true,
+    fixtureVerified: fixtureProof?.verified === true,
     fileCount: uploadedFiles.length,
     totalBytes: uploadedBytes,
     consistency: backupSet.consistency.mode,
@@ -508,7 +532,7 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
     if (remoteBackup) {
       console.log(
         remoteBackup.fileContentsVerified
-          ? `Remote backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, ${remoteBackup.fileCount} file objects, SHA-256 read-after-write verified. The set is sequential, not an atomic cross-database snapshot.`
+          ? `Remote backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, ${remoteBackup.fileCount} file objects, staging fixture included, SHA-256 read-after-write verified. The set is sequential, not an atomic cross-database snapshot.`
           : `Remote database backup verification passed: backup set ${remoteBackup.backupSetId}, ${remoteBackup.targetCount} database targets, SHA-256 read-after-write verified. File-content proof remains outstanding because staging has no verified non-empty file snapshot. The set is sequential, not an atomic cross-database snapshot.`
       );
     }
