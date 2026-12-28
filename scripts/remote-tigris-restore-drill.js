@@ -7,6 +7,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { createServer as createNetServer } from "node:net";
 import { TigrisObjectStorage } from "../src/storage/tigris-object-storage.js";
 import { TigrisRemoteRestoreService } from "../src/storage/tigris-remote-restore-service.js";
 
@@ -16,7 +18,103 @@ const required = (name) => {
   if (typeof value !== "string" || !value.trim()) throw new Error("Missing required GitHub Actions secret: " + name);
   return value.trim();
 };
+
 const now = () => performance.now();
+
+async function reserveLocalPort() {
+  const server = createNetServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function waitForHealthyServer(baseUrl, child, getOutput) {
+  const deadline = Date.now() + 30000;
+  let lastError = "Server did not become healthy.";
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error("Restored BalaBase exited before becoming healthy. " + getOutput());
+    }
+    try {
+      const response = await fetch(baseUrl + "/health", { signal: AbortSignal.timeout(3000) });
+      const body = await response.json();
+      if (response.status === 200 && body.success === true && body.status === "operational") {
+        return body;
+      }
+      lastError = "Health returned HTTP " + response.status + ".";
+    } catch (error) {
+      lastError = error.message;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error("Restored BalaBase did not become healthy: " + lastError + " " + getOutput());
+}
+
+async function startRestoredService({ databaseDirectory, fileDirectory, root }) {
+  const port = await reserveLocalPort();
+  const baseUrl = "http://127.0.0.1:" + port;
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (/TIGRIS|S3_|AWS_ACCESS_KEY|AWS_SECRET_ACCESS_KEY|BACKUP_STORAGE_PROVIDER/i.test(key)) delete env[key];
+  }
+  Object.assign(env, {
+    NODE_ENV: "production",
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    BALABASE_ALLOWED_ORIGIN: "https://restore-drill.invalid",
+    BALABASE_DATABASE_PATH: join(databaseDirectory, "core.sqlite"),
+    BALABASE_USERS_DATABASE_PATH: join(databaseDirectory, "users.sqlite"),
+    BALABASE_SESSIONS_DATABASE_PATH: join(databaseDirectory, "sessions.sqlite"),
+    BALABASE_PROJECTS_PATH: join(databaseDirectory, "projects.sqlite"),
+    BALABASE_FILES_DATABASE_PATH: join(databaseDirectory, "file-metadata.sqlite"),
+    BALABASE_FILES_STORAGE_PATH: fileDirectory,
+    BALABASE_FILE_QUOTAS_DATABASE_PATH: join(databaseDirectory, "file-quotas.sqlite"),
+    BALABASE_MIGRATION_RECOVERY_AUDIT_PATH: join(databaseDirectory, "migration-audit.sqlite"),
+    BALABASE_BACKUP_DIRECTORY: join(root, "runtime-backups"),
+    BALABASE_REMOTE_RESTORE_ENABLED: "false",
+    BALABASE_PLATFORM_RESTORE_ENABLED: "false",
+    BALABASE_BACKUP_FILE_SMOKE_FIXTURE: "false"
+  });
+  const child = spawn(process.execPath, ["src/api/server.js"], {
+    cwd: process.cwd(),
+    env,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  const append = chunk => {
+    output = (output + chunk.toString()).slice(-12000);
+  };
+  child.stdout.on("data", append);
+  child.stderr.on("data", append);
+  const getOutput = () => output;
+  try {
+    const health = await waitForHealthyServer(baseUrl, child, getOutput);
+    const boundary = await fetch(baseUrl + "/api/auth/me", {
+      headers: { Origin: "https://restore-drill.invalid" },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (boundary.status !== 401) {
+      throw new Error("Restored service authentication boundary returned HTTP " + boundary.status + ".");
+    }
+    return { child, baseUrl, health, getOutput };
+  } catch (error) {
+    child.kill("SIGTERM");
+    throw error;
+  }
+}
+
+async function stopRestoredService(child) {
+  if (child.exitCode !== null) return;
+  child.kill("SIGTERM");
+  await Promise.race([
+    new Promise(resolve => child.once("exit", resolve)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("Restored service did not shut down within 15 seconds.")), 15000))
+  ]);
+}
 
 async function main() {
   const accessKeyId = required("BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID");
@@ -85,6 +183,32 @@ async function main() {
         fileResult.totalBytes !== snapshot.totalBytes) {
       throw new Error("Paired file snapshot restore verification failed.");
     }
+
+    const restoredServiceStartedAt = now();
+    let firstRuntime;
+    try {
+      firstRuntime = await startRestoredService({
+        databaseDirectory,
+        fileDirectory: join(fileParent, "files"),
+        root
+      });
+    } catch (error) {
+      throw new Error("Restored service startup verification failed: " + error.message);
+    }
+    const firstHealth = firstRuntime.health;
+    const firstStartupSeconds = Number(((now() - restoredServiceStartedAt) / 1000).toFixed(3));
+    await stopRestoredService(firstRuntime.child);
+
+    const restartStartedAt = now();
+    const secondRuntime = await startRestoredService({
+      databaseDirectory,
+      fileDirectory: join(fileParent, "files"),
+      root
+    });
+    const restartSeconds = Number(((now() - restartStartedAt) / 1000).toFixed(3));
+    const secondHealth = secondRuntime.health;
+    await stopRestoredService(secondRuntime.child);
+
     const completedAt = new Date();
     const report = {
       schemaVersion: 1,
@@ -108,6 +232,16 @@ async function main() {
         totalBytes: fileResult.totalBytes,
         verified: fileResult.verified
       },
+      restoredService: {
+        startedSuccessfully: true,
+        healthStatus: firstHealth.status,
+        restartHealthStatus: secondHealth.status,
+        authenticationBoundaryStatus: 401,
+        firstStartupSeconds,
+        restartSeconds,
+        remoteRestoreApiEnabled: firstHealth.remoteRestore?.enabled === true,
+        platformRestoreApiEnabled: firstHealth.platformRestore?.enabled === true
+      },
       measured: {
         startedAt: startedAt.toISOString(),
         completedAt: completedAt.toISOString(),
@@ -118,7 +252,9 @@ async function main() {
         "Databases are backed up sequentially, not as one atomic cross-database snapshot.",
         "This drill verifies real remote downloads and isolated SQLite/file integrity only.",
         "The backup-set manifest checksum is not an independent signature or external trust root." ,
-        "It does not start the restored BalaBase service, measure service RTO, prove durable hosting storage, or authorize cutover."
+        "Service startup and one restart were tested on an isolated ephemeral GitHub Actions runner, not durable hosting storage.",
+        "Measured startup/restart durations are a controlled smoke-test measurement, not a production RTO commitment.",
+        "The drill does not prove persistence across host replacement or authorize production cutover."
       ]
     };
     writeFileSync("balabase-remote-restore-drill-report.json", JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
