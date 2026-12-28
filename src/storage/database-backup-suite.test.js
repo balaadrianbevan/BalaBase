@@ -86,10 +86,15 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
       return { key, body, sizeBytes: body.length, sha256: createHash("sha256").update(body).digest("hex") };
     }
   };
+  let successfulRuns = 0;
   const suite = createDatabaseBackupSuite({
     backupDirectory: join(directory, "backups"),
     objectStorage,
     environment: { BALABASE_BACKUP_ENABLED: "true" },
+    afterSuccessfulRun: async ({ backupSet }) => {
+      assert.equal(backupSet.verified, true);
+      successfulRuns++;
+    },
     targets: [
       { id: "core", adapter: { database: core }, sourcePath: corePath },
       {
@@ -112,6 +117,7 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     assert.equal(result.backupSet.verified, true);
     assert.equal(result.backupSet.targetCount, 2);
     assert.equal(result.backupSet.consistency.atomicSnapshot, false);
+    assert.equal(successfulRuns, 1);
     assert.equal(suite.getStatus().remoteStorageVerified, true);
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
