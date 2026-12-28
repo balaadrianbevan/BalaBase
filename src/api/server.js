@@ -31,6 +31,7 @@ import { createHash } from "node:crypto";
 import { createDatabaseBackupSuite } from "../storage/database-backup-suite.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
 import { TigrisObjectStorage } from "../storage/tigris-object-storage.js";
+import { TigrisFileContentStorage } from "../storage/tigris-file-content-storage.js";
 
 import {
   RestoreServerRuntimeFactory
@@ -360,6 +361,23 @@ if (configuredStorageProvider === "postgres") {
   );
 }
 
+// Remote file bytes are opt-in. Do not enable without checking provider quotas
+// and possible overage billing; local mode remains the safe default.
+const backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);
+const fileContentStorageProvider = process.env.BALABASE_FILE_CONTENT_STORAGE_PROVIDER || "local";
+let fileContentStorage = null;
+if (fileContentStorageProvider === "tigris") {
+  if (!backupObjectStorage) {
+    throw new Error("Tigris file content storage requires configured Tigris backup storage credentials.");
+  }
+  fileContentStorage = new TigrisFileContentStorage({
+    objectStorage: backupObjectStorage,
+    prefix: process.env.BALABASE_TIGRIS_FILE_PREFIX || "file-content"
+  });
+} else if (fileContentStorageProvider !== "local") {
+  throw new Error("BALABASE_FILE_CONTENT_STORAGE_PROVIDER must be local or tigris.");
+}
+
 // FILE STORAGE
 
 const postgresFilePool =
@@ -381,7 +399,8 @@ const rawFileStorage =
   new BalaBaseFileStorage({
     databasePath: FILES_DATABASE_PATH,
     storagePath: FILES_STORAGE_PATH,
-    metadataStore: postgresFileMetadataStore
+    metadataStore: postgresFileMetadataStore,
+    contentStore: fileContentStorage
   });
 
 // FILE STORAGE QUOTAS
@@ -512,8 +531,6 @@ if (migrationConfigurationRequested) {
 }
 
 // OPTIONAL DURABLE S3-COMPATIBLE BACKUP STORAGE (TIGRIS)
-const backupObjectStorage = TigrisObjectStorage.fromEnvironment(process.env);
-
 const remoteRestoreEnabled =
   process.env.BALABASE_REMOTE_RESTORE_ENABLED === "true";
 
