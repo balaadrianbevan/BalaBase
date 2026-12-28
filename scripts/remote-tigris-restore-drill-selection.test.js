@@ -7,7 +7,13 @@ function makeSet({ createdAt = "2026-12-28T00:00:00.000Z", breakPairing = false,
   const backupSetId = randomUUID();
   const targets = Object.keys(REQUIRED_RESTORE_TARGETS)
     .filter(id => id !== omitTarget)
-    .map(id => ({ targetId: id, key: "database/" + id + "/backup.sqlite", sha256: sha256(id) }));
+    .map(id => ({
+      targetId: id, key: "database/" + id + "/backup.sqlite", sha256: sha256(id),
+      ...(id === "core" ? { recoveryWatermark: {
+        version: 1, sequence: 7, lastTransactionId: "tx-core-7",
+        committedAt: "2026-12-28T10:00:00.000Z"
+      } } : {})
+    }));
   const metadata = targets.find(item => item.targetId === "file-metadata");
   const snapshotId = randomUUID();
   const manifest = {
@@ -53,6 +59,19 @@ async function run() {
     getObject: async ({ key }) => key === older.key ? older.object : missing.object
   });
   assert.equal(fallback.key, older.key, "ignores a manifest missing a required target");
+
+  const missingWatermark = makeSet();
+  delete missingWatermark.manifest.targets.find(item => item.targetId === "core").recoveryWatermark;
+  const missingWatermarkBytes = Buffer.from(JSON.stringify(missingWatermark.manifest));
+  missingWatermark.sizeBytes = missingWatermarkBytes.length;
+  missingWatermark.object = { body: missingWatermarkBytes, sha256: sha256(missingWatermarkBytes) };
+  await assert.rejects(
+    () => selectLatestBackupSet({
+      listings: [{ key: missingWatermark.key, sizeBytes: missingWatermark.sizeBytes }],
+      getObject: async () => missingWatermark.object
+    }),
+    /No structurally valid seven-target backup-set manifest/
+  );
 
   const mismatched = makeSet({ breakPairing: true });
   await assert.rejects(
