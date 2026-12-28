@@ -1,6 +1,6 @@
 # BalaBase Tigris Backup Storage
 
-BalaBase uses SQLite as its database engine and Tigris as an optional S3-compatible remote backup destination.
+BalaBase uses SQLite as its database engine and Tigris as an optional S3-compatible remote backup destination. The Node.js adapter uses the maintained AWS SDK for JavaScript S3 client so request signing, endpoint addressing, retries, and S3 response parsing are handled by the SDK rather than a locally implemented Signature V4 signer.
 
 ## Render environment variables
 
@@ -14,7 +14,7 @@ Configure these privately in the BalaBase staging service. Never paste credentia
 - \`BALABASE_TIGRIS_SECRET_ACCESS_KEY=[private secret access key]\`
 - \`BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED=false\` (default; enable only after reviewing retention policy and testing recovery)
 
-Use a bucket-scoped read-write key only. Do not grant account-wide administration.
+Use a bucket-scoped read-write key only. Do not grant account-wide administration. The adapter uses the SDK's standard virtual-hosted bucket addressing with the global Tigris endpoint; keep the endpoint as `https://t3.storage.dev` and region as `auto`. Do not manually change the endpoint to a bucket-specific hostname or enable path-style addressing unless a separately tested compatibility requirement is documented.
 
 ## Object layout
 
@@ -38,7 +38,7 @@ Each database target is backed up independently; these are not atomic cross-data
 
 ## Release verification
 
-Run `npm run test:tigris-object-storage` and `npm run test:tigris-remote-recovery` (both are included in `npm test`). Automated tests use synthetic SQLite files and mock object storage; they do not prove a live Tigris connection. Before enabling the provider in staging, run CI. Then perform a real upload, retrieve exact database and file-snapshot objects, compare their hashes, restore both into fresh isolated paths, validate the service against the restored datasets, and record measured recovery time. Provider configuration or a successful upload alone is not proof of recoverability.
+Run `npm run test:tigris-object-storage` and `npm run test:tigris-remote-recovery` (both are included in `npm test`). The object-storage tests inject a fake S3 client and validate command inputs, response normalization, pagination, error classification, and credential-safe diagnostics without contacting Tigris. Automated tests use synthetic SQLite files and mock object storage; they do not prove a live Tigris connection. Before enabling the provider in staging, run CI. Then perform a real upload, retrieve exact database and file-snapshot objects, compare their hashes, restore both into fresh isolated paths, validate the service against the restored datasets, and record measured recovery time. Provider configuration or a successful upload alone is not proof of recoverability.
 
 
 Upload-only S3-compatible providers remain supported while remote retention is disabled. List and delete capabilities are required only when `BALABASE_TIGRIS_REMOTE_RETENTION_ENABLED=true`.
