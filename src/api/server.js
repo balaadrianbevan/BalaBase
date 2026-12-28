@@ -82,6 +82,11 @@ import {
 } from "../storage/file-storage-quota.js";
 
 import {
+  PostgresFileMetadataStore,
+  PostgresFileStorageQuota
+} from "../storage/postgres-file-storage.js";
+
+import {
   createQuotaEnforcedFileStorage
 } from "../storage/file-storage-quota-integration.js";
 
@@ -356,24 +361,45 @@ console.log(
 
 if (configuredStorageProvider === "postgres") {
   console.warn(
-    "PostgreSQL currently backs only the core collections/records database. Authentication, sessions, projects, file metadata, quotas, migration audit, and file contents remain on their configured local stores; platform-wide durable-storage acceptance is not complete."
+    "PostgreSQL currently backs only the core collections/records database. Authentication, sessions, projects, migration audit, and file contents remain on their configured local stores; PostgreSQL file metadata and quota stores are enabled in non-production PostgreSQL mode. Platform-wide durable-storage acceptance is not complete."
   );
 }
 
 // FILE STORAGE
 
+const postgresFilePool =
+  configuredStorageProvider === "postgres"
+    ? databaseRuntime.provider.pool
+    : null;
+
+const postgresSchemaName =
+  process.env.BALABASE_POSTGRES_SCHEMA || "balabase";
+
+const postgresFileMetadataStore = postgresFilePool
+  ? new PostgresFileMetadataStore({
+      pool: postgresFilePool,
+      schemaName: postgresSchemaName
+    })
+  : null;
+
 const rawFileStorage =
   new BalaBaseFileStorage({
     databasePath: FILES_DATABASE_PATH,
-    storagePath: FILES_STORAGE_PATH
+    storagePath: FILES_STORAGE_PATH,
+    metadataStore: postgresFileMetadataStore
   });
 
 // FILE STORAGE QUOTAS
 
 const fileStorageQuota =
-  new BalaBaseFileStorageQuota({
-    databasePath: FILE_QUOTAS_DATABASE_PATH
-  });
+  postgresFilePool
+    ? new PostgresFileStorageQuota({
+        pool: postgresFilePool,
+        schemaName: postgresSchemaName
+      })
+    : new BalaBaseFileStorageQuota({
+        databasePath: FILE_QUOTAS_DATABASE_PATH
+      });
 
 const fileStorage =
   createQuotaEnforcedFileStorage({
