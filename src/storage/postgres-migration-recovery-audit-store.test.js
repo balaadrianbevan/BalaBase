@@ -16,7 +16,7 @@ test("Postgres audit store validates schema and uses append-only SQL",async()=>{
  const p=fakePool(),s=new PostgresDatabaseShardMigrationRecoveryAuditStore({pool:p});
  const result=await s.write({actorUserId:"actor",projectId:"project",resourceId:"migration",eventType:"DATABASE_SHARD_MIGRATION_PLAN",permission:"migration:plan",decision:"AUTHORIZED",metadata:{traceId:"trace-1"}});
  assert.equal(result,null);
- const insert=p.calls.find(x=>x.sql.includes("INSERT INTO"));
+ const insert=p.calls.find(x=>x.sql.includes("INSERT INTO")&&x.sql.includes("database_shard_migration_recovery_audit"));
  assert.ok(insert);assert.equal(insert.values[1],"actor");assert.equal(JSON.parse(insert.values[9]).traceId,"trace-1");
  assert.ok(p.calls.some(x=>x.sql.includes("BEFORE UPDATE OR DELETE")));
  assert.ok(p.calls.some(x=>x.sql.includes("CREATE TABLE IF NOT EXISTS")&&x.sql.includes("balabase_recovery_watermark")));
