@@ -11,6 +11,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 
 import {
@@ -50,15 +51,18 @@ test(
       connectionTimeoutMillis: 5000
     });
 
-    const adapter = new PostgresStorageAdapter({ pool });
+    const schemaName =
+      `balabase_test_${randomUUID().replaceAll("-", "")}`;
+
+    const adapter = new PostgresStorageAdapter({
+      pool,
+      schemaName
+    });
 
     t.after(async () => {
       try {
         await pool.query(
-          "DROP TABLE IF EXISTS database_records CASCADE"
-        );
-        await pool.query(
-          "DROP TABLE IF EXISTS database_collections CASCADE"
+          `DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`
         );
       } finally {
         await adapter.close();
@@ -154,7 +158,7 @@ test(
     );
 
     const rolledBack = await pool.query(
-      "SELECT id FROM database_collections WHERE user_id = $1 AND project_id = $2 AND name = $3",
+      `SELECT id FROM "${schemaName}"."database_collections" WHERE user_id = $1 AND project_id = $2 AND name = $3`,
       ["tenant-a", "project-a", "must-rollback"]
     );
 
