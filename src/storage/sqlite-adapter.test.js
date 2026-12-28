@@ -40,6 +40,24 @@ try {
     assert.equal(result.provider, "BalaBase SQLite");
   });
 
+  await test("Initialize committed-write watermark at sequence zero", async () => {
+    const watermark = adapter.getCommittedWriteWatermark();
+    assert.equal(watermark.sequence, 0);
+    assert.equal(watermark.lastTransactionId, null);
+    assert.equal(watermark.committedAt, null);
+  });
+
+  await test("Advance committed-write watermark for a successful storage write", async () => {
+    await adapter.createCollection("watermark-user", "watermark-project", {
+      name: "watermark_collection",
+      fields: []
+    });
+    const watermark = adapter.getCommittedWriteWatermark();
+    assert.equal(watermark.sequence, 1);
+    assert.ok(watermark.lastTransactionId);
+    assert.ok(Number.isFinite(Date.parse(watermark.committedAt)));
+  });
+
   await test("Create a database collection", async () => {
     const collection = await adapter.createCollection(
       "user-1",
