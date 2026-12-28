@@ -124,6 +124,12 @@ function verifiedRemoteHealthPayload() {
   const targets = Object.fromEntries(targetIds.map(id => [id, { remoteStorageVerified: true }]));
   const backupSetId = "123e4567-e89b-42d3-a456-426614174000";
   const manifestKey = "file-snapshots/snapshot-1/snapshot-manifest.json";
+  const fixtureProof = {
+    verified: true,
+    key: "file-snapshots/snapshot-1/file.bin",
+    sizeBytes: 24,
+    sha256: "b".repeat(64)
+  };
   return {
     success: true,
     service: "BalaBase",
@@ -142,10 +148,12 @@ function verifiedRemoteHealthPayload() {
         sha256: "a".repeat(64),
         targetCount: targetIds.length,
         consistency: { mode: "sequential-coordinated", atomicSnapshot: false },
+        fileSnapshot: { smokeFixture: fixtureProof }
       },
       fileContentsIncluded: true,
       fileSnapshot: {
         success: true,
+        smokeFixture: fixtureProof,
         totalBytes: 24,
         remoteSnapshot: {
           success: true,
@@ -174,6 +182,20 @@ test("passes only when all remote database and paired file backups are read-afte
   assert.equal(result.targetCount, 7);
   assert.equal(result.fileCount, 1);
   assert.equal(result.atomicSnapshot, false);
+});
+
+test("rejects a non-empty file snapshot when the exact staging fixture is absent", async () => {
+  const payload = verifiedRemoteHealthPayload();
+  delete payload.backups.latestBackupSet.fileSnapshot.smokeFixture;
+  delete payload.backups.fileSnapshot.smokeFixture;
+
+  await assert.rejects(
+    runRemoteBackupSmokeCheck("https://api.example.com", async () => ({
+      status: 200,
+      json: async () => payload
+    })),
+    /exact staging file-backup fixture/
+  );
 });
 
 test("allows the staging CI database-backup gate to report missing file proof without mislabeling it verified", async () => {
