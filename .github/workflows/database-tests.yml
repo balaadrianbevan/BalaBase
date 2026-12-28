@@ -2,7 +2,7 @@ name: BalaBase Database Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/phase1-measured-recovery-slo]
 
   pull_request:
     branches: [main]
