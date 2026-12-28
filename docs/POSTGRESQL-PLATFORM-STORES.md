@@ -25,3 +25,8 @@ A PostgreSQL connection is not itself proof of durable recovery. Production acce
 The database workflow now includes the measured-recovery branch and runs the PostgreSQL platform-store suite against its disposable PostgreSQL 16 service. Real-server coverage exercises user credentials and updates, hashed session lifecycle, project membership permissions, and project CRUD. Staging smoke checks are skipped on this feature branch because Render staging is not deployed from it.
 
 PostgreSQL BIGINT timestamps are converted to JavaScript numbers to preserve the existing SQLite store contract. Project creation waits for schema initialization before opening its transaction.
+
+
+## Authentication-service integration
+
+The authentication-system composition now accepts injected user, session and project stores while retaining SQLite defaults. Its health check awaits asynchronous providers and supports both the SQLite project-store health object and boolean health responses. A disposable PostgreSQL integration test exercises registration, login, trusted session validation, owner authorization, health checks and logout/revocation. This composition is verified in CI but is not yet activated by the live server.

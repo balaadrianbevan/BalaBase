@@ -16,3 +16,8 @@ test("PostgresProjectStore validates role input",async()=>{
  const s=new PostgresProjectStore({pool:pool()});
  await assert.rejects(()=>s.addMember("p1","owner","u1","admin"),e=>e.code==="INVALID_PROJECT_ROLE");
 });
+
+test("PostgresProjectStore exposes a successful asynchronous connection check",async()=>{
+ const s=new PostgresProjectStore({pool:pool()});
+ assert.equal(await s.checkConnection(),true);
+});

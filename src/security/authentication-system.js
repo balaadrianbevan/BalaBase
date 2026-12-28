@@ -110,17 +110,17 @@ export class BalaBaseAuthenticationSystem {
 
     try {
       // Independent user storage.
-      this.userStore = new SQLiteUserStore(
+      this.userStore = options.userStore || new SQLiteUserStore(
         userDatabase
       );
 
       // Independent session storage.
-      this.sessionStore = new SQLiteSessionStore(
+      this.sessionStore = options.sessionStore || new SQLiteSessionStore(
         sessionDatabase
       );
 
       // Independent project ownership and membership.
-      this.projectStore = new SQLiteProjectStore(
+      this.projectStore = options.projectStore || new SQLiteProjectStore(
         projectDatabase
       );
 
@@ -175,21 +175,23 @@ export class BalaBaseAuthenticationSystem {
   }
 
   async checkConnection() {
-    const usersConnected =
-      this.userStore.checkConnection();
+    const [usersConnected,sessionsConnected,projectsConnected] =
+      await Promise.all([
+        this.userStore.checkConnection(),
+        this.sessionStore.checkConnection(),
+        this.projectStore.checkConnection()
+      ]);
 
-    const sessionsConnected =
-      await this.sessionStore.checkConnection();
-
-    const projectsConnected =
-      this.projectStore.checkConnection();
+    const isHealthy = value =>
+      value === true ||
+      value?.success === true ||
+      value?.connected === true;
 
     return {
       success:
-        usersConnected === true &&
-        sessionsConnected === true &&
-        projectsConnected.success === true,
-
+        isHealthy(usersConnected) &&
+        isHealthy(sessionsConnected) &&
+        isHealthy(projectsConnected),
       users: usersConnected,
       sessions: sessionsConnected,
       projects: projectsConnected
