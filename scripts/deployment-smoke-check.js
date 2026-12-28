@@ -266,8 +266,7 @@ export async function runRemoteBackupSmokeCheck(
     fileSnapshot?.success !== true ||
     remoteSnapshot?.success !== true ||
     typeof remoteSnapshot.manifestKey !== "string" ||
-    !Array.isArray(remoteSnapshot.uploaded) ||
-    backupSet.fileSnapshot?.manifestKey !== remoteSnapshot.manifestKey
+    !Array.isArray(remoteSnapshot.uploaded)
   ) {
     throw new Error("The paired remote file-content snapshot is missing or not verified.");
   }

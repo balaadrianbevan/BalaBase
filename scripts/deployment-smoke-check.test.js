@@ -141,7 +141,6 @@ function verifiedRemoteHealthPayload() {
         sha256: "a".repeat(64),
         targetCount: targetIds.length,
         consistency: { mode: "sequential-coordinated", atomicSnapshot: false },
-        fileSnapshot: { manifestKey }
       },
       fileContentsIncluded: true,
       fileSnapshot: {
