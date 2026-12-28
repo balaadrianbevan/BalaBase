@@ -55,7 +55,7 @@ async function run() {
 
       assert.equal(
         storage.checkConnection().version,
-        "1.2.0"
+        "1.3.0"
       );
     });
 
