@@ -218,3 +218,30 @@ test("preserves other file storage methods", () => {
     [fixture.file]
   );
 });
+
+test("upload rollback cancels the reservation before queueing deletion without a quota release", async () => {
+  const fixture = createFixture();
+  fixture.quota.commitUpload = async id => {
+    fixture.calls.push(["commitUpload", id]);
+    throw new Error("Quota commit failed.");
+  };
+  fixture.fileStorage.deleteFile = async (...args) => {
+    fixture.calls.push(["deleteFile", args[3]]);
+    return { success: true, cleanupQueued: true };
+  };
+
+  await assert.rejects(
+    fixture.storage.upload({
+      ownerId: "owner-1",
+      projectId: "project-1",
+      filename: "document.txt",
+      data: Buffer.alloc(500)
+    }),
+    error => error.code === "UPLOAD_FINALIZATION_FAILED"
+  );
+
+  const cancelIndex = fixture.calls.findIndex(call => call[0] === "cancelUpload");
+  const deleteIndex = fixture.calls.findIndex(call => call[0] === "deleteFile");
+  assert.ok(cancelIndex >= 0 && deleteIndex > cancelIndex);
+  assert.deepEqual(fixture.calls[deleteIndex][1], { releaseQuota: false });
+});
