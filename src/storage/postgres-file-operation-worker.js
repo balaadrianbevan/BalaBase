@@ -31,7 +31,7 @@ export class PostgresFileOperationWorker {
         SET status='processing',attempts=jobs.attempts+1,lease_token=$3,
           lease_until=NOW()+($2::bigint * INTERVAL '1 millisecond')
         FROM candidates WHERE jobs.id=candidates.id
-        RETURNING jobs.id,jobs.owner_id,jobs.project_id,jobs.file_id,jobs.stored_name,jobs.size,jobs.attempts,jobs.lease_token`,
+        RETURNING jobs.id,jobs.owner_id,jobs.project_id,jobs.file_id,jobs.stored_name,jobs.size,jobs.release_quota,jobs.attempts,jobs.lease_token`,
       [this.batchSize,this.leaseMs,leaseToken]);
       await client.query("COMMIT");return result.rows;
     }catch(error){try{await client.query("ROLLBACK");}catch{}throw error;}
@@ -59,9 +59,11 @@ export class PostgresFileOperationWorker {
       const outcomes=await Promise.all(jobs.map(async job=>{
         try{
           await this.deleteStoredObject(job.stored_name);
-          const released=await this.quota.releaseStorage({ownerId:job.owner_id,projectId:job.project_id,
-            size:Number(job.size),operationId:job.id});
-          if(released?.success!==true)throw new Error("Idempotent quota release was not confirmed.");
+          if(job.release_quota!==false) {
+            const released=await this.quota.releaseStorage({ownerId:job.owner_id,projectId:job.project_id,
+              size:Number(job.size),operationId:job.id});
+            if(released?.success!==true)throw new Error("Idempotent quota release was not confirmed.");
+          }
           await this.complete(job);return "completed";
         }catch(error){await this.retry(job,error);return "failed";}
       }));

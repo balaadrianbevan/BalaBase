@@ -7,7 +7,7 @@ function fakePool(jobs){const updates=[];return{updates,async connect(){return{a
   throw new Error("Unexpected SQL: "+sql);},release(){}};},
   async query(sql,args=[]){updates.push({sql,args});return{rows:[],rowCount:1};}};}
 const makeJob=()=>({id:"op-1",owner_id:"owner",project_id:"project",file_id:"file",
-  stored_name:"123e4567-e89b-12d3-a456-426614174000.bin",size:"12"});
+  stored_name:"123e4567-e89b-12d3-a456-426614174000.bin",size:"12",release_quota:true});
 test("worker deletes bytes, idempotently releases quota, then completes the outbox item",async()=>{
   const calls=[],pool=fakePool([makeJob()]);
   const worker=new PostgresFileOperationWorker({pool,deleteStoredObject:async name=>calls.push(["delete",name]),
@@ -30,4 +30,12 @@ test("overlapping batches cannot process the same worker instance concurrently",
     quota:{async releaseStorage(){return{success:true};}}});
   const first=worker.processBatch();await Promise.resolve();
   assert.equal((await worker.processBatch()).skipped,true);release();await first;assert.equal(calls,1);await worker.close();
+});
+
+test("rollback deletion removes bytes without releasing an uncommitted reservation",async()=>{
+  const calls=[],pool=fakePool([{...makeJob(),release_quota:false}]);
+  const worker=new PostgresFileOperationWorker({pool,deleteStoredObject:async()=>calls.push("delete"),
+    quota:{async releaseStorage(){calls.push("quota");return{success:true};}}});
+  const result=await worker.processBatch();
+  assert.equal(result.completed,1);assert.deepEqual(calls,["delete"]);await worker.close();
 });

@@ -13,7 +13,7 @@ const TABLES = Object.freeze({
   project_file_usage: ["owner_id","project_id","used_bytes","used_files","reserved_bytes","reserved_files","updated_at"],
   owner_file_quotas: ["owner_id","max_bytes","max_files","updated_at"],
   file_upload_reservations: ["id","owner_id","project_id","size","created_at","expires_at"],
-  file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","status","attempts","available_at","lease_until","lease_token","last_error","created_at","completed_at"],
+  file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","release_quota","status","attempts","available_at","lease_until","lease_token","last_error","created_at","completed_at"],
   file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");

@@ -103,6 +103,7 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
         id TEXT PRIMARY KEY, operation_type TEXT NOT NULL CHECK(operation_type='delete_file'),
         owner_id TEXT NOT NULL, project_id TEXT NOT NULL, file_id TEXT NOT NULL,
         stored_name TEXT NOT NULL, size BIGINT NOT NULL CHECK(size>0),
+        release_quota BOOLEAN NOT NULL DEFAULT TRUE,
         status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','completed')),
         attempts INTEGER NOT NULL DEFAULT 0, available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         lease_until TIMESTAMPTZ, lease_token TEXT, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -110,6 +111,8 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       )`);
     await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
       ADD COLUMN IF NOT EXISTS lease_token TEXT`);
+    await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
+      ADD COLUMN IF NOT EXISTS release_quota BOOLEAN NOT NULL DEFAULT TRUE`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_operation_outbox_ready
       ON ${this.schema}."file_operation_outbox"(status,available_at,lease_until)`);
   }
@@ -146,7 +149,8 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
     [validId(ownerId,"owner ID"),validId(projectId,"project ID")]);
     return result.rows.map(mapFile);
   }
-  async deleteFile(ownerId, projectId, fileId) {
+  async deleteFile(ownerId, projectId, fileId, {releaseQuota=true}={}) {
+    if(typeof releaseQuota!=="boolean") throw new TypeError("releaseQuota must be a boolean.");
     await this.ensureSchema();
     return this.transaction(async client => {
       const result = await client.query(`DELETE FROM ${this.schema}."stored_files"
@@ -157,9 +161,9 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       if(!row) return {success:false};
       const operationId=randomUUID();
       await client.query(`INSERT INTO ${this.schema}."file_operation_outbox"
-        (id,operation_type,owner_id,project_id,file_id,stored_name,size)
-        VALUES($1,'delete_file',$2,$3,$4,$5,$6)`,
-      [operationId,row.owner_id,row.project_id,row.id,row.stored_name,Number(row.size)]);
+        (id,operation_type,owner_id,project_id,file_id,stored_name,size,release_quota)
+        VALUES($1,'delete_file',$2,$3,$4,$5,$6,$7)`,
+      [operationId,row.owner_id,row.project_id,row.id,row.stored_name,Number(row.size),releaseQuota]);
       return {success:true,operationId,cleanupQueued:true,storedName:row.stored_name,size:Number(row.size)};
     });
   }

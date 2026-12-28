@@ -341,7 +341,7 @@ export class BalaBaseFileStorage {
     };
   }
 
-  async deleteFile(ownerId, projectId, fileId) {
+  async deleteFile(ownerId, projectId, fileId, options = {}) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
     fileId = this.validateId(fileId, "file ID");
@@ -360,7 +360,7 @@ export class BalaBaseFileStorage {
     // Remove the metadata reference first. If remote deletion then fails,
     // the object is an unreferenced orphan rather than a broken live record.
     if (this.metadataStore) {
-      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
+      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId, options);
       if (!result.success) throw new Error("File metadata changed during deletion.");
       if (result.cleanupQueued === true) return result;
       throw new Error("PostgreSQL file deletion was not durably queued.");
