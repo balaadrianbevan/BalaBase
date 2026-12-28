@@ -88,10 +88,13 @@ and never deletes or modifies source SQLite files.
 
 `PostgresFileStorageBackupService` snapshots the five PostgreSQL file
 metadata/quota tables, verifies SHA-256 after object-storage upload, and can
-restore into a new isolated PostgreSQL schema. This is a component-level
-backup/restore test; it is not yet connected to the platform-wide backup-set
-manifest or the manual Tigris restore workflow. File bytes are not included in
-this PostgreSQL table snapshot.
+restore into a new isolated PostgreSQL schema. The platform backup suite now
+accepts this service as an optional dependency, re-verifies its remote object,
+and records the snapshot key, schema, size, and SHA-256 in the backup-set
+manifest. The isolated Tigris restore drill restores that snapshot into a fresh
+PostgreSQL schema when the selected backup set contains one. File bytes are
+not included in this PostgreSQL table snapshot; the SQLite file-content
+snapshot remains a separate object set.
 
 ## Verification
 
@@ -114,8 +117,7 @@ a hosting durability proof, or authorization to switch the staging service.
 
 - migration and reconciliation of all seven platform databases;
 - PostgreSQL-backed auth, session, project, and migration-audit stores;
-- wiring the PostgreSQL file-store snapshot into the platform backup-set
-  manifest and manual Tigris restore workflow;
+- activating PostgreSQL file metadata/quota backups in a live PostgreSQL runtime (the runtime guard remains enabled and no PostgreSQL instance is configured);
 - durable file-object storage integration (file bytes still use the local
   filesystem);
 - cross-store consistency and backup orchestration;
