@@ -263,10 +263,8 @@ const authenticationSystem =
 const configuredStorageProvider =
   process.env.BALABASE_STORAGE_PROVIDER || "sqlite";
 
-// Do not permit a partial PostgreSQL switch in production. The core
-// adapter is tested independently, but the platform backup/restore
-// pipeline still expects SQLite files and the other platform stores
-// have not yet been migrated.
+// Keep PostgreSQL runtime disabled until the complete platform data set,
+// file objects, and recovery pipeline can be switched as one verified unit.
 if (configuredStorageProvider === "postgres") {
   throw new Error(
     "PostgreSQL runtime activation is blocked in every environment until all platform stores, file objects, backup/restore, and isolated recovery verification are complete. The PostgreSQL adapters and migration tooling may be exercised only by their isolated tests and migration utilities."
