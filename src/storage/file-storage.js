@@ -307,7 +307,7 @@ export class BalaBaseFileStorage {
     const data = await readFile(path);
 
     return {
-      file: this.mapFile(row),
+      file: this.metadataStore ? {\n        id: row.id, ownerId: row.ownerId, projectId: row.projectId,\n        name: row.name, contentType: row.contentType,\n        size: row.size, createdAt: row.createdAt\n      } : this.mapFile(row),
       data
     };
   }
