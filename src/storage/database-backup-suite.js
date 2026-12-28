@@ -71,14 +71,45 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
     throw new Error("Remote file snapshot manifest is not paired to the metadata database backup.");
   }
 
+  const manifestFiles = Array.isArray(fileManifest.files) ? fileManifest.files : [];
+  const manifestUploads = fileManifest.uploadedFiles;
+  if (!Array.isArray(manifestUploads) ||
+      manifestFiles.length !== remoteSnapshot.uploaded.length ||
+      manifestUploads.length !== remoteSnapshot.uploaded.length) {
+    throw new Error("Remote file snapshot manifest entries do not match the uploaded file set.");
+  }
+
   for (const uploaded of remoteSnapshot.uploaded) {
     const object = await objectStorage.getObject({ key: uploaded.key });
     const bytes = Buffer.from(object.body);
     const sha256 = digest(bytes);
+    const storedName = uploaded.key.slice(("file-snapshots/" + fileManifest.snapshotId + "/").length);
+    const manifestFile = manifestFiles.find(file => file?.storedName === storedName);
+    const manifestUpload = manifestUploads.find(file => file?.key === uploaded.key);
     if (sha256 !== uploaded.sha256 || object.sha256 !== sha256 ||
-        bytes.length !== uploaded.sizeBytes) {
-      throw new Error("Remote file snapshot object read-after-write verification failed.");
+        bytes.length !== uploaded.sizeBytes ||
+        !manifestFile || manifestFile.sizeBytes !== uploaded.sizeBytes ||
+        manifestFile.sha256 !== uploaded.sha256 ||
+        !manifestUpload || manifestUpload.sizeBytes !== uploaded.sizeBytes ||
+        manifestUpload.sha256 !== uploaded.sha256) {
+      throw new Error("Remote file snapshot object or manifest failed read-after-write integrity verification.");
     }
+  }
+
+  const smokeFixture = snapshot.smokeFixture ?? null;
+  if (smokeFixture !== null &&
+      (smokeFixture.verified !== true ||
+       typeof smokeFixture.key !== "string" ||
+       !Number.isSafeInteger(smokeFixture.sizeBytes) ||
+       smokeFixture.sizeBytes < 1 ||
+       typeof smokeFixture.sha256 !== "string" ||
+       !/^[a-f0-9]{64}$/i.test(smokeFixture.sha256) ||
+       !remoteSnapshot.uploaded.some(file =>
+         file.key === smokeFixture.key &&
+         file.sizeBytes === smokeFixture.sizeBytes &&
+         file.sha256 === smokeFixture.sha256
+       ))) {
+    throw new Error("The staging file-backup fixture is not present in the verified remote file snapshot.");
   }
 
   const backupSetId = randomUUID();
@@ -101,7 +132,8 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
       databaseBackupKey: metadataBackup.key,
       databaseBackupSha256: metadataBackup.sha256,
       fileCount: fileManifest.fileCount,
-      totalBytes: fileManifest.totalBytes
+      totalBytes: fileManifest.totalBytes,
+      ...(smokeFixture ? { smokeFixture } : {})
     }
   };
   const key = "backup-sets/" + backupSetId + "/manifest.json";
@@ -218,6 +250,10 @@ export function createDatabaseBackupSuite(options = {}) {
           });
           latestBackupSet = backupSet;
           lastBackupSetError = null;
+          if (backupSet?.verified === true &&
+              typeof options.afterSuccessfulRun === "function") {
+            await options.afterSuccessfulRun({ backupSet, results });
+          }
         } catch (error) {
           lastBackupSetError = error instanceof Error ? error.message : "Backup-set publication failed.";
           errors["backup-set"] = lastBackupSetError;
