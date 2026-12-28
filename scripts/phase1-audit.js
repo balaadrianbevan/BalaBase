@@ -62,6 +62,15 @@ export function analyzePhase1Repository({ testPaths, scripts, engine, workflows 
     issues.push("The full npm test command must run the Phase 1 repository audit.");
   }
 
+  const migrationCommand = String(scripts["migrate:auth-platform:postgres"] || "");
+  const migrationTestCommand = String(scripts["test:postgres-auth-platform-migration"] || "");
+  if (!migrationCommand.includes("scripts/migrate-auth-platform-stores-to-postgres.js")) {
+    issues.push("The authentication/platform migration command must point to its existing script.");
+  }
+  if (!migrationTestCommand.includes("scripts/migrate-auth-platform-stores-to-postgres.test.js")) {
+    issues.push("The PostgreSQL authentication/platform migration test must be registered.");
+  }
+
   if (workflows) {
     const candidateBranch = "fix/phase1-measured-recovery-slo";
     const stagingBaseBranch = "fix/phase1-normalize-nested-module-paths";

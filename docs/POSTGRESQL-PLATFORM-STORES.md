@@ -40,3 +40,10 @@ A PostgreSQL append-only audit-store implementation now mirrors the SQLite audit
 ## Existing SQLite account/project data migration
 
 `npm run migrate:auth-platform:postgres` performs a read-only dry run for users, hashed sessions, projects, project memberships and migration recovery audit rows. Apply mode requires `--apply` and `BALABASE_MIGRATION_WRITES_PAUSED=true`; production additionally requires `BALABASE_ALLOW_STORAGE_MIGRATION=true`. The script opens SQLite sources read-only, checks integrity, copies in one PostgreSQL transaction, detects conflicting existing rows and verifies every migrated row. It is restartable and never deletes or modifies source data. Core database and file metadata/quota migration remain separate controlled migration paths.
+
+
+## Safe SQLite account/project migration
+
+Run `npm run migrate:auth-platform:postgres` first in dry-run mode. It reads the SQLite user, session, project and migration-audit databases without modifying them, validates SQLite integrity, initializes the destination schema, and reports source row counts. It does not copy rows unless `--apply` is supplied.
+
+Apply mode requires a confirmed write pause through `BALABASE_MIGRATION_WRITES_PAUSED=true`; production additionally requires `BALABASE_ALLOW_STORAGE_MIGRATION=true`. It copies in a single PostgreSQL transaction, preserves source files, detects conflicting existing IDs/unique values, and verifies each copied row. Re-running is idempotent for identical rows. Do not run apply mode against the live staging service until a durable destination is provisioned, backups are verified, and writes can be paused safely.

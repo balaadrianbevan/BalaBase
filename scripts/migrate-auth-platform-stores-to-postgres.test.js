@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {Pool} from "pg";
-import {migrateAuthPlatformStores} from "./migrate-auth-platform-stores.js";
+import {migrateAuthPlatformStores} from "./migrate-auth-platform-stores-to-postgres.js";
 
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
 const enabled=process.env.CI==="true"&&process.env.BALABASE_RUN_POSTGRES_INTEGRATION==="true"&&typeof connectionString==="string"&&connectionString.length>0;

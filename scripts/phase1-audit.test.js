@@ -8,7 +8,9 @@ import {
 const validScripts = {
   test: "npm run test:phase1:repository-audit && npm run audit:phase1",
   "test:phase1:repository-audit": "node scripts/phase1-audit.test.js",
-  "test:unit": "node src/example.test.js"
+  "test:unit": "node src/example.test.js",
+  "migrate:auth-platform:postgres": "node scripts/migrate-auth-platform-stores-to-postgres.js",
+  "test:postgres-auth-platform-migration": "node --test scripts/migrate-auth-platform-stores-to-postgres.test.js"
 };
 
 test("accepts registered tests and the supported Node.js runtime", () => {
@@ -100,4 +102,18 @@ test("rejects missing Stage 5 workflow coverage", () => {
   assert.ok(result.issues.some(issue => issue.includes("CodeQL")));
   assert.ok(result.issues.some(issue => issue.includes("Database CI")));
   assert.ok(result.issues.some(issue => issue.includes("Trusted staging E2E")));
+});
+
+test("requires the authentication/platform migration command and its test to point to real files", () => {
+  const result = analyzePhase1Repository({
+    testPaths: [],
+    scripts: {
+      ...validScripts,
+      "migrate:auth-platform:postgres": "node scripts/missing-migration.js",
+      "test:postgres-auth-platform-migration": "node --test scripts/missing-migration.test.js"
+    },
+    engine: ">=22.13.0"
+  });
+  assert.ok(result.issues.some(issue => issue.includes("migration command")));
+  assert.ok(result.issues.some(issue => issue.includes("migration test")));
 });
