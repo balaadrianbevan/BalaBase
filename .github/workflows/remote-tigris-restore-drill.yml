@@ -25,10 +25,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
         run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Test remote restore drill manifest validation
+        run: node scripts/remote-tigris-restore-drill-selection.test.js
 
       - name: Download and verify the latest real Tigris backup set in isolation
         env:
