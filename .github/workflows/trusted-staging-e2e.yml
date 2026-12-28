@@ -19,10 +19,10 @@ jobs:
     # It never checks out or executes code from the pull request head.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'push') &&
       github.event.workflow_run.head_branch == 'fix/phase1-normalize-nested-module-paths' &&
       github.event.workflow_run.repository.full_name == github.repository &&
-      github.event.workflow_run.pull_requests[0].head.repo.full_name == github.repository
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.pull_requests[0].head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
