@@ -86,6 +86,13 @@ export function analyzePhase1Repository({ testPaths, scripts, engine, workflows 
     if (!String(workflows.trustedStagingE2E || "").includes(candidateBranch)) {
       issues.push("Trusted staging E2E must evaluate the Stage 5 candidate after database CI.");
     }
+    if (
+      !String(workflows.databaseTests || "").includes("stage5-authenticated-e2e:") ||
+      !String(workflows.databaseTests || "").includes("needs: database-tests") ||
+      !String(workflows.databaseTests || "").includes("BALABASE_EXPECTED_COMMIT: ${{ github.sha }}")
+    ) {
+      issues.push("Stage 5 authenticated E2E must run after database CI with the exact pushed candidate SHA.");
+    }
   }
 
   return {

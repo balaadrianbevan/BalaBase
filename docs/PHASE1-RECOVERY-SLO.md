@@ -30,3 +30,8 @@ The drill must never claim production acceptance solely because the two elapsed-
 The staging E2E workflow is intentionally safe on a mismatched deployment: it must stop at the exact-commit health check before sending the test credentials or creating temporary resources. The candidate cannot pass staging acceptance until the staging service actually runs that candidate SHA.
 
 No production provider switch is permitted while any platform store or recovery dependency remains local/ephemeral. No paid service or resource is to be created as part of this work.
+
+
+## Stage 5 candidate authenticated E2E
+
+The candidate push workflow now runs the authenticated E2E job only after the database-test job succeeds. It checks out the trusted default-branch harness, not the candidate's test script, and pins the expected deployment to the exact pushed commit SHA. The harness performs the health/commit check before using E2E credentials or creating resources. A mismatched deployment therefore fails safely without sending credentials or mutating staging.

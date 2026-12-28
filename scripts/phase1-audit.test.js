@@ -117,3 +117,28 @@ test("requires the authentication/platform migration command and its test to poi
   assert.ok(result.issues.some(issue => issue.includes("migration command")));
   assert.ok(result.issues.some(issue => issue.includes("migration test")));
 });
+
+test("requires the Stage 5 authenticated E2E job to depend on database CI and pin the pushed SHA", () => {
+  const result = analyzePhase1Repository({
+    testPaths: [],
+    scripts: validScripts,
+    engine: ">=22.13.0",
+    workflows: {
+      codeql: "push: branches: [fix/phase1-measured-recovery-slo]",
+      databaseTests: "stage5-authenticated-e2e:\nneeds: database-tests\nBALABASE_EXPECTED_COMMIT: ${{ github.sha }}",
+      trustedStagingE2E: "head_branch == 'fix/phase1-measured-recovery-slo'"
+    }
+  });
+  assert.equal(result.passed, true);
+  const unsafe = analyzePhase1Repository({
+    testPaths: [],
+    scripts: validScripts,
+    engine: ">=22.13.0",
+    workflows: {
+      codeql: "push: branches: [fix/phase1-measured-recovery-slo]",
+      databaseTests: "stage5-authenticated-e2e:\nBALABASE_EXPECTED_COMMIT: main",
+      trustedStagingE2E: "head_branch == 'main'"
+    }
+  });
+  assert.ok(unsafe.issues.some(issue => issue.includes("authenticated E2E")));
+});
