@@ -165,20 +165,25 @@ test("6. fails closed when an external provider factory is not registered", () =
   );
 });
 
-test("7. requires explicit metadata for an external provider", () => {
+test("7. requires explicit metadata before creating an external provider", () => {
   const provider = createExternalProvider();
+  let factoryCalled = false;
 
   assert.throws(
     () => createStorageProvider({
       providerType: "postgres",
       providerFactories: {
-        postgres: () => provider
+        postgres: () => {
+          factoryCalled = true;
+          return provider;
+        }
       }
     }),
     error => error.code === "PROVIDER_METADATA_REQUIRED"
   );
 
-  assert.equal(provider.closed, true);
+  assert.equal(factoryCalled, false);
+  assert.equal(provider.closed, false);
 });
 
 test("8. rejects asynchronous provider factories in the synchronous runtime", () => {
