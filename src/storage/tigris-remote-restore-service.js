@@ -53,6 +53,10 @@ export class TigrisRemoteRestoreService {
     const remoteManifest = await this.objectStorage.getObject({ key: manifestKey });
     const manifestBytes = Buffer.from(remoteManifest.body);
     if (remoteManifest.sha256 !== digest(manifestBytes)) throw new Error("Remote file snapshot manifest checksum verification failed.");
+    if (options.expectedManifestSha256 !== undefined) {
+      if (typeof options.expectedManifestSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(options.expectedManifestSha256)) throw new TypeError("A trusted file snapshot manifest SHA-256 is required.");
+      if (digest(manifestBytes) !== options.expectedManifestSha256.toLowerCase()) throw new Error("Remote file snapshot manifest does not match the trusted backup-set SHA-256.");
+    }
     const maxManifestBytes = options.maxManifestBytes ?? 5 * 1024 * 1024;
     if (!Number.isSafeInteger(maxManifestBytes) || maxManifestBytes < 1 || manifestBytes.length > maxManifestBytes) throw new Error("Remote file snapshot manifest exceeds the permitted size.");
     let manifest;
