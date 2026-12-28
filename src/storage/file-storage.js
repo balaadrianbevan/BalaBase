@@ -324,55 +324,42 @@ export class BalaBaseFileStorage {
           WHERE id = ? AND owner_id = ? AND project_id = ?
         `).get(fileId, ownerId, projectId);
 
-    if (!row) {
-      return {
-        success: false
-      };
-    }
+    if (!row) return { success: false };
 
-    const path = this.getStoredPath(row.stored_name);
-
+    const path = this.getStoredPath(row.storedName || row.stored_name);
     await unlink(path).catch(error => {
-      if (error.code !== "ENOENT") {
-        throw error;
-      }
+      if (error.code !== "ENOENT") throw error;
     });
 
-    this.database.prepare(`
-      DELETE FROM stored_files
-      WHERE id = ?
-        AND owner_id = ?
-        AND project_id = ?
-    `).run(
-      fileId,
-      ownerId,
-      projectId
-    );
+    if (this.metadataStore) {
+      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
+      if (!result.success) throw new Error("File metadata changed during deletion.");
+    } else {
+      this.database.prepare(`
+        DELETE FROM stored_files
+        WHERE id = ? AND owner_id = ? AND project_id = ?
+      `).run(fileId, ownerId, projectId);
+    }
 
-    return {
-      success: true
-    };
+    return { success: true };
   }
 
-  checkConnection() {
+  async checkConnection() {
     try {
-      if (this.metadataStore) return this.metadataStore.checkConnection();\n      this.database.prepare("SELECT 1").get();
-
+      if (this.metadataStore) return await this.metadataStore.checkConnection();
+      this.database.prepare("SELECT 1").get();
       return {
         connected: true,
         provider: "BalaBase File Storage",
         version: "1.2.0"
       };
-
     } catch {
-      return {
-        connected: false,
-        provider: "BalaBase File Storage"
-      };
+      return { connected: false, provider: "BalaBase File Storage" };
     }
   }
 
-  close() {
+  async close() {
+    if (this.metadataStore) return;
     this.database.close();
   }
 }    if (this.metadataStore) {
