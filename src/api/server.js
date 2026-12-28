@@ -23,6 +23,8 @@
  */
 
 import { createServer } from "node:http";
+import { Pool } from "pg";
+import { PostgresStorageAdapter } from "../storage/postgres-adapter.js";
 import process from "node:process";
 import { createHash } from "node:crypto";
 
@@ -253,18 +255,89 @@ const authenticationSystem =
  * SQLite remains the initial supported provider.
  */
 
+const configuredStorageProvider =
+  process.env.BALABASE_STORAGE_PROVIDER || "sqlite";
+
+const providerFactories = {};
+
+let providerMetadata;
+
+if (configuredStorageProvider === "postgres") {
+  providerFactories.postgres = () => {
+    const connectionString =
+      process.env.BALABASE_POSTGRES_URL;
+
+    if (
+      typeof connectionString !== "string" ||
+      !connectionString.trim()
+    ) {
+      throw new Error(
+        "BALABASE_POSTGRES_URL is required when PostgreSQL storage is selected."
+      );
+    }
+
+    const poolMax = Number(
+      process.env.BALABASE_POSTGRES_POOL_MAX || 5
+    );
+
+    if (
+      !Number.isInteger(poolMax) ||
+      poolMax < 1 ||
+      poolMax > 20
+    ) {
+      throw new Error(
+        "BALABASE_POSTGRES_POOL_MAX must be an integer from 1 to 20."
+      );
+    }
+
+    const pool = new Pool({
+      connectionString,
+      max: poolMax,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
+      ssl: process.env.BALABASE_POSTGRES_SSL === "false"
+        ? false
+        : { rejectUnauthorized: true }
+    });
+
+    return new PostgresStorageAdapter({ pool });
+  };
+
+  providerMetadata = {
+    name: "BalaBase PostgreSQL Storage",
+    version: "1.0.0",
+    capabilities: {
+      transactions: true,
+      atomicBatch: false,
+      replication: false,
+      sharding: false,
+      snapshots: false,
+      durableWrites: false
+    }
+  };
+}
+
 const databaseRuntime =
   createDatabaseStorageRuntime({
-    providerType:
-      process.env.BALABASE_STORAGE_PROVIDER,
-
+    providerType: configuredStorageProvider,
     providerId:
       process.env.BALABASE_STORAGE_PROVIDER_ID,
-
-    databasePath: DATABASE_PATH
+    databasePath: DATABASE_PATH,
+    providerFactories,
+    providerMetadata
   });
 
 const database = databaseRuntime.database;
+
+console.log(
+  `Core database storage provider: ${configuredStorageProvider}`
+);
+
+if (configuredStorageProvider === "postgres") {
+  console.warn(
+    "PostgreSQL currently backs only the core collections/records database. Authentication, sessions, projects, file metadata, quotas, migration audit, and file contents remain on their configured local stores; platform-wide durable-storage acceptance is not complete."
+  );
+}
 
 // FILE STORAGE
 
