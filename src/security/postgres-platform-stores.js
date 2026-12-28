@@ -6,6 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { SessionStore } from "./session-store.js";
+import { runPostgresWriteTransaction } from "../storage/postgres-commit-ledger.js";
 
 function validatePool(pool) {
   if (!pool || typeof pool.query !== "function" ||
@@ -91,6 +92,7 @@ class PostgresStoreBase {
   constructor({pool,schemaName="balabase"}={}) {
     validatePool(pool);
     this.pool=pool;
+    this.schemaName=schemaName;
     this.schemaSql=schema(schemaName);
     this.ready=null;
     this.closed=false;
@@ -101,6 +103,10 @@ class PostgresStoreBase {
     return this.ready;
   }
   async query(sql,values=[]) { await this.ensureReady(); return this.pool.query(sql,values); }
+  async write(callback) {
+    await this.ensureReady();
+    return runPostgresWriteTransaction({pool:this.pool,schemaName:this.schemaName,callback});
+  }
   async initialize() { throw new Error("initialize() must be implemented."); }
   async checkConnection() {
     try { await this.query("SELECT 1 AS connected"); return true; }
@@ -118,10 +124,10 @@ export class PostgresUserStore extends PostgresStoreBase {
     const normalized=email(address); passwordHash(hash);
     const now=Date.now(), id=randomUUID();
     try {
-      const r=await this.query(`INSERT INTO ${this.schemaSql}."users"
+      const r=await this.write(client=>client.query(`INSERT INTO ${this.schemaSql}."users"
         (id,email,normalized_email,password_hash,status,created_at,updated_at)
         VALUES($1,$2,$3,$4,'active',$5,$5) RETURNING *`,
-        [id,address.trim(),normalized,hash,now]);
+        [id,address.trim(),normalized,hash,now]));
       return publicUser(r.rows[0]);
     } catch(error) {
       if(error.code==="23505") throw Object.assign(new Error("An account with this email already exists."),{code:"EMAIL_ALREADY_EXISTS"});
@@ -148,29 +154,29 @@ export class PostgresUserStore extends PostgresStoreBase {
   }
   async updatePasswordHash(id,hash) {
     requiredId(id,"user ID"); passwordHash(hash);
-    const r=await this.query(`UPDATE ${this.schemaSql}."users"
-      SET password_hash=$1,updated_at=$2 WHERE id=$3 RETURNING id`,[hash,Date.now(),id]);
+    const r=await this.write(client=>client.query(`UPDATE ${this.schemaSql}."users"
+      SET password_hash=$1,updated_at=$2 WHERE id=$3 RETURNING id`,[hash,Date.now(),id]));
     if(!r.rowCount) throw Object.assign(new Error("User account was not found."),{code:"USER_NOT_FOUND"});
     return this.getUserById(id);
   }
   async updateStatus(id,status) {
     requiredId(id,"user ID");
     if(!["active","disabled"].includes(status)) throw Object.assign(new Error("Invalid status."),{code:"INVALID_STATUS"});
-    const r=await this.query(`UPDATE ${this.schemaSql}."users"
-      SET status=$1,updated_at=$2 WHERE id=$3 RETURNING id`,[status,Date.now(),id]);
+    const r=await this.write(client=>client.query(`UPDATE ${this.schemaSql}."users"
+      SET status=$1,updated_at=$2 WHERE id=$3 RETURNING id`,[status,Date.now(),id]));
     if(!r.rowCount) throw Object.assign(new Error("User account was not found."),{code:"USER_NOT_FOUND"});
     return this.getUserById(id);
   }
   async verifyEmail(id) {
     requiredId(id,"user ID"); const now=Date.now();
-    const r=await this.query(`UPDATE ${this.schemaSql}."users"
-      SET email_verified_at=$1,updated_at=$1 WHERE id=$2 RETURNING id`,[now,id]);
+    const r=await this.write(client=>client.query(`UPDATE ${this.schemaSql}."users"
+      SET email_verified_at=$1,updated_at=$1 WHERE id=$2 RETURNING id`,[now,id]));
     if(!r.rowCount) throw Object.assign(new Error("User account was not found."),{code:"USER_NOT_FOUND"});
     return this.getUserById(id);
   }
   async deleteUser(id) {
     requiredId(id,"user ID");
-    const r=await this.query(`DELETE FROM ${this.schemaSql}."users" WHERE id=$1`,[id]);
+    const r=await this.write(client=>client.query(`DELETE FROM ${this.schemaSql}."users" WHERE id=$1`,[id]));
     return r.rowCount===1;
   }
 }
@@ -180,7 +186,8 @@ export class PostgresSessionStore extends SessionStore {
     super();
     validatePool(options.pool);
     this.pool=options.pool;
-    this.schemaSql=schema(options.schemaName);
+    this.schemaName=options.schemaName || "balabase";
+    this.schemaSql=schema(this.schemaName);
     this.ready=null; this.closed=false;
   }
   async ensureReady() {
@@ -199,14 +206,20 @@ export class PostgresSessionStore extends SessionStore {
     return this.ready;
   }
   async query(sql,values=[]) { await this.ensureReady(); return this.pool.query(sql,values); }
+  async write(callback) {
+    await this.ensureReady();
+    return runPostgresWriteTransaction({pool:this.pool,schemaName:this.schemaName,callback});
+  }
   async create(tokenHash,session) {
     if(typeof tokenHash!=="string"||! /^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError("Invalid session token hash.");
     requiredId(session?.userId,"user ID");
     const created=Date.parse(session.createdAt), expires=Date.parse(session.expiresAt);
     if(!Number.isFinite(created)||!Number.isFinite(expires)||expires<=created) throw new TypeError("Invalid session timestamps.");
-    await this.query(`DELETE FROM ${this.schemaSql}."sessions" WHERE expires_at <= NOW()`);
-    await this.query(`INSERT INTO ${this.schemaSql}."sessions"(token_hash,user_id,created_at,expires_at)
-      VALUES($1,$2,$3,$4)`,[tokenHash,session.userId,new Date(created).toISOString(),new Date(expires).toISOString()]);
+    await this.write(async client=>{
+      await client.query(`DELETE FROM ${this.schemaSql}."sessions" WHERE expires_at <= NOW()`);
+      await client.query(`INSERT INTO ${this.schemaSql}."sessions"(token_hash,user_id,created_at,expires_at)
+        VALUES($1,$2,$3,$4)`,[tokenHash,session.userId,new Date(created).toISOString(),new Date(expires).toISOString()]);
+    });
     return true;
   }
   async get(tokenHash) {
@@ -218,12 +231,12 @@ export class PostgresSessionStore extends SessionStore {
   }
   async delete(tokenHash) {
     if(typeof tokenHash!=="string"||! /^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError("Invalid session token hash.");
-    const r=await this.query(`DELETE FROM ${this.schemaSql}."sessions" WHERE token_hash=$1`,[tokenHash]);
+    const r=await this.write(client=>client.query(`DELETE FROM ${this.schemaSql}."sessions" WHERE token_hash=$1`,[tokenHash]));
     return r.rowCount>0;
   }
   async deleteAllForUser(userId) {
     requiredId(userId,"user ID");
-    await this.query(`DELETE FROM ${this.schemaSql}."sessions" WHERE user_id=$1`,[userId]);
+    await this.write(client=>client.query(`DELETE FROM ${this.schemaSql}."sessions" WHERE user_id=$1`,[userId]));
     return true;
   }
   async checkConnection() { try { await this.query("SELECT 1 AS connected"); return true; } catch { return false; } }
@@ -262,15 +275,11 @@ export class PostgresProjectStore extends PostgresStoreBase {
   async createProject({name,ownerUserId}={}) {
     requiredId(ownerUserId,"owner user ID");
     if(typeof name!=="string"||!name.trim()||name.trim().length>100) throw Object.assign(new Error("Invalid project name."),{code:"INVALID_PROJECT_NAME"});
-    await this.ensureReady();
-    const client=await this.pool.connect(), id=randomUUID(), now=Date.now();
-    try {
-      await client.query("BEGIN");
+    const id=randomUUID(), now=Date.now();
+    await this.write(async client=>{
       await client.query(`INSERT INTO ${this.schemaSql}."projects"(id,name,owner_user_id,created_at,updated_at) VALUES($1,$2,$3,$4,$4)`,[id,name.trim(),ownerUserId,now]);
       await client.query(`INSERT INTO ${this.schemaSql}."project_members"(project_id,user_id,role,created_at) VALUES($1,$2,'owner',$3)`,[id,ownerUserId,now]);
-      await client.query("COMMIT");
-    } catch(error) { try { await client.query("ROLLBACK"); } catch {} throw error; }
-    finally { client.release(); }
+    });
     return this.getProject(id);
   }
   async listProjectsByOwner(ownerUserId) {
@@ -291,8 +300,8 @@ export class PostgresProjectStore extends PostgresStoreBase {
     const p=await this.getProject(projectId);
     if(!p||p.owner_user_id!==ownerUserId) throw Object.assign(new Error("Project access denied."),{code:"PROJECT_ACCESS_DENIED"});
     if(memberUserId===ownerUserId) throw Object.assign(new Error("Owner is already a member."),{code:"OWNER_ALREADY_EXISTS"});
-    const r=await this.query(`INSERT INTO ${this.schemaSql}."project_members"(project_id,user_id,role,created_at)
-      VALUES($1,$2,$3,$4) RETURNING *`,[projectId,memberUserId,role,Date.now()]);
+    const r=await this.write(client=>client.query(`INSERT INTO ${this.schemaSql}."project_members"(project_id,user_id,role,created_at)
+      VALUES($1,$2,$3,$4) RETURNING *`,[projectId,memberUserId,role,Date.now()]));
     return memberRow(r.rows[0]);
   }
   async listMembers(projectId,requestingUserId) {
@@ -307,14 +316,14 @@ export class PostgresProjectStore extends PostgresStoreBase {
     const p=await this.getProject(projectId);
     if(!p||p.owner_user_id!==ownerUserId) throw Object.assign(new Error("Project access denied."),{code:"PROJECT_ACCESS_DENIED"});
     if(memberUserId===ownerUserId) throw Object.assign(new Error("Owner role is protected."),{code:"OWNER_ROLE_PROTECTED"});
-    const r=await this.query(`UPDATE ${this.schemaSql}."project_members" SET role=$1 WHERE project_id=$2 AND user_id=$3 RETURNING *`,[newRole,projectId,memberUserId]);
+    const r=await this.write(client=>client.query(`UPDATE ${this.schemaSql}."project_members" SET role=$1 WHERE project_id=$2 AND user_id=$3 RETURNING *`,[newRole,projectId,memberUserId]));
     if(!r.rowCount) throw Object.assign(new Error("Member not found."),{code:"MEMBER_NOT_FOUND"});
     return memberRow(r.rows[0]);
   }
   async removeMember(projectId,ownerUserId,memberUserId) {
     const p=await this.getProject(projectId);
     if(!p||p.owner_user_id!==ownerUserId||memberUserId===ownerUserId) throw Object.assign(new Error("Project access denied."),{code:"PROJECT_ACCESS_DENIED"});
-    const r=await this.query(`DELETE FROM ${this.schemaSql}."project_members" WHERE project_id=$1 AND user_id=$2`,[projectId,memberUserId]);
+    const r=await this.write(client=>client.query(`DELETE FROM ${this.schemaSql}."project_members" WHERE project_id=$1 AND user_id=$2`,[projectId,memberUserId]));
     if(!r.rowCount) throw Object.assign(new Error("Member not found."),{code:"MEMBER_NOT_FOUND"});
     return {success:true,projectId,userId:memberUserId};
   }
@@ -322,13 +331,13 @@ export class PostgresProjectStore extends PostgresStoreBase {
     if(typeof name!=="string"||!name.trim()||name.trim().length>100) throw Object.assign(new Error("Invalid project name."),{code:"INVALID_PROJECT_NAME"});
     const p=await this.getProject(projectId);
     if(!p||p.owner_user_id!==ownerUserId) throw Object.assign(new Error("Project access denied."),{code:"PROJECT_ACCESS_DENIED"});
-    await this.query(`UPDATE ${this.schemaSql}."projects" SET name=$1,updated_at=$2 WHERE id=$3`,[name.trim(),Date.now(),projectId]);
+    await this.write(client=>client.query(`UPDATE ${this.schemaSql}."projects" SET name=$1,updated_at=$2 WHERE id=$3`,[name.trim(),Date.now(),projectId]));
     return this.getProject(projectId);
   }
   async deleteProject(projectId,ownerUserId) {
     const p=await this.getProject(projectId);
     if(!p||p.owner_user_id!==ownerUserId) throw Object.assign(new Error("Project access denied."),{code:"PROJECT_ACCESS_DENIED"});
-    await this.query(`DELETE FROM ${this.schemaSql}."projects" WHERE id=$1`,[projectId]);
+    await this.write(client=>client.query(`DELETE FROM ${this.schemaSql}."projects" WHERE id=$1`,[projectId]));
     return {success:true,projectId};
   }
 }

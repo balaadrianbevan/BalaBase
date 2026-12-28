@@ -12,8 +12,11 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  const schemaName="bb_security_"+randomUUID().replaceAll("-","");
  const users=new PostgresUserStore({pool,schemaName}),sessions=new PostgresSessionStore({pool,schemaName}),projects=new PostgresProjectStore({pool,schemaName});
  t.after(async()=>{try{await pool.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);}finally{users.close();sessions.close();projects.close();await pool.end();}});
+ const readWatermark=async()=>Number((await pool.query(`SELECT committed_sequence FROM "${schemaName}"."balabase_recovery_watermark" WHERE singleton_id=1`)).rows[0].committed_sequence);
  const passwordHash="balabase-scrypt-v1$"+"a".repeat(32)+"$"+"b".repeat(128);
+ assert.equal(await readWatermark(),0);
  const user=await users.createUser({email:"Owner@Example.test",passwordHash});
+ assert.equal(await readWatermark(),1,"user creation must advance the shared commit ledger");
  assert.equal(typeof user.createdAt,"number");assert.equal(user.emailVerified,false);
  assert.equal((await users.getUserByEmail("owner@example.test")).id,user.id);
  assert.equal((await users.getCredentialByEmail("OWNER@example.test")).password_hash,passwordHash);
@@ -23,10 +26,12 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  await users.updatePasswordHash(user.id,"balabase-scrypt-v1$"+"c".repeat(32)+"$"+"d".repeat(128));
  const tokenHash="e".repeat(64);
  await sessions.create(tokenHash,{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
+ assert.equal(await readWatermark(),5,"user mutations and session creation must all be tracked");
  assert.equal((await sessions.get(tokenHash)).userId,user.id);assert.equal(await sessions.delete(tokenHash),true);assert.equal(await sessions.get(tokenHash),null);
  await sessions.create("f".repeat(64),{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
  await sessions.deleteAllForUser(user.id);assert.equal(await sessions.get("f".repeat(64)),null);
  const project=await projects.createProject({name:"Recovery test",ownerUserId:user.id});
+ assert.equal(await readWatermark(),10,"project creation must advance the same platform ledger");
  assert.equal(typeof project.created_at,"number");assert.equal((await projects.getProject(project.id)).owner_user_id,user.id);
  const member=await users.createUser({email:"member@example.test",passwordHash});
  assert.equal((await projects.addMember(project.id,user.id,member.id,"viewer")).role,"viewer");
