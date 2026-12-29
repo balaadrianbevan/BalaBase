@@ -16,9 +16,13 @@ test("PostgresUserStore creates schema and parameterized user rows",async()=>{
 });
 test("PostgresUserStore reports whether an account was deleted", async () => {
  const calls=[];
+ let sequence=0;
  const query=async(sql,values=[])=>{
   calls.push({sql,values});
   if(sql.includes('DELETE FROM')&&sql.includes('"users"')) return {rows:[],rowCount:1};
+  if(sql.includes("UPDATE")&&sql.includes("balabase_recovery_watermark")) {
+   return {rows:[{committed_sequence:++sequence,committed_at:new Date().toISOString()}],rowCount:1};
+  }
   return {rows:[],rowCount:1};
  };
  const p={query,connect:async()=>({query,release(){}})};
