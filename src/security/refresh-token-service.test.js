@@ -112,6 +112,26 @@ test("refresh rotation preserves device session identity and supports targeted r
   }
 });
 
+test("device revocation also invalidates legacy unbound refresh credentials for the same user", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-legacy-revoke-"));
+  const store = new SQLiteRefreshTokenStore(path.join(directory, "refresh.sqlite"));
+  const service = new BalaBaseRefreshTokenService({ store });
+  const targetSessionId = "123e4567-e89b-42d3-a456-426614174000";
+  const otherSessionId = "123e4567-e89b-42d3-a456-426614174001";
+  try {
+    const legacyUnbound = service.issue("refresh-legacy-user");
+    const targetBound = service.issue("refresh-legacy-user", targetSessionId);
+    const otherBound = service.issue("refresh-legacy-user", otherSessionId);
+    assert.equal(service.revokeForSession("refresh-legacy-user", targetSessionId), 2);
+    assert.throws(() => service.rotate(legacyUnbound.token), error => error.code === "INVALID_REFRESH_TOKEN");
+    assert.throws(() => service.rotate(targetBound.token), error => error.code === "INVALID_REFRESH_TOKEN");
+    assert.equal(service.rotate(otherBound.token).userId, "refresh-legacy-user");
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("rotated refresh token can be rebound to its replacement access session", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-rebind-"));
   const store = new SQLiteRefreshTokenStore(path.join(directory, "refresh.sqlite"));
