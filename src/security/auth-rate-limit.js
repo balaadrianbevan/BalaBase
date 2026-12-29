@@ -153,6 +153,27 @@ export class BalaBaseAuthRateLimit {
     };
   }
 
+  async checkAsync(request) {
+    const policy = this.getPolicy(request.url, request.method);
+    if (!policy) return { limited: false, policy: null };
+    const key = this.getClientKey(request, policy.path);
+    if (!key) return { limited: true, status: 503, message: "Request protection is unavailable." };
+    const result = await this.limiter.consume(key, {
+      windowMs: policy.windowMs,
+      maxRequests: policy.maxRequests
+    });
+    if (!result?.allowed) {
+      return {
+        limited: true,
+        status: result ? 429 : 503,
+        message: result ? "Too many requests. Please try again later." : "Request protection is unavailable.",
+        retryAfterMs: result?.retryAfterMs ?? 0,
+        resetAt: result?.resetAt
+      };
+    }
+    return { limited: false, policy, remaining: result.remaining, resetAt: result.resetAt };
+  }
+
   middleware(handler) {
     if (typeof handler !== "function") {
       throw new TypeError(
@@ -161,7 +182,7 @@ export class BalaBaseAuthRateLimit {
     }
 
     return async (request, response) => {
-      const result = this.check(request);
+      const result = await this.checkAsync(request);
 
       if (result.limited) {
         response.writeHead(result.status, {
