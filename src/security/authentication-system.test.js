@@ -118,6 +118,25 @@ async function runIntegrationTests() {
       assert.equal(revokedSession, null);
     });
 
+    system.close();
+    system = new BalaBaseAuthenticationSystem({
+      userDatabase: path.join(directory, "verified-users.sqlite"),
+      sessionDatabase: path.join(directory, "verified-sessions.sqlite"),
+      emailVerificationDatabase: path.join(directory, "verification.sqlite"),
+      emailVerificationDelivery: {
+        async sendEmailVerification() {
+          return { success: true };
+        }
+      }
+    });
+
+    const verificationHealth = await system.checkConnection();
+
+    test("Report optional email verification storage health", () => {
+      assert.equal(verificationHealth.emailVerification, true);
+      assert.equal(verificationHealth.success, true);
+    });
+
   } catch (error) {
     console.error("AUTHENTICATION INTEGRATION ERROR:");
     console.error(error);
