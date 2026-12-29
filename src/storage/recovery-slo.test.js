@@ -190,6 +190,47 @@ test("supports dynamically registered migration and shard databases", () => {
 });
 
 
+test("selects the true worst target before rounding sub-minute RPO values", () => {
+  const backupTargets = {
+    core: {
+      sequence: 0, committedAt: null, backupCreatedAt: "2026-12-29T00:00:00.000Z",
+      historyVersion: 1, historyCompleteFromSequence: 0
+    },
+    "file-metadata": {
+      sequence: 0, committedAt: null, backupCreatedAt: "2026-12-29T00:00:00.000Z",
+      historyVersion: 1, historyCompleteFromSequence: 0
+    }
+  };
+  const liveTargets = {
+    core: {
+      sequence: 0, committedAt: null, historyVersion: 1,
+      historyCompleteFromSequence: 0, eventCount: 0,
+      firstUnbackedWrite: { complete: true, firstWrite: null }
+    },
+    "file-metadata": {
+      sequence: 1, committedAt: "2026-12-29T00:00:00.019Z",
+      historyVersion: 1, historyCompleteFromSequence: 0, eventCount: 1,
+      firstUnbackedWrite: {
+        complete: true,
+        firstWrite: {
+          sequence: 1, transactionId: "metadata-write-1",
+          committedAt: "2026-12-29T00:00:00.019Z"
+        }
+      }
+    }
+  };
+  const result = measurePlatformCommittedWriteRpo({
+    backupTargets, liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:00:00.000Z",
+    measuredAt: "2026-12-29T00:00:00.020Z",
+    requiredTargets: ["core", "file-metadata"]
+  });
+  assert.equal(result.targets[0].rpoMinutes, 0);
+  assert.equal(result.targets[1].rpoMinutes, 0);
+  assert.equal(result.worstTargetId, "file-metadata");
+  assert.equal(result.sumOfPerStoreSequenceGaps, 1);
+});
+
 test("uses a conservative bound when durable event rows have a gap", () => {
   const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-metadata" });
   liveTargets["file-metadata"].eventCount = 2;
