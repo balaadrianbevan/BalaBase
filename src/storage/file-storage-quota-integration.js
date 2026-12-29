@@ -178,12 +178,19 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             target.database && quota.database === target.database &&
             typeof quota.deleteFileAndQueueCleanup === "function" &&
             typeof quota.queueOrphanCleanup === "function";
+          const atomicPostgres =
+            target.metadataStore &&
+            typeof target.metadataStore.schemaName === "string" &&
+            target.metadataStore.schemaName === quota.schemaName &&
+            typeof quota.commitUpload === "function";
 
           let uploadedFile;
 
           try {
             uploadedFile = await target.upload(
-              atomicSqlite ? { ...input, deferMetadataCommit: true } : input
+              atomicSqlite || atomicPostgres
+                ? { ...input, deferMetadataCommit: true }
+                : input
             );
 
             if (
@@ -207,7 +214,9 @@ export function createQuotaEnforcedFileStorage(options = {}) {
 
             const committed = await quota.commitUpload(
               reservationId,
-              atomicSqlite ? { fileMetadata: uploadedFile } : undefined
+              atomicSqlite || atomicPostgres
+                ? { fileMetadata: uploadedFile }
+                : undefined
             );
 
             if (committed?.success !== true) {
@@ -216,7 +225,7 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               );
             }
 
-            if (atomicSqlite) {
+            if (atomicSqlite || atomicPostgres) {
               return {
                 id: uploadedFile.id,
                 ownerId: uploadedFile.ownerId,
@@ -251,6 +260,17 @@ export function createQuotaEnforcedFileStorage(options = {}) {
                     "ORPHAN_CLEANUP_UNCONFIRMED"
                   );
                 }
+              }
+              await cancelReservation(quota, reservationId);
+            } else if (atomicPostgres && uploadedFile?.pendingMetadataCommit === true) {
+              try {
+                await target.deleteStoredObject(uploadedFile.storedName);
+              } catch {
+                throw new FileStorageQuotaIntegrationError(
+                  "Upload finalization failed and the unreferenced PostgreSQL-backed object could not be removed. Manual reconciliation is required.",
+                  503,
+                  "ORPHAN_CLEANUP_UNCONFIRMED"
+                );
               }
               await cancelReservation(quota, reservationId);
             } else if (uploadedFile?.id) {
