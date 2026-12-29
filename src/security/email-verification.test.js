@@ -22,7 +22,12 @@ const delivery = { async sendEmailVerification(message) { sent.push(message); } 
 const service = new BalaBaseEmailVerificationService({ userStore, verificationManager: manager, delivery });
 try {
   await test("Reject construction without a delivery adapter", async () => assert.throws(() => new BalaBaseEmailVerificationService({ userStore, verificationManager: manager }), /delivery service/));
-  await test("Reject malformed email addresses", async () => assert.throws(() => service.normalizeEmail("bad-address"), { code: "INVALID_EMAIL" }));
+  await test("Normalize valid email addresses", async () => assert.equal(service.normalizeEmail(" PERSON@EXAMPLE.TEST "), "person@example.test"));
+  await test("Reject malformed email addresses", async () => {
+    for (const value of ["bad-address", "person @example.test", "person@example .test", "person@@example.test"]) {
+      assert.throws(() => service.normalizeEmail(value), { code: "INVALID_EMAIL" });
+    }
+  });
   await test("Issue opaque challenge without exposing it publicly", async () => { const r = await service.requestVerification(" PERSON@EXAMPLE.TEST "); assert.equal(r.success, true); assert.equal(Object.hasOwn(r, "token"), false); assert.equal(sent.length, 1); assert.equal(sent[0].email, "person@example.test"); assert.equal(sent[0].token.length, 43); });
   await test("Persist only the token hash", async () => { const hash = manager.hashToken(sent[0].token); const row = store.db.prepare("SELECT token_hash FROM email_verification_tokens WHERE token_hash = ?").get(hash); assert.equal(row.token_hash, hash); assert.notEqual(row.token_hash, sent[0].token); });
   await test("Verify the account once", async () => { assert.deepEqual(await service.verifyEmail(sent[0].token), { success: true, alreadyVerified: false }); assert.equal(users.get("user-1").emailVerifiedAt, now); });
