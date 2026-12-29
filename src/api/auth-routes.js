@@ -505,18 +505,31 @@ export function createAuthenticationRoutes(
       // REGISTER
       if (route === "/api/auth/register") {
         const body = await readJSON(request);
-
-        const result =
-          await authenticationSystem.registration.register({
+        let result;
+        try {
+          result = await authenticationSystem.registration.register({
             email: body.email,
             password: body.password
           });
-        authenticationSystem.securityAudit?.record({ eventType: "auth.registration.succeeded", userId: result.user.id, details: { method: "password" } });
+        } catch (error) {
+          if (error.code !== "EMAIL_ALREADY_EXISTS") throw error;
+          // Match the successful registration response so this endpoint
+          // does not reveal whether an email address already has an account.
+          return sendJSON(response, 202, {
+            success: true,
+            message: "If this address can be registered, account setup can continue."
+          });
+        }
 
-        return sendJSON(response, 201, {
+        authenticationSystem.securityAudit?.record({
+          eventType: "auth.registration.succeeded",
+          userId: result.user.id,
+          details: { method: "password" }
+        });
+
+        return sendJSON(response, 202, {
           success: true,
-          message: result.message,
-          user: publicUser(result.user)
+          message: "If this address can be registered, account setup can continue."
         });
       }
 
