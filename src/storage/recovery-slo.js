@@ -115,22 +115,29 @@ export function measurePlatformCommittedWriteRpo({
     const backupCreatedAt = backup.backupCreatedAt
       ? parseWatermarkTimestamp(backup.backupCreatedAt, "backup " + targetId + ".backupCreatedAt")
       : backupSetAt;
-    const baselineAt = backup.sequence > 0
+    if (backupCreatedAt > backupSetAt) {
+      throw new RangeError("A target backup cannot be newer than its backup set for " + targetId + ".");
+    }
+    const backupCommitAt = backup.sequence > 0
       ? parseWatermarkTimestamp(backup.committedAt, "backup " + targetId + ".committedAt")
-      : backupCreatedAt;
-    if (baselineAt > backupSetAt) {
-      throw new RangeError("Backup watermark is newer than the backup set for " + targetId + ".");
+      : null;
+    if (backupCommitAt !== null && backupCommitAt > backupCreatedAt) {
+      throw new RangeError("Backup watermark commit is newer than its database snapshot for " + targetId + ".");
     }
     const liveAt = live.sequence > 0
       ? parseWatermarkTimestamp(live.committedAt, "live " + targetId + ".committedAt")
-      : measuredAtMs;
-    if (liveAt > measuredAtMs || liveAt < baselineAt) {
+      : null;
+    if (liveAt !== null && (liveAt > measuredAtMs ||
+        (backupCommitAt !== null && liveAt < backupCommitAt))) {
       throw new RangeError("Committed-write timestamps are inconsistent for " + targetId + ".");
     }
 
+    // Without a retained first-unbacked-commit timestamp, the safe bound is
+    // the elapsed time since this database snapshot, not the latest commit.
     const rpoMinutes = lostCommittedWrites === 0
       ? 0
-      : Number(((liveAt - baselineAt) / 60000).toFixed(3));
+      : Number(((measuredAtMs - backupCreatedAt) / 60000).toFixed(3));
+    const baselineAt = backupCreatedAt;
 
     targets.push(Object.freeze({
       targetId,
@@ -154,7 +161,8 @@ export function measurePlatformCommittedWriteRpo({
 
   return Object.freeze({
     measured: true,
-    measurementKind: "per_database_committed_write_timestamp_upper_bound",
+    measurementKind: "conservative_per_database_backup_age_upper_bound",
+    trueCommittedWriteRpoMeasured: false,
     measuredAt: new Date(measuredAtMs).toISOString(),
     targetMinutes,
     targetCount: targets.length,
