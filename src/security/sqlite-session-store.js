@@ -94,6 +94,26 @@ export class SQLiteSessionStore extends SessionStore {
       }
     }
 
+    // Backfill stable IDs for pre-device-management sessions so legacy
+    // sessions can be listed and individually revoked after the upgrade.
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const legacyRows = this.db.prepare(
+        "SELECT token_hash FROM sessions WHERE session_id IS NULL"
+      ).all();
+      const assignSessionId = this.db.prepare(
+        "UPDATE sessions SET session_id = ? WHERE token_hash = ? AND session_id IS NULL"
+      );
+      for (const row of legacyRows) {
+        assignSessionId.run(randomUUID(), row.token_hash);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch {}
+      this.db.close();
+      throw error;
+    }
+
     this.db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_session_id
       ON sessions(session_id)
