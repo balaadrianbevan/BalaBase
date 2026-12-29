@@ -116,6 +116,19 @@ export class SQLiteRefreshTokenStore {
     }
   }
 
+  bindTokenToSession(tokenHash, userId, sessionId) {
+    validateHash(tokenHash);
+    validateUserId(userId);
+    if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 64) {
+      throw new TypeError("A valid session ID is required.");
+    }
+    const result = this.db.prepare(`
+      UPDATE refresh_tokens SET session_id = ?
+      WHERE token_hash = ? AND user_id = ? AND used_at IS NULL AND revoked_at IS NULL
+    `).run(sessionId, tokenHash, userId);
+    return result.changes === 1;
+  }
+
   revokeToken(tokenHash, now = new Date().toISOString()) {
     validateHash(tokenHash);
     const timestamp = Date.parse(now);
