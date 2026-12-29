@@ -3,9 +3,9 @@ import { SQLiteSessionStore } from "./sqlite-session-store.js";
 
 const store = new SQLiteSessionStore(workerData.databasePath);
 parentPort.postMessage({ ready: true });
-parentPort.once("message", () => {
+parentPort.once("message", async () => {
   try {
-    const revoked = store.deleteBySessionId(workerData.userId, workerData.sessionId);
+    const revoked = await store.deleteBySessionId(workerData.userId, workerData.sessionId);
     parentPort.postMessage({ success: true, revoked });
   } catch (error) {
     parentPort.postMessage({ success: false, error: error.message });
