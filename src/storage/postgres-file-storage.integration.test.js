@@ -92,10 +92,13 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       assert.equal(duplicateRelease.alreadyReleased,true);
       assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,0);
       const protectedFiles=createQuotaEnforcedFileStorage({fileStorage:rawFiles,quota});
+      const watermarkBeforeAtomicUpload = await readWatermark();
       const uploaded=await protectedFiles.upload({
         ownerId:"file-owner",projectId:"file-project",filename:"pg-backed.txt",
         contentType:"text/plain",data:Buffer.from("PostgreSQL metadata")
       });
+      assert.equal(await readWatermark(),watermarkBeforeAtomicUpload+2,
+        "one reservation event and one combined metadata-plus-quota commit event are required");
       assert.equal(uploaded.name,"pg-backed.txt");
       assert.equal((await protectedFiles.listFiles("file-owner","file-project")).length,1);
       const downloaded=await protectedFiles.download("file-owner","file-project",uploaded.id);
@@ -173,6 +176,26 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     )).rows[0].outcome,"expired");
     await assert.rejects(()=>expiryQuota.commitUpload(expiring.reservationId),
       error=>error.code==="RESERVATION_NOT_FOUND");
+
+
+    const mismatchReservation = await quota.reserveUpload({
+      ownerId:"atomic-owner",projectId:"atomic-project",size:5
+    });
+    await assert.rejects(() => quota.commitUpload(
+      mismatchReservation.reservationId,
+      {fileMetadata:{
+        id:randomUUID(),ownerId:"different-owner",projectId:"atomic-project",
+        name:"mismatch.txt",storedName:`${randomUUID()}.bin`,
+        contentType:"text/plain",size:5,createdAt:new Date().toISOString()
+      }}
+    ), error => error.code === "FILE_RESERVATION_MISMATCH");
+    assert.equal((await pool.query(
+      `SELECT COUNT(*)::int AS count FROM "${schemaName}"."stored_files" WHERE owner_id=$1`,
+      ["different-owner"]
+    )).rows[0].count,0,"mismatched metadata must never become visible");
+    assert.equal((await quota.getUsage("atomic-owner","atomic-project")).reservedBytes,5,
+      "failed metadata-plus-quota transaction must preserve its reservation");
+    assert.equal((await quota.cancelUpload(mismatchReservation.reservationId)).success,true);
 
     await quota.reconcileProjectUsage({ownerId:"owner-a",projectId:"project-a",usedBytes:30,usedFiles:1});
     assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,30);
