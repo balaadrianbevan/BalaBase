@@ -197,7 +197,16 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,13);
+    assert.equal(snapshot.snapshot.tables.length,16);
+    assert.deepEqual(snapshot.snapshot.tables.map(table=>table.name),[
+      "database_collections","database_records","users","sessions","projects","project_members",
+      "stored_files","project_file_quotas","project_file_usage","owner_file_quotas",
+      "file_upload_reservations","file_upload_reservation_outcomes","file_operation_outbox",
+      "file_quota_releases","database_shard_migration_recovery_audit","balabase_recovery_watermark"
+    ]);
+    assert.equal(snapshot.snapshot.tables.find(table=>table.name==="database_collections").rows.length,0);
+    assert.equal(snapshot.snapshot.tables.find(table=>table.name==="database_records").rows.length,0);
+    assert.equal(snapshot.snapshot.tables.find(table=>table.name==="database_shard_migration_recovery_audit").rows.length,0);
     assert.ok(snapshot.snapshot.tables.some(table=>table.name==="file_upload_reservation_outcomes"));
     const sourceWatermark=await readWatermark();
     const snapshotWatermark=snapshot.snapshot.tables.find(table=>table.name==="balabase_recovery_watermark").rows[0];
