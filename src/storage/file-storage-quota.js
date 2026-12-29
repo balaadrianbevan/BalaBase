@@ -930,6 +930,42 @@ export class BalaBaseFileStorageQuota {
     }
   }
 
+  queueOrphanCleanup({ fileId, storedName, size, contentSha256 = null } = {}) {
+    fileId = this.validateId(fileId, "file ID");
+    size = this.validateSize(size);
+    if (typeof storedName !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bin$/i.test(storedName)) {
+      throw new FileStorageQuotaError("Invalid orphaned stored-object name.", "INVALID_STORED_NAME");
+    }
+    if (contentSha256 !== null &&
+        (typeof contentSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(contentSha256))) {
+      throw new FileStorageQuotaError("Invalid orphaned object checksum.", "INVALID_CONTENT_HASH");
+    }
+
+    const operationId = randomUUID();
+    const now = new Date().toISOString();
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      this.database.prepare(`
+        INSERT INTO file_storage_operations (
+          operation_id, operation_type, file_id, stored_name,
+          size, content_sha256, status, created_at, updated_at
+        ) VALUES (?, 'delete', ?, ?, ?, ?, 'pending_delete', ?, ?)
+      `).run(operationId, fileId, storedName, size, contentSha256, now, now);
+      this.database.prepare(`
+        INSERT INTO file_object_cleanup_outbox (
+          id, operation_id, stored_name, status, available_at, created_at
+        ) VALUES (?, ?, ?, 'pending', ?, ?)
+      `).run(randomUUID(), operationId, storedName, now, now);
+      this.recordCommittedWrite();
+      this.database.exec("COMMIT");
+      return { success: true, cleanupQueued: true, operationId };
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   deleteFileAndQueueCleanup({ ownerId, projectId, fileId } = {}) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
