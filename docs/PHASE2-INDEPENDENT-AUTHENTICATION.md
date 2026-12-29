@@ -22,7 +22,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
    - Revoke affected sessions after credential changes and recovery.
 3. Sessions and tokens
    - Define explicit session/device lifecycle and revocation.
-   - Rotating, hashed refresh tokens have persistent storage, atomic rotation, replay/family revocation, HTTP-only cookie delivery, and a refresh endpoint that creates a replacement 15-minute opaque server-side access session. Access credentials are 15-minute opaque server-side sessions; refresh credentials rotate for a 30-day family. This is a proprietary session protocol, not standards-based OAuth/OIDC.
+   - Rotating, hashed refresh tokens have persistent storage, atomic rotation, replay/family revocation, HTTP-only cookie delivery, and a refresh endpoint that creates a replacement 15-minute opaque server-side access session. Access credentials are 15-minute opaque server-side sessions; validation also caps the effective lifetime of legacy persisted sessions at 15 minutes, refresh credentials rotate for a 30-day family. This is a proprietary session protocol, not standards-based OAuth/OIDC.
    - Keep raw secrets out of persistent storage and logs.
 4. Multi-factor authentication
    - TOTP enrollment, confirmation, verification, recovery codes, and disablement are integrated into authenticated HTTP routes. MFA-enabled accounts must provide a valid TOTP or unused recovery code during password login. Secrets use AES-256-GCM and require explicit `BALABASE_MFA_ENCRYPTION_KEY` (64 hexadecimal characters); without it, MFA remains unavailable.
