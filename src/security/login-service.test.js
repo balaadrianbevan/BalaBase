@@ -150,7 +150,9 @@ async function runTests() {
       const mfaLogin = new BalaBaseLoginService(userStore, sessionManager, { mfaService });
       await assert.rejects(
         mfaLogin.login({ email: "login@example.com", password }),
-        error => error instanceof LoginError && error.code === "MFA_REQUIRED"
+        error => error instanceof LoginError &&
+          error.code === "MFA_REQUIRED" &&
+          error.userId === user.id
       );
       const result = await mfaLogin.login({
         email: "login@example.com",
