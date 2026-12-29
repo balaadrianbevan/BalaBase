@@ -54,7 +54,7 @@ test("measures platform-wide committed-write RPO across all seven stores", () =>
   });
   assert.equal(result.measured, true);
   assert.equal(result.targetCount, 7);
-  assert.equal(result.lostCommittedWrites, 3);
+  assert.equal(result.sumOfPerStoreSequenceGaps, 3);
   assert.equal(result.worstTargetId, "file-quotas");
   assert.equal(result.worstCaseRpoMinutes, 8);
   assert.equal(result.trueCommittedWriteRpoMeasured, false);
@@ -102,7 +102,7 @@ test("supports dynamically registered migration and shard databases", () => {
     requiredTargets: targetIds
   });
   assert.equal(result.targetCount, targetIds.length);
-  assert.equal(result.lostCommittedWrites, 0);
+  assert.equal(result.sumOfPerStoreSequenceGaps, 0);
   assert.equal(result.rpoTargetMet, true);
 });
 
