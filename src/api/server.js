@@ -709,6 +709,20 @@ const databaseBackupTargets = [
     id: "file-metadata",
     adapter: { database: rawFileStorage.database },
     sourcePath: FILES_DATABASE_PATH,
+    requiredTables: [
+      "stored_files",
+      "project_file_quotas",
+      "project_file_usage",
+      "owner_file_quotas",
+      "file_upload_reservations",
+      "file_upload_reservation_outcomes",
+      "file_storage_operations",
+      "file_object_cleanup_outbox",
+      "file_quota_releases",
+      "balabase_recovery_watermark",
+      "balabase_recovery_write_history_state",
+      "balabase_recovery_write_events"
+    ],
     afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
       const snapshot = await fileStorageBackupService.createSnapshot({
         databaseBackupPath: backup.backupPath,
