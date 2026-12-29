@@ -63,6 +63,13 @@ test("Recognize login endpoint", () => {
   assert.equal(policy.maxRequests, 5);
 });
 
+test("Preserve strict login policy when a query string is present", () => {
+  const protection = new BalaBaseAuthRateLimit();
+  const policy = protection.getPolicy("/api/auth/login?next=%2Fdashboard", "POST");
+  assert.equal(policy.maxRequests, AUTH_RATE_LIMITS.login.maxRequests);
+  assert.equal(policy.path, "/api/auth/login");
+});
+
 test("Apply explicit rate limits to all new security-sensitive auth endpoints", () => {
   const protection = new BalaBaseAuthRateLimit();
   for (const [route, method] of [
