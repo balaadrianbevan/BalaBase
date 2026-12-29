@@ -201,7 +201,7 @@ export function measurePlatformCommittedWriteRpo({
       liveSequence: live.sequence,
       lostCommittedWrites,
       firstUnbackedSequence: firstUnbackedWrite?.sequence ?? null,
-      firstUnbackedCommitAt: firstUnbackedWrite?.committedAt ?? null,
+      firstUnbackedWriteRecordedAt: firstUnbackedWrite?.committedAt ?? null,
       backupCreatedAt: new Date(backupCreatedAt).toISOString(),
       exact,
       measurementKind: targetMeasurementKind,
