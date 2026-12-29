@@ -82,7 +82,7 @@ test("concurrent device-session revocation across independent SQLite connections
         worker.postMessage("revoke");
       })));
       assert.deepEqual(outcomes.sort(), [false, true]);
-      assert.equal(seed.listForUser(userId).length, 0);
+      assert.equal((await seed.listForUser(userId)).length, 0);
     } finally {
       await Promise.all(workers.map(worker => worker.terminate().catch(() => {})));
     }
