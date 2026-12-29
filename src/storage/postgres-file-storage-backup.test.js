@@ -100,7 +100,6 @@ test("restore snapshot validator rejects a non-repeatable-read snapshot", () => 
         : []
     }))
   };
-  const { createHash } = await import("node:crypto");
   const sha256 = createHash("sha256").update(Buffer.from(JSON.stringify(snapshot))).digest("hex");
   assert.throws(() => validatePostgresFileStorageSnapshot(snapshot, sha256), /metadata is invalid/i);
 });
