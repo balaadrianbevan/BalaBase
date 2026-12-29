@@ -130,6 +130,25 @@ test("verification detects deletion of an externally anchored tail", async () =>
   }
 });
 
+test("anchoring refuses to overwrite a newer external checkpoint after local rollback", async () => {
+  const env = setup();
+  try {
+    env.auditStore.record({ eventType: "auth.login.succeeded", userId: "anchor-user" });
+    env.auditStore.record({ eventType: "auth.logout.succeeded", userId: "anchor-user" });
+    await env.coordinator.anchorLatest();
+    env.auditStore.db.prepare("DELETE FROM security_audit_events WHERE sequence_number = 2").run();
+    await assert.rejects(
+      () => env.coordinator.anchorLatest(),
+      error => error instanceof SecurityAuditAnchorError &&
+        error.code === "LOCAL_AUDIT_BEHIND_EXTERNAL_ANCHOR"
+    );
+    assert.equal(env.records.get(2).sequenceNumber, 2);
+  } finally {
+    env.auditStore.close();
+    rmSync(env.directory, { recursive: true, force: true });
+  }
+});
+
 test("verification detects a modified checkpoint even if the anchor provider is intact", async () => {
   const env = setup();
   try {
