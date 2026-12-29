@@ -752,11 +752,6 @@ const databaseBackupTargets = [
     }
   },
   {
-    id: "file-quotas",
-    adapter: { database: fileStorageQuota.database },
-    sourcePath: FILES_DATABASE_PATH
-  },
-  {
     id: "migration-audit",
     adapter: { database: migrationRecoveryAuditStore.database },
     sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
