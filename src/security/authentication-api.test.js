@@ -461,6 +461,24 @@ async function runTests() {
     });
 
     // Logout with both the access and refresh cookies.
+    const savedRefreshService = authenticationSystem.refreshTokens;
+    const priorOrderLength = revocationOrder.length;
+    authenticationSystem.refreshTokens = null;
+    const unavailableLogout = await request("/api/auth/logout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      },
+      body: JSON.stringify({})
+    });
+    authenticationSystem.refreshTokens = savedRefreshService;
+    test("Logout fails closed when refresh-token revocation is unavailable", () => {
+      assert.equal(unavailableLogout.status, 503);
+      assert.equal(revocationOrder.length, priorOrderLength);
+    });
+
     const logout = await request(
       "/api/auth/logout",
       {
