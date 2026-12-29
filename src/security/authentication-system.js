@@ -168,6 +168,7 @@ export class BalaBaseAuthenticationSystem {
     this.securityAuditAnchor = null;
     this.securityNotifications = null;
     this.passwordResetStore = null;
+    this.passwordResetManager = null;
     this.passwordReset = null;
     this.credentialManagement = null;
     this.renewSessionFromRefresh = null;
@@ -267,10 +268,22 @@ export class BalaBaseAuthenticationSystem {
       this.refreshTokens = new BalaBaseRefreshTokenService({
         store: this.refreshTokenStore
       });
+
+      // Prepare reset-token invalidation before constructing password-change
+      // management so every credential change can invalidate outstanding
+      // recovery challenges whenever reset delivery is enabled.
+      if (options.passwordResetDelivery) {
+        this.passwordResetStore = new SQLitePasswordResetStore(
+          options.passwordResetDatabase || "./data/balabase-password-resets.sqlite"
+        );
+        this.passwordResetManager = new BalaBasePasswordResetManager(this.passwordResetStore);
+      }
+
       this.credentialManagement = new BalaBaseCredentialManagementService({
         userStore: this.userStore,
         sessionManager: rawSessionManager,
         refreshTokenManager: this.refreshTokens,
+        resetManager: this.passwordResetManager,
         mfaService: this.mfa
       });
 
@@ -323,13 +336,9 @@ export class BalaBaseAuthenticationSystem {
       // Password recovery is enabled only with an explicitly
       // supplied trusted email-delivery adapter.
       if (options.passwordResetDelivery) {
-        this.passwordResetStore = new SQLitePasswordResetStore(
-          options.passwordResetDatabase || "./data/balabase-password-resets.sqlite"
-        );
-        const resetManager = new BalaBasePasswordResetManager(this.passwordResetStore);
         this.passwordReset = new BalaBasePasswordResetService({
           userStore: this.userStore,
-          resetManager,
+          resetManager: this.passwordResetManager,
           sessionManager: rawSessionManager,
           refreshTokenManager: this.refreshTokens,
           delivery: options.passwordResetDelivery
@@ -463,6 +472,7 @@ export class BalaBaseAuthenticationSystem {
       try { this.passwordResetStore.close(); } catch {}
       this.passwordResetStore = null;
     }
+    this.passwordResetManager = null;
 
     if (this.emailVerificationStore) {
       try {
