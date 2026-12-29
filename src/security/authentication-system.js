@@ -180,11 +180,14 @@ export class BalaBaseAuthenticationSystem {
           error.code = "INVALID_REFRESH_TOKEN";
           throw error;
         }
-        if (rotated.sessionId) {
-          await rawSessionManager.revokeSessionById(rotated.userId, rotated.sessionId);
-        }
         let session;
         try {
+          // Revoke the prior access session before creating its replacement.
+          // If any later step fails, revoke the newly rotated refresh token so
+          // an unreturned credential cannot remain usable.
+          if (rotated.sessionId) {
+            await rawSessionManager.revokeSessionById(rotated.userId, rotated.sessionId);
+          }
           session = await rawSessionManager.createSession(rotated.userId, {
             ...metadata,
             sessionId: rotated.sessionId || undefined
@@ -196,8 +199,10 @@ export class BalaBaseAuthenticationSystem {
           );
           if (!bound) throw new Error("Refresh-token session binding failed.");
         } catch (error) {
-          if (session?.token) await rawSessionManager.revokeSession(session.token);
-          this.refreshTokens.revoke(rotated.token);
+          if (session?.token) {
+            try { await rawSessionManager.revokeSession(session.token); } catch {}
+          }
+          try { this.refreshTokens.revoke(rotated.token); } catch {}
           throw error;
         }
         return { userId: rotated.userId, refreshToken: rotated.token, session };
