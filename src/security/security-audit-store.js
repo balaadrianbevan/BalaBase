@@ -172,6 +172,23 @@ export class SQLiteSecurityAuditStore {
     return { valid: true, checkedEvents: rows.length, firstInvalidSequence: null };
   }
 
+  getCheckpointAt(sequenceNumber) {
+    if (!Number.isSafeInteger(sequenceNumber) || sequenceNumber < 1) {
+      throw new TypeError("A positive audit sequence number is required.");
+    }
+    const row = this.db.prepare(
+      "SELECT sequence_number, event_hash FROM security_audit_events WHERE sequence_number = ?"
+    ).get(sequenceNumber);
+    return row ? { sequenceNumber: row.sequence_number, eventHash: row.event_hash } : null;
+  }
+
+  getLatestCheckpoint() {
+    const row = this.db.prepare(
+      "SELECT sequence_number, event_hash FROM security_audit_events ORDER BY sequence_number DESC LIMIT 1"
+    ).get();
+    return row ? { sequenceNumber: row.sequence_number, eventHash: row.event_hash } : null;
+  }
+
   listForUser(userId, limit = 50) {
     if (typeof userId !== "string" || !userId.trim()) throw new TypeError("A user ID is required.");
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new TypeError("Audit limit must be between 1 and 100.");
