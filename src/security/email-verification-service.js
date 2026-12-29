@@ -39,8 +39,10 @@ export class BalaBaseEmailVerificationService {
     }
     const user = await this.userStore.getUserById(challenge.userId);
     if (!user || user.status !== "active") throw new EmailVerificationServiceError("The verification link is invalid or expired.", "INVALID_OR_EXPIRED_VERIFICATION");
-    if (user.emailVerifiedAt || user.email_verified_at) return { success: true, alreadyVerified: true };
+    if (user.emailVerifiedAt || user.email_verified_at) {
+      return { success: true, alreadyVerified: true, userId: challenge.userId };
+    }
     await this.userStore.verifyEmail(challenge.userId);
-    return { success: true, alreadyVerified: false };
+    return { success: true, alreadyVerified: false, userId: challenge.userId };
   }
 }
