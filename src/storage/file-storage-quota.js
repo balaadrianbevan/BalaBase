@@ -426,8 +426,6 @@ export class BalaBaseFileStorageQuota {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
 
-    this.ensureUsage(ownerId, projectId);
-
     const row = this.database.prepare(`
       SELECT
         used_bytes, used_files, reserved_bytes, reserved_files, updated_at
@@ -435,19 +433,26 @@ export class BalaBaseFileStorageQuota {
       WHERE owner_id = ? AND project_id = ?
     `).get(ownerId, projectId);
 
+    const usage = row ?? {
+      used_bytes: 0,
+      used_files: 0,
+      reserved_bytes: 0,
+      reserved_files: 0,
+      updated_at: null
+    };
     const quota = this.getQuota(ownerId, projectId);
 
     return {
       ownerId,
       projectId,
-      usedBytes: row.used_bytes,
-      usedFiles: row.used_files,
-      reservedBytes: row.reserved_bytes,
-      reservedFiles: row.reserved_files,
-      used_bytes: row.used_bytes,
-      used_files: row.used_files,
-      reserved_bytes: row.reserved_bytes,
-      reserved_files: row.reserved_files,
+      usedBytes: usage.used_bytes,
+      usedFiles: usage.used_files,
+      reservedBytes: usage.reserved_bytes,
+      reservedFiles: usage.reserved_files,
+      used_bytes: usage.used_bytes,
+      used_files: usage.used_files,
+      reserved_bytes: usage.reserved_bytes,
+      reserved_files: usage.reserved_files,
       maxBytes: quota.maxBytes,
       maxFiles: quota.maxFiles,
       availableBytes: Math.max(
@@ -458,7 +463,7 @@ export class BalaBaseFileStorageQuota {
         0,
         quota.maxFiles - row.used_files - row.reserved_files
       ),
-      updatedAt: row.updated_at
+      updatedAt: usage.updated_at
     };
   }
 
