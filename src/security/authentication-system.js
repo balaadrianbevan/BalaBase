@@ -124,8 +124,6 @@ export class BalaBaseAuthenticationSystem {
     this.logout = null;
     this.emailVerificationStore = null;
     this.emailVerification = null;
-    this.mfa = null;
-    this.refreshTokens = null;
     this.mfaStore = null;
     this.mfa = null;
     this.refreshTokenStore = null;
@@ -258,6 +256,10 @@ export class BalaBaseAuthenticationSystem {
       this.emailVerificationStore
         ? this.emailVerificationStore.checkConnection()
         : null;
+    const mfaConnected = this.mfaStore ? this.mfaStore.checkConnection() : null;
+    const refreshTokensConnected = this.refreshTokenStore
+      ? this.refreshTokenStore.checkConnection()
+      : false;
 
     return {
       success:
@@ -265,7 +267,9 @@ export class BalaBaseAuthenticationSystem {
         sessionsConnected === true &&
         projectsConnected.success === true &&
         (emailVerificationConnected === null ||
-          emailVerificationConnected === true),
+          emailVerificationConnected === true) &&
+        (mfaConnected === null || mfaConnected === true) &&
+        refreshTokensConnected === true,
 
       users: usersConnected,
       sessions: sessionsConnected,
@@ -344,5 +348,7 @@ export class BalaBaseAuthenticationSystem {
     this.login = null;
     this.logout = null;
     this.emailVerification = null;
+    this.mfa = null;
+    this.refreshTokens = null;
   }
 }
