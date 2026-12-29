@@ -554,10 +554,15 @@ export function createAuthenticationRoutes(
         }
 
         const currentSession = await authenticationSystem.sessionManager.validateSession(token);
+        const refreshToken = getCookie(request, refreshCookieName(secureCookies));
+        // Invalidate the renewable credential first. If this fails, retain
+        // the access session rather than leaving a refresh token that could
+        // recreate a session after logout.
+        if (refreshToken && authenticationSystem.refreshTokens) {
+          authenticationSystem.refreshTokens.revoke(refreshToken);
+        }
         await authenticationSystem.logout.logout(token);
         if (currentSession) authenticationSystem.securityAudit?.record({ eventType: "auth.logout.succeeded", userId: currentSession.userId });
-        const refreshToken = getCookie(request, refreshCookieName(secureCookies));
-        if (refreshToken && authenticationSystem.refreshTokens) authenticationSystem.refreshTokens.revoke(refreshToken);
 
         clearSessionCookie(response, secureCookies);
         clearRefreshCookie(response, secureCookies);
