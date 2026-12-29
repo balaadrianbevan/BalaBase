@@ -9,6 +9,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createDatabaseBackupRuntime } from "./database-backup-runtime.js";
+import { POSTGRES_PLATFORM_SNAPSHOT_TABLES, validatePostgresPlatformSnapshotDocument } from "./postgres-platform-snapshot-contract.js";
 
 const TARGET_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const DEFAULT_REQUIRED_TABLES = Object.freeze({
@@ -21,24 +22,7 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
   "migration-audit": ["database_shard_migration_recovery_audit"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
-export const REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES = Object.freeze({
-  database_collections: ["id","user_id","project_id","name","description","fields_json","schema_version","database_version","created_at","updated_at"],
-  database_records: ["id","collection_id","user_id","project_id","data_json","created_at","updated_at"],
-  users: ["id","email","normalized_email","password_hash","status","email_verified_at","created_at","updated_at"],
-  sessions: ["token_hash","user_id","created_at","expires_at"],
-  projects: ["id","name","owner_user_id","created_at","updated_at"],
-  project_members: ["project_id","user_id","role","created_at"],
-  stored_files: ["id","owner_id","project_id","original_name","stored_name","content_type","size","created_at"],
-  project_file_quotas: ["owner_id","project_id","max_bytes","max_files","updated_at"],
-  project_file_usage: ["owner_id","project_id","used_bytes","used_files","reserved_bytes","reserved_files","updated_at"],
-  owner_file_quotas: ["owner_id","max_bytes","max_files","updated_at"],
-  file_upload_reservations: ["id","owner_id","project_id","size","created_at","expires_at"],
-  file_upload_reservation_outcomes: ["reservation_id","owner_id","project_id","size","outcome","resolved_at"],
-  file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","release_quota","reservation_id","status","attempts","available_at","lease_until","lease_token","last_error","created_at","completed_at"],
-  file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"],
-  database_shard_migration_recovery_audit: ["id","actor_user_id","project_id","resource_id","event_type","permission","decision","outcome","error_code","metadata_json","created_at"],
-  balabase_recovery_watermark: ["singleton_id","committed_sequence","last_transaction_id","committed_at"]
-});
+export const REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES = POSTGRES_PLATFORM_SNAPSHOT_TABLES;
 
 export function validatePostgresPlatformSnapshot(snapshotResult) {
   const snapshot = snapshotResult?.snapshot;
@@ -62,37 +46,7 @@ export function validatePostgresPlatformSnapshot(snapshotResult) {
     throw new Error("PostgreSQL platform snapshot metadata or serialized integrity is invalid.");
   }
 
-  const expectedNames = Object.keys(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES);
-  for (let index = 0; index < expectedNames.length; index++) {
-    const expectedName = expectedNames[index];
-    const table = snapshot.tables[index];
-    const expectedColumns = REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES[expectedName];
-    if (!table || table.name !== expectedName ||
-        !Array.isArray(table.columns) ||
-        table.columns.length !== expectedColumns.length ||
-        table.columns.some((column, columnIndex) => column !== expectedColumns[columnIndex]) ||
-        !Array.isArray(table.rows) ||
-        table.rows.some(row => !row || typeof row !== "object" ||
-          Array.isArray(row) ||
-          expectedColumns.some(column => !Object.hasOwn(row, column)))) {
-      throw new Error("PostgreSQL platform snapshot is incomplete or has an invalid table contract: " + expectedName);
-    }
-  }
-
-  const watermarkRows = snapshot.tables.at(-1).rows;
-  const watermark = watermarkRows[0];
-  const sequence = Number(watermark?.committed_sequence);
-  if (watermarkRows.length !== 1 ||
-      Number(watermark.singleton_id) !== 1 ||
-      !Number.isSafeInteger(sequence) || sequence < 0 ||
-      (sequence === 0 &&
-        (watermark.last_transaction_id !== null || watermark.committed_at !== null)) ||
-      (sequence > 0 &&
-        (typeof watermark.last_transaction_id !== "string" ||
-         !watermark.last_transaction_id ||
-         !Number.isFinite(Date.parse(watermark.committed_at))))) {
-    throw new Error("PostgreSQL platform snapshot is missing a valid committed-write watermark.");
-  }
+  validatePostgresPlatformSnapshotDocument(snapshot);
   return true;
 }
 
