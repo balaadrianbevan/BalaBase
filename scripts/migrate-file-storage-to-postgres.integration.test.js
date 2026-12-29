@@ -143,10 +143,3 @@ test("file-storage migration is dry-run first, applies atomically, verifies rows
     } finally { source.close(); }
     assert.equal(existsSync(join(storagePath, storedName)), true);
   });
-function requireFileExists(path) {
-  try { return Boolean((awaitableStat(path))); } catch { return false; }
-}
-function awaitableStat(path) {
-  // Synchronous existence check keeps this fixture independent of async teardown.
-  return (await import("node:fs")).existsSync(path);
-}
