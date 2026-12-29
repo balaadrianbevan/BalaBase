@@ -65,6 +65,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - `POST /api/auth/mfa/confirm` — authenticated enrollment confirmation; recovery codes are returned once.
 - `POST /api/auth/mfa/disable` — requires an existing second factor.
 - `POST /api/auth/refresh` — rotates the HTTP-only refresh cookie.
+- `POST /api/auth/password/change` — requires the current password and, for MFA-enabled accounts, a valid second factor; revokes all sessions and refresh-token families.
 - `POST /api/auth/password-reset/request` and `/confirm` — available only when a trusted reset-delivery adapter is injected.
 - Existing `/api/auth/sessions` routes list sessions and revoke a session owned by the authenticated user. Device metadata is persisted and each refresh-token family is bound to its device session.
 - `GET /api/auth/security-events` returns the authenticated account's recent security audit history only.
