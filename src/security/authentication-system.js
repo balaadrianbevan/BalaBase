@@ -33,6 +33,9 @@ import { BalaBaseMfaService } from "./mfa-service.js";
 import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
 import { BalaBaseRefreshTokenService } from "./refresh-token-service.js";
 import { SQLiteSecurityAuditStore } from "./security-audit-store.js";
+import { SQLitePasswordResetStore } from "./password-reset-store.js";
+import { BalaBasePasswordResetManager } from "./password-reset-manager.js";
+import { BalaBasePasswordResetService } from "./password-reset-service.js";
 
 import {
   BalaBaseProjectAuthorization
@@ -130,6 +133,8 @@ export class BalaBaseAuthenticationSystem {
     this.refreshTokenStore = null;
     this.refreshTokens = null;
     this.securityAudit = null;
+    this.passwordResetStore = null;
+    this.passwordReset = null;
 
     try {
       // Independent user storage.
@@ -213,6 +218,21 @@ export class BalaBaseAuthenticationSystem {
         new BalaBaseLogoutService(
           rawSessionManager
         );
+
+      // Password recovery is enabled only with an explicitly
+      // supplied trusted email-delivery adapter.
+      if (options.passwordResetDelivery) {
+        this.passwordResetStore = new SQLitePasswordResetStore(
+          options.passwordResetDatabase || "./data/balabase-password-resets.sqlite"
+        );
+        const resetManager = new BalaBasePasswordResetManager(this.passwordResetStore);
+        this.passwordReset = new BalaBasePasswordResetService({
+          userStore: this.userStore,
+          resetManager,
+          sessionManager: rawSessionManager,
+          delivery: options.passwordResetDelivery
+        });
+      }
 
       // Email verification is enabled only when a trusted
       // delivery adapter is explicitly supplied by the host.
@@ -336,6 +356,10 @@ export class BalaBaseAuthenticationSystem {
     if (this.securityAudit) {
       try { this.securityAudit.close(); } catch {}
       this.securityAudit = null;
+    }
+    if (this.passwordResetStore) {
+      try { this.passwordResetStore.close(); } catch {}
+      this.passwordResetStore = null;
     }
 
     if (this.emailVerificationStore) {
