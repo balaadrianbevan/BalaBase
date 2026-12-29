@@ -137,7 +137,6 @@ async function stopRestoredService(child) {
 async function main() {
   const accessKeyId = required("BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID");
   const secretAccessKey = required("BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY");
-  const postgresBackupEncryptionKey = required("BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY");
   const storage = new TigrisObjectStorage({
     endpoint: "https://t3.storage.dev",
     region: "auto",
@@ -206,6 +205,7 @@ async function main() {
 
     let postgresFileStorageResult = null;
     if (postgresSnapshotEntry !== null) {
+      const postgresBackupEncryptionKey = required("BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY");
       if (postgresSnapshotEntry.verified !== true || postgresSnapshotEntry.encrypted !== true ||
           typeof postgresSnapshotEntry.key !== "string" || typeof postgresSnapshotEntry.sourceSchema !== "string" ||
           typeof postgresSnapshotEntry.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(postgresSnapshotEntry.sha256) ||
