@@ -57,12 +57,19 @@ export class BalaBaseSecurityAuditAnchor {
     }
 
     const checkpoint = this.auditStore.getLatestCheckpoint();
+    const latestExternal = await this.anchorStore.getLatestImmutableAnchor();
     if (!checkpoint) {
+      if (latestExternal) {
+        validateCheckpoint(latestExternal);
+        throw new SecurityAuditAnchorError(
+          "The local audit database is empty but an external immutable anchor exists.",
+          "LOCAL_AUDIT_BEHIND_EXTERNAL_ANCHOR"
+        );
+      }
       return { anchored: false, reason: "NO_AUDIT_EVENTS" };
     }
     validateCheckpoint(checkpoint);
 
-    const latestExternal = await this.anchorStore.getLatestImmutableAnchor();
     if (latestExternal) {
       validateCheckpoint(latestExternal);
       if (latestExternal.sequenceNumber > checkpoint.sequenceNumber) {
