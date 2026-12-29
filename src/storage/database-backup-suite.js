@@ -86,7 +86,6 @@ async function publishBackupSet({
     throw new Error("The core backup is missing its committed-write recovery watermark.");
   }
 
-  const backupSetCreatedAt = new Date().toISOString();
   let committedWriteRpo = null;
   if (requiredPlatformTargetIds.length > 0) {
     const backupWatermarks = {};
@@ -107,6 +106,7 @@ async function publishBackupSet({
       };
       liveWatermarks[targetId] = readLiveWatermark(definition.adapter, targetId);
     }
+    const backupSetCreatedAt = new Date().toISOString();
     committedWriteRpo = measurePlatformCommittedWriteRpo({
       backupTargets: backupWatermarks,
       liveTargets: liveWatermarks,
@@ -186,7 +186,9 @@ async function publishBackupSet({
   }
 
   const backupSetId = randomUUID();
-  const completedAt = backupSetCreatedAt;
+  const completedAt = committedWriteRpo
+    ? committedWriteRpo.measuredAt
+    : new Date().toISOString();
   const manifest = {
     version: 1,
     backupSetId,
