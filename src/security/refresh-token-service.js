@@ -81,7 +81,8 @@ export class BalaBaseRefreshTokenService {
     return {
       token: nextToken,
       expiresAt: new Date(now + this.ttlMs).toISOString(),
-      userId: result.userId
+      userId: result.userId,
+      sessionId: result.sessionId
     };
   }
 
