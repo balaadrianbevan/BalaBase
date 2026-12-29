@@ -250,7 +250,7 @@ test("upload rollback cancels the reservation before queueing deletion without a
   const cancelIndex = fixture.calls.findIndex(call => call[0] === "cancelUpload");
   const deleteIndex = fixture.calls.findIndex(call => call[0] === "deleteFile");
   assert.ok(cancelIndex >= 0 && deleteIndex > cancelIndex);
-  assert.deepEqual(fixture.calls[deleteIndex][1], { releaseQuota: false });
+  assert.deepEqual(fixture.calls[deleteIndex][1], { reservationId: "reservation-1", releaseQuota: false });
 });
 
 
