@@ -6,6 +6,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
+import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
 
 const TABLES = Object.freeze({
   stored_files: ["id","owner_id","project_id","original_name","stored_name","content_type","size","created_at"],
@@ -15,7 +16,10 @@ const TABLES = Object.freeze({
   file_upload_reservations: ["id","owner_id","project_id","size","created_at","expires_at"],
   file_upload_reservation_outcomes: ["reservation_id","owner_id","project_id","size","outcome","resolved_at"],
   file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","release_quota","reservation_id","status","attempts","available_at","lease_until","lease_token","last_error","created_at","completed_at"],
-  file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"]
+  file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"],
+  balabase_recovery_watermark: ["singleton_id","committed_sequence","last_transaction_id","committed_at"],
+  balabase_recovery_write_history_state: ["singleton_id","complete_from_sequence","history_version"],
+  balabase_recovery_write_events: ["committed_sequence","transaction_id","committed_at"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const validSchema = value => typeof value==="string" && /^[a-z][a-z0-9_]{0,62}$/.test(value);
@@ -62,6 +66,7 @@ export class PostgresFileStorageBackupService {
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:this.schemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:this.schemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
+    await ensurePostgresCommitLedger({ pool: this.pool, schemaName: this.schemaName });
   }
   async createSnapshot({snapshotId=randomUUID()}={}) {
     if(typeof snapshotId!=="string"||!/^[a-f0-9-]{16,64}$/i.test(snapshotId))
@@ -148,6 +153,15 @@ export class PostgresFileStorageBackupService {
       for(const name of Object.keys(TABLES)){
         const count=(await client.query(`SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`)).rows[0].count;
         if(Number(count)!==0) throw new Error("Restore target schema is not empty: "+name);
+      }
+      // The initializer creates the singleton watermark and history baseline.
+      // Replace those rows with the exact snapshot state before restoring events.
+      for (const name of [
+        "balabase_recovery_write_events",
+        "balabase_recovery_write_history_state",
+        "balabase_recovery_watermark"
+      ]) {
+        await client.query(`DELETE FROM ${target}.${identifier(name)}`);
       }
       for(const {name,rows} of snapshot.tables){
         const columns=TABLES[name];
