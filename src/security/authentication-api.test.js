@@ -147,7 +147,7 @@ async function runTests() {
     },
     sessionAdministration: {
       async listSessionsForUser() { return []; },
-      async revokeSessionById() { revocationOrder.push("access-session"); return true; },
+      async revokeSessionById() { revocationOrder.push("access-session"); activeToken = null; return true; },
       async revokeAllSessionsForUser() { revocationOrder.push("all-access-sessions"); activeToken = null; return true; }
     },
     securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; }, listForUser(userId) { assert.equal(userId, user.id); return auditEvents; } },
@@ -392,6 +392,45 @@ async function runTests() {
         loginBody.sessionToken,
         undefined
       );
+    });
+
+    const auditRecordBeforeRefresh = authenticationSystem.securityAudit.record;
+    authenticationSystem.securityAudit.record = () => {
+      throw new Error("simulated audit database outage");
+    };
+    const auditFailedRefresh = await request("/api/auth/refresh", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      },
+      body: JSON.stringify({})
+    });
+    authenticationSystem.securityAudit.record = auditRecordBeforeRefresh;
+    const failedRefreshCookies = auditFailedRefresh.headers.get("set-cookie") || "";
+    test("Revoke renewed credentials when refresh audit persistence fails", () => {
+      assert.equal(auditFailedRefresh.status, 500);
+      assert.equal(activeToken, null);
+      assert.equal(activeRefreshToken, null);
+      assert.match(failedRefreshCookies, /Max-Age=0/);
+    });
+
+    const replacementLogin = await request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000"
+      },
+      body: JSON.stringify({
+        email: user.email,
+        password: "BalaBase-Test-2026!"
+      })
+    });
+    cookie = replacementLogin.headers.get("set-cookie");
+    test("Allow a clean login after failed refresh cleanup", () => {
+      assert.equal(replacementLogin.status, 200);
+      assert.ok(cookie);
     });
 
     // Refresh-token rotation
