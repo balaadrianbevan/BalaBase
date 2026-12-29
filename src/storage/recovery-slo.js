@@ -115,6 +115,7 @@ export function measurePlatformCommittedWriteRpo({
   }
 
   const targets = [];
+  const targetRpoMilliseconds = [];
   for (const targetId of requiredTargets) {
     const backup = validateWatermark(backupTargets[targetId], "backup " + targetId);
     const live = validateWatermark(liveTargets[targetId], "live " + targetId);
@@ -156,6 +157,7 @@ export function measurePlatformCommittedWriteRpo({
     const firstUnbackedHistory = live.firstUnbackedWrite ?? null;
     const firstUnbackedWrite = firstUnbackedHistory?.firstWrite ?? null;
     let exact = lostCommittedWrites === 0;
+    let rpoMilliseconds = 0;
     let rpoMinutes = 0;
     let targetMeasurementKind = "no_unbacked_committed_writes";
 
@@ -180,7 +182,8 @@ export function measurePlatformCommittedWriteRpo({
         if (firstAt < backupCreatedAt) {
           throw new RangeError("The first unbacked committed-write timestamp predates the database snapshot for " + targetId + ".");
         }
-        rpoMinutes = Number(((measuredAtMs - firstAt) / 60000).toFixed(3));
+        rpoMilliseconds = measuredAtMs - firstAt;
+        rpoMinutes = Number((rpoMilliseconds / 60000).toFixed(3));
         // SQLite records this event inside the transaction before COMMIT.
         // It proves event order, but its timestamp precedes the physical commit;
         // elapsed time from it is therefore a conservative upper bound, not
@@ -188,13 +191,15 @@ export function measurePlatformCommittedWriteRpo({
         exact = false;
         targetMeasurementKind = "conservative_first_unbacked_write_record_time_upper_bound";
       } else {
-        rpoMinutes = Number(((measuredAtMs - backupCreatedAt) / 60000).toFixed(3));
+        rpoMilliseconds = measuredAtMs - backupCreatedAt;
+        rpoMinutes = Number((rpoMilliseconds / 60000).toFixed(3));
         targetMeasurementKind = "conservative_backup_age_upper_bound";
       }
     } else if (firstUnbackedWrite !== null || Number(live.eventCount) !== 0) {
       throw new Error("Unexpected unbacked commit event for " + targetId + ".");
     }
 
+    targetRpoMilliseconds.push(rpoMilliseconds);
     targets.push(Object.freeze({
       targetId,
       backupSequence: backup.sequence,
@@ -209,9 +214,16 @@ export function measurePlatformCommittedWriteRpo({
     }));
   }
 
-  const worst = targets.reduce((current, item) =>
-    item.rpoMinutes > current.rpoMinutes ? item : current
-  , targets[0]);
+  // Select the true maximum before display rounding. Sub-millisecond or
+  // short-lived differences can both display as 0.000 minutes; comparing
+  // rounded values would incorrectly leave the first registered target as
+  // the "worst" target even when a later target has unbacked writes.
+  const worstIndex = targetRpoMilliseconds.reduce(
+    (current, value, index) =>
+      value > targetRpoMilliseconds[current] ? index : current,
+    0
+  );
+  const worst = targets[worstIndex];
   const sumOfPerStoreSequenceGaps = targets.reduce((sum, item) =>
     sum + item.lostCommittedWrites, 0
   );
