@@ -88,3 +88,6 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 Phase 2 is complete only when registration, email verification, password login, MFA, access/refresh-token lifecycle, password reset, account recovery, session/device revocation, audit events, rate limiting, and migration/restore behavior pass unit, integration, concurrency, and security tests on the exact final commit. Independent security review remains a separate acceptance gate.
 
 - Device-session deletion is now tested under two simultaneous independent SQLite connections; exactly one worker can revoke the session. This verifies the store-level revocation race, not atomic coordination across the separate session and refresh-token databases.
+
+
+- A PostgreSQL-backed fixed-window rate-limit adapter has been added. Its atomic `INSERT ... ON CONFLICT` counter update is designed for multiple application instances sharing one PostgreSQL database; keys are SHA-256 hashed and expired counters can be pruned. It accepts a host-owned PostgreSQL query pool and is deliberately not wired into the current synchronous HTTP middleware or production server. Multi-host rate limiting therefore remains unaccepted until an async middleware/runtime integration and real concurrent PostgreSQL integration tests are completed.
