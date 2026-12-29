@@ -16,6 +16,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 
 import {
   BalaBaseAuthenticationSystem
@@ -281,6 +284,67 @@ async function runIntegrationTests() {
     } finally {
       peerSystem.close();
     }
+
+    const processLogin = await system.login.login({ email, password });
+    const processRefresh = system.refreshTokens.issue(
+      registration.user.id,
+      processLogin.session.sessionId
+    );
+    const workerPath = fileURLToPath(
+      new URL("./authentication-system-refresh-worker.js", import.meta.url)
+    );
+    const workerEnvironment = {
+      ...process.env,
+      BALABASE_AUTH_WORKER_CONFIG: JSON.stringify(databasePaths),
+      BALABASE_AUTH_WORKER_TOKEN: processRefresh.token
+    };
+    const childWorkers = [
+      fork(workerPath, [], { env: workerEnvironment, stdio: ["ignore", "ignore", "ignore", "ipc"] }),
+      fork(workerPath, [], { env: workerEnvironment, stdio: ["ignore", "ignore", "ignore", "ipc"] })
+    ];
+    let processOutcomes;
+    try {
+      const readiness = await Promise.all(childWorkers.map(async child => {
+        const [message] = await once(child, "message");
+        if (!message.ready) throw new Error(message.error || "Refresh worker failed to initialize.");
+        return true;
+      }));
+      assert.equal(readiness.length, 2);
+      const pendingOutcomes = childWorkers.map(async child => {
+        const messagePromise = once(child, "message");
+        const exitPromise = once(child, "exit");
+        child.send({ type: "renew" });
+        const [message] = await messagePromise;
+        const [exitCode] = await exitPromise;
+        if (exitCode !== 0) throw new Error("Authentication refresh worker exited unexpectedly.");
+        return message;
+      });
+      processOutcomes = await Promise.all(pendingOutcomes);
+    } finally {
+      for (const child of childWorkers) {
+        if (child.exitCode === null && child.signalCode === null) child.kill();
+      }
+    }
+    test("Independent Node.js processes detect competing refresh-token reuse", () => {
+      assert.equal(processOutcomes.length, 2);
+      assert.equal(
+        processOutcomes.some(result =>
+          result.status === "rejected" &&
+          result.code === "REFRESH_TOKEN_REPLAY_DETECTED"
+        ),
+        true
+      );
+    });
+    await system.refreshTokens.revokeAllForUser(registration.user.id);
+    await system.sessionAdministration.revokeAllSessionsForUser(registration.user.id);
+    const processRaceSessions = await system.sessionAdministration.listSessionsForUser(registration.user.id);
+    const processRaceRefreshTokens = system.refreshTokenStore.db.prepare(
+      "SELECT COUNT(*) AS count FROM refresh_tokens WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL"
+    ).get(registration.user.id).count;
+    test("Cross-process replay containment leaves no active session or refresh credential", () => {
+      assert.equal(processRaceSessions.length, 0);
+      assert.equal(processRaceRefreshTokens, 0);
+    });
 
     system.close();
     system = new BalaBaseAuthenticationSystem({
