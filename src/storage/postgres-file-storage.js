@@ -339,8 +339,23 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
     },owner_id);
     return {success:true,expiredReservations:count,cleanedReservations:count};
   }
-  async commitUpload(reservationId) {
+  async commitUpload(reservationId, options = {}) {
     reservationId=validId(reservationId,"reservation ID"); await this.ensureSchema();
+    const fileMetadata = options?.fileMetadata ?? null;
+    if (fileMetadata !== null) {
+      if (typeof fileMetadata !== "object" || Array.isArray(fileMetadata) ||
+          typeof fileMetadata.id !== "string" || !fileMetadata.id.trim() ||
+          typeof fileMetadata.ownerId !== "string" || !fileMetadata.ownerId.trim() ||
+          typeof fileMetadata.projectId !== "string" || !fileMetadata.projectId.trim() ||
+          typeof fileMetadata.name !== "string" || !fileMetadata.name.trim() ||
+          typeof fileMetadata.storedName !== "string" || !fileMetadata.storedName.trim() ||
+          typeof fileMetadata.contentType !== "string" ||
+          !Number.isSafeInteger(fileMetadata.size) || fileMetadata.size < 1 ||
+          typeof fileMetadata.createdAt !== "string" ||
+          !Number.isFinite(Date.parse(fileMetadata.createdAt))) {
+        throw new FileStorageQuotaError("Pending file metadata is invalid.", "INVALID_FILE_METADATA");
+      }
+    }
     const found=(await this.pool.query(`SELECT owner_id FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId])).rows[0];
     if(!found) {
       const prior=(await this.pool.query(`SELECT outcome,owner_id,project_id,size FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
@@ -356,7 +371,20 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
         throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
       }
       if(new Date(r.expires_at).getTime()<=Date.now()) throw new FileStorageQuotaError("Upload reservation has expired.","RESERVATION_NOT_FOUND");
-      const n=Number(r.size),u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
+      const n=Number(r.size);
+      if (fileMetadata) {
+        if (fileMetadata.ownerId !== r.owner_id ||
+            fileMetadata.projectId !== r.project_id ||
+            fileMetadata.size !== n) {
+          throw new FileStorageQuotaError("File metadata does not match the active quota reservation.", "FILE_RESERVATION_MISMATCH");
+        }
+        await c.query(`INSERT INTO ${this.schema}."stored_files"
+          (id,owner_id,project_id,original_name,stored_name,content_type,size,created_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [fileMetadata.id,fileMetadata.ownerId,fileMetadata.projectId,fileMetadata.name,
+          fileMetadata.storedName,fileMetadata.contentType,fileMetadata.size,fileMetadata.createdAt]);
+      }
+      const u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
         reserved_bytes=reserved_bytes-$1,reserved_files=reserved_files-1,used_bytes=used_bytes+$1,
         used_files=used_files+1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3 AND reserved_bytes>=$1 AND reserved_files>=1`,
       [n,r.owner_id,r.project_id]);
