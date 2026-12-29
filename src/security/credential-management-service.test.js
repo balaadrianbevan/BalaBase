@@ -27,10 +27,11 @@ test("authenticated password change verifies old password and revokes all sessio
   const user = (await registration.register({ email: "credential-change@example.test", password })).user;
   const sessions = [];
   const refresh = [];
+  const revocationOrder = [];
   const service = new BalaBaseCredentialManagementService({
     userStore: users,
-    sessionManager: { async revokeAllSessions(id) { sessions.push(id); } },
-    refreshTokenManager: { revokeAllForUser(id) { refresh.push(id); } }
+    sessionManager: { async revokeAllSessions(id) { revocationOrder.push("sessions"); sessions.push(id); } },
+    refreshTokenManager: { revokeAllForUser(id) { revocationOrder.push("refresh"); refresh.push(id); } }
   });
   try {
     await assert.rejects(
@@ -45,6 +46,7 @@ test("authenticated password change verifies old password and revokes all sessio
     assert.equal(result.success, true);
     assert.deepEqual(sessions, [user.id]);
     assert.deepEqual(refresh, [user.id]);
+    assert.deepEqual(revocationOrder, ["refresh", "sessions"]);
     const credentials = users.getCredentialByEmail(user.email);
     assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), true);
   } finally {
@@ -59,16 +61,18 @@ test("password remains unchanged when session revocation fails", async () => {
   const registration = new BalaBaseRegistrationService(users);
   const password = "Original-Password-2026!";
   const user = (await registration.register({ email: "revoke-failure@example.test", password })).user;
+  const revokedRefreshFamilies = [];
   const service = new BalaBaseCredentialManagementService({
     userStore: users,
     sessionManager: { async revokeAllSessions() { throw new Error("session store unavailable"); } },
-    refreshTokenManager: { revokeAllForUser() { throw new Error("must not be called"); } }
+    refreshTokenManager: { revokeAllForUser(id) { revokedRefreshFamilies.push(id); return 1; } }
   });
   try {
     await assert.rejects(
       service.changePassword({ userId: user.id, currentPassword: password, newPassword: "Replacement-Password-2026!" }),
       /session store unavailable/
     );
+    assert.deepEqual(revokedRefreshFamilies, [user.id]);
     const credentials = users.getCredentialByEmail(user.email);
     assert.equal(await verifyPassword(password, credentials.password_hash), true);
     assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), false);
@@ -96,7 +100,7 @@ test("password remains unchanged when refresh-token revocation fails", async () 
       service.changePassword({ userId: user.id, currentPassword: password, newPassword: "Replacement-Password-2026!" }),
       /refresh store unavailable/
     );
-    assert.deepEqual(revokedSessions, [user.id]);
+    assert.deepEqual(revokedSessions, []);
     const credentials = users.getCredentialByEmail(user.email);
     assert.equal(await verifyPassword(password, credentials.password_hash), true);
     assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), false);
