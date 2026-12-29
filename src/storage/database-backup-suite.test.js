@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDatabaseBackupSuite } from "./database-backup-suite.js";
+import { createDatabaseBackupSuite, REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES, validatePostgresPlatformSnapshot } from "./database-backup-suite.js";
 
 function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
@@ -163,7 +163,14 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
   };
   const pgSnapshot = {
     version: 1, snapshotId: "pg-file-snapshot-0001", sourceSchema: "balabase",
-    createdAt: "2026-12-28T00:00:00.000Z", tables: []
+    consistency: "repeatable_read_read_only",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    tables: Object.entries(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+      name, columns: [...columns],
+      rows: name === "balabase_recovery_watermark"
+        ? [{ singleton_id: 1, committed_sequence: "0", last_transaction_id: null, committed_at: null }]
+        : []
+    }))
   };
   const pgBytes = Buffer.from(JSON.stringify(pgSnapshot));
   const pgSha = createHash("sha256").update(pgBytes).digest("hex");
@@ -218,4 +225,41 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
     await suite.close(); core.close(); metadata.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("rejects a PostgreSQL platform snapshot that omits required tables", () => {
+  const incomplete = {
+    success: true,
+    snapshotId: "pg-file-snapshot-0001",
+    sourceSchema: "balabase",
+    consistency: "repeatable_read_read_only",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    snapshot: {
+      version: 1, snapshotId: "pg-file-snapshot-0001", sourceSchema: "balabase",
+      consistency: "repeatable_read_read_only",
+      createdAt: "2026-12-28T00:00:00.000Z", tables: []
+    }
+  };
+  incomplete.bytes = Buffer.from(JSON.stringify(incomplete.snapshot));
+  incomplete.sha256 = createHash("sha256").update(incomplete.bytes).digest("hex");
+  incomplete.sizeBytes = incomplete.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(incomplete), /incomplete|invalid table contract/i);
+});
+
+test("rejects a PostgreSQL platform snapshot with a missing or invalid watermark", () => {
+  const tables = Object.entries(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+    name, columns: [...columns], rows: []
+  }));
+  const invalid = {
+    success: true, snapshotId: "pg-file-snapshot-0002", sourceSchema: "balabase",
+    consistency: "repeatable_read_read_only", createdAt: "2026-12-28T00:00:00.000Z",
+    snapshot: {
+      version: 1, snapshotId: "pg-file-snapshot-0002", sourceSchema: "balabase",
+      consistency: "repeatable_read_read_only", createdAt: "2026-12-28T00:00:00.000Z", tables
+    }
+  };
+  invalid.bytes = Buffer.from(JSON.stringify(invalid.snapshot));
+  invalid.sha256 = createHash("sha256").update(invalid.bytes).digest("hex");
+  invalid.sizeBytes = invalid.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(invalid), /watermark/i);
 });
