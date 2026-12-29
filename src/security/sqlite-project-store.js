@@ -17,6 +17,8 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { SQLiteCommittedWriteWatermark } from "../storage/sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "../storage/sqlite-committed-write-operation.js";
 
 export class ProjectStoreError extends Error {
   constructor(message, code = "PROJECT_STORE_ERROR") {
@@ -88,6 +90,8 @@ export class SQLiteProjectStore {
         idx_project_members_user
       ON project_members(user_id);
     `);
+
+    this.watermark = new SQLiteCommittedWriteWatermark(this.db);
 
     this.insertProject = this.db.prepare(`
       INSERT INTO projects (
@@ -203,23 +207,13 @@ export class SQLiteProjectStore {
     const id = randomUUID();
     const now = Date.now();
 
-    this.db.exec("BEGIN IMMEDIATE");
-
     try {
-      this.insertProject.run(
-        id, cleanName, ownerUserId, now, now
-      );
-
-      this.insertMember.run(
-        id, ownerUserId, "owner", now
-      );
-
-      this.db.exec("COMMIT");
-
-      return this.getProject(id);
+      return runSQLiteCommittedWrite(this.db, this.watermark, () => {
+        this.insertProject.run(id, cleanName, ownerUserId, now, now);
+        this.insertMember.run(id, ownerUserId, "owner", now);
+        return this.findProject.get(id);
+      });
     } catch {
-      this.db.exec("ROLLBACK");
-
       throw new ProjectStoreError(
         "Unable to create project.",
         "PROJECT_CREATION_FAILED"
@@ -256,10 +250,9 @@ export class SQLiteProjectStore {
       );
     }
 
-    this.updateProjectStatement.run(
-      cleanName, Date.now(), projectId
+    runSQLiteCommittedWrite(this.db, this.watermark, () =>
+      this.updateProjectStatement.run(cleanName, Date.now(), projectId)
     );
-
     return this.getProject(projectId);
   }
 
@@ -276,8 +269,9 @@ export class SQLiteProjectStore {
       );
     }
 
-    this.deleteProjectStatement.run(projectId);
-
+    runSQLiteCommittedWrite(this.db, this.watermark, () =>
+      this.deleteProjectStatement.run(projectId)
+    );
     return { success: true, projectId };
   }
 
@@ -310,10 +304,9 @@ export class SQLiteProjectStore {
       );
     }
 
-    this.insertMember.run(
-      projectId, memberUserId, cleanRole, Date.now()
+    runSQLiteCommittedWrite(this.db, this.watermark, () =>
+      this.insertMember.run(projectId, memberUserId, cleanRole, Date.now())
     );
-
     return this.findMember.get(projectId, memberUserId);
   }
 
@@ -378,10 +371,9 @@ export class SQLiteProjectStore {
       );
     }
 
-    this.updateMemberRole.run(
-      cleanRole, projectId, memberUserId
+    runSQLiteCommittedWrite(this.db, this.watermark, () =>
+      this.updateMemberRole.run(cleanRole, projectId, memberUserId)
     );
-
     return this.getMember(projectId, memberUserId);
   }
 
@@ -406,16 +398,13 @@ export class SQLiteProjectStore {
       );
     }
 
-    const result = this.removeMemberStatement.run(
-      projectId, memberUserId
-    );
-
-    if (result.changes === 0) {
-      throw new ProjectStoreError(
-        "Project member not found.",
-        "MEMBER_NOT_FOUND"
-      );
-    }
+    runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const result = this.removeMemberStatement.run(projectId, memberUserId);
+      if (Number(result.changes) === 0) {
+        throw new ProjectStoreError("Project member not found.", "MEMBER_NOT_FOUND");
+      }
+      return result;
+    });
 
     return {
       success: true,
