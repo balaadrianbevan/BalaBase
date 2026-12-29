@@ -154,7 +154,7 @@ export function measurePlatformCommittedWriteRpo({
   const worst = targets.reduce((current, item) =>
     item.rpoMinutes > current.rpoMinutes ? item : current
   , targets[0]);
-  const lostCommittedWrites = targets.reduce((sum, item) =>
+  const sumOfPerStoreSequenceGaps = targets.reduce((sum, item) =>
     sum + item.lostCommittedWrites, 0
   );
   const worstCaseRpoMinutes = worst.rpoMinutes;
