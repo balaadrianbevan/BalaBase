@@ -22,10 +22,10 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
    - Revoke affected sessions after credential changes and recovery.
 3. Sessions and tokens
    - Define explicit session/device lifecycle and revocation.
-   - Add short-lived access tokens and rotating, hashed refresh tokens only with replay detection and family-wide revocation.
+   - Add short-lived access tokens and rotating, hashed refresh tokens only with replay detection and family-wide revocation. A standalone refresh-token service/store now implements atomic rotation and family revocation; API integration and access-token issuance remain.
    - Keep raw secrets out of persistent storage and logs.
 4. Multi-factor authentication
-   - Add TOTP enrollment, confirmation, verification, recovery codes, and revocation.
+   - Add TOTP enrollment, confirmation, verification, recovery codes, and revocation. Current backend modules include AES-256-GCM encrypted secrets, one-time recovery hashes, and TOTP counter replay protection; production login integration remains a gate.
    - Encrypt TOTP secrets at rest using an externally supplied key; never invent or silently generate a production key.
    - Require recent primary authentication for sensitive MFA operations.
 5. Account recovery and protection
@@ -51,7 +51,8 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 
 - Production email-delivery adapter and explicit deployment configuration.
 - Enable and validate verified-email enforcement in production after delivery is configured.
-- MFA/TOTP enrollment and verification, encrypted secret storage, recovery codes, and session policy.
+- MFA crypto, encrypted-secret persistence, TOTP enrollment service, recovery-code consumption, and replay-counter protection are implemented as backend modules; login challenge/API integration and production key wiring remain outstanding.
+- Refresh-token hash persistence, atomic rotation, replay detection, and family-wide revocation are implemented as backend modules; authentication API/client integration remains outstanding.
 - Refresh-token rotation, replay detection, family revocation, and safe client delivery.
 - Password-reset completion atomicity and session revocation.
 - Credential-change session invalidation and security notifications.
