@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
+import { BalaBaseRefreshTokenService, RefreshTokenError } from "./refresh-token-service.js";
+
+test("refresh tokens rotate and reject replay by revoking the entire family", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-"));
+  const store = new SQLiteRefreshTokenStore(path.join(directory, "refresh.sqlite"));
+  let now = 1_800_000_000_000;
+  const service = new BalaBaseRefreshTokenService({ store, clock: () => now });
+  try {
+    const first = service.issue("refresh-user");
+    const second = service.rotate(first.token);
+    assert.equal(second.userId, "refresh-user");
+    assert.throws(
+      () => service.rotate(first.token),
+      error => error instanceof RefreshTokenError && error.code === "REFRESH_TOKEN_REPLAY_DETECTED"
+    );
+    assert.throws(() => service.rotate(second.token), error => error.code === "INVALID_REFRESH_TOKEN");
+    assert.equal(store.checkConnection(), true);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("refresh tokens expire and user-wide revocation is persisted", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-expiry-"));
+  const store = new SQLiteRefreshTokenStore(path.join(directory, "refresh.sqlite"));
+  let now = 1_800_000_000_000;
+  const service = new BalaBaseRefreshTokenService({ store, ttlMs: 60_000, clock: () => now });
+  try {
+    const first = service.issue("refresh-user-2");
+    now += 61_000;
+    assert.throws(() => service.rotate(first.token), error => error.code === "INVALID_REFRESH_TOKEN");
+    const second = service.issue("refresh-user-2");
+    assert.equal(service.revokeAllForUser("refresh-user-2"), 2);
+    assert.throws(() => service.rotate(second.token), error => error.code === "INVALID_REFRESH_TOKEN");
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
