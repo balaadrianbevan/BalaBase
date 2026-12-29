@@ -181,6 +181,7 @@ function errorStatus(error) {
     case "INVALID_NEW_PASSWORD":
     case "INVALID_MFA_CODE":
     case "MFA_ENROLLMENT_UNAVAILABLE":
+    case "PASSWORD_UNCHANGED":
       return 400;
 
     case "MFA_ALREADY_ENABLED":
