@@ -2,7 +2,7 @@ name: BalaBase Database Tests
 
 on:
   push:
-    branches: [main, fix/phase1-normalize-nested-module-paths, fix/phase1-measured-recovery-slo]
+    branches: [main, fix/phase1-normalize-nested-module-paths, fix/phase1-measured-recovery-slo, fix/stage5-postgres-watermark-backup-v2]
 
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -46,7 +46,7 @@ jobs:
         run: npm test
 
       - name: Wake BalaBase staging service
-        if: github.event_name == 'push' && github.ref != 'refs/heads/fix/phase1-measured-recovery-slo'
+        if: github.event_name == 'push' && github.ref != 'refs/heads/fix/phase1-measured-recovery-slo' && github.ref != 'refs/heads/fix/stage5-postgres-watermark-backup-v2'
         env:
           BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
         run: |
@@ -62,7 +62,7 @@ jobs:
           exit 1
 
       - name: Verify live staging health, API boundaries, and deployed commit
-        if: github.event_name == 'push' && github.ref != 'refs/heads/fix/phase1-measured-recovery-slo'
+        if: github.event_name == 'push' && github.ref != 'refs/heads/fix/phase1-measured-recovery-slo' && github.ref != 'refs/heads/fix/stage5-postgres-watermark-backup-v2'
         env:
           BALABASE_SMOKE_BASE_URL: https://balabase-staging.onrender.com
           BALABASE_EXPECTED_COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
