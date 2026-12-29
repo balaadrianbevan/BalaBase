@@ -55,7 +55,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - Refresh-token hash persistence, atomic rotation, replay detection, family-wide revocation, and HTTP-only refresh-cookie routes are integrated. Browser clients must call `POST /api/auth/refresh` with the refresh cookie; refresh token values are never returned in JSON.
 - Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency. Refresh-token families are not yet bound to individual device-session IDs, so targeted device revocation does not yet prove refresh-family revocation.
 - Password-reset routes are enabled only when the host supplies a trusted `passwordResetDelivery` adapter to the authentication system. Completion consumes one-time reset tokens, changes the password, revokes sessions and refresh-token families. The production server currently has no delivery adapter configured.
-- Refresh-family/device binding, session-revocation audit coverage for all pathways, security notifications, and independent security review.
+- Session-revocation audit coverage for all pathways, security notifications, device-concurrency tests, and independent security review.
 - Account enumeration, timing, rate-limit, CSRF/origin, and concurrent-request behavior.
 - Cross-store migration, schema upgrades, backup/restore compatibility, and operational documentation.
 
