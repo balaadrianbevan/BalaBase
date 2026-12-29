@@ -173,7 +173,9 @@ async function runTests() {
             join(directory, "quotas.sqlite"),
 
           BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
-            join(directory, "migration-audit.sqlite")
+            join(directory, "migration-audit.sqlite"),
+          BALABASE_RATE_LIMIT_DATABASE_PATH:
+            join(directory, "rate-limits.sqlite")
         },
         stdio: ["ignore", "pipe", "pipe"]
       }
