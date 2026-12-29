@@ -87,6 +87,9 @@ function createTrustedSessionInterfaces(rawSessionManager) {
     async revokeSessionById(userId, sessionId) {
       return rawSessionManager.revokeSessionById(userId, sessionId);
     },
+    async revokeAllSessionsForUser(userId) {
+      return rawSessionManager.revokeAllSessions(userId);
+    },
     async createSessionForUser(userId, metadata = {}) {
       return rawSessionManager.createSession(userId, metadata);
     }
