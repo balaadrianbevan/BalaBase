@@ -3,8 +3,12 @@ import assert from "node:assert/strict";
 import {PostgresDatabaseShardMigrationRecoveryAuditStore} from "./postgres-migration-recovery-audit-store.js";
 function fakePool(){
  const calls=[];
+ let sequence=0;
  const query=async(sql,values=[])=>{
   calls.push({sql,values});
+  if(sql.includes("UPDATE")&&sql.includes("balabase_recovery_watermark")) {
+   return {rows:[{committed_sequence:++sequence,committed_at:new Date().toISOString()}],rowCount:1};
+  }
   if(sql.includes("INSERT INTO")&&sql.includes("database_shard_migration_recovery_audit"))return {rows:[],rowCount:1};
   if(sql.includes("SELECT COUNT(*)"))return {rows:[{total:"2"}],rowCount:1};
   if(sql.includes("SELECT *")&&sql.includes("database_shard_migration_recovery_audit"))return {rows:[],rowCount:0};
