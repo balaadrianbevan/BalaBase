@@ -155,10 +155,7 @@ function clearSessionCookie(response, secureCookies) {
     attributes.push("Secure");
   }
 
-  response.setHeader(
-    "Set-Cookie",
-    attributes.join("; ")
-  );
+  appendCookie(response, attributes.join("; "));
 }
 
 function publicUser(user) {
@@ -183,6 +180,8 @@ function errorStatus(error) {
       return 400;
 
     case "MFA_REQUIRED":
+    case "INVALID_REFRESH_TOKEN":
+    case "REFRESH_TOKEN_REPLAY_DETECTED":
       return 401;
 
     case "INVALID_CREDENTIALS":
