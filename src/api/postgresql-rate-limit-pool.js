@@ -28,7 +28,12 @@ export async function loadPostgreSQLRateLimitPool({
     throw new TypeError("The PostgreSQL pool module must export createPool().");
   }
 
-  const pool = await loaded.createPool({ connectionString });
+  let pool;
+  try {
+    pool = await loaded.createPool({ connectionString });
+  } catch {
+    throw new Error("The configured PostgreSQL rate-limit pool could not be initialized.");
+  }
   if (!pool || typeof pool.query !== "function") {
     if (typeof pool?.end === "function") {
       try { await pool.end(); } catch {}
