@@ -70,6 +70,19 @@ function readLiveWatermark(adapter, targetId, backupSequence) {
     throw new Error("Live committed-write history does not cover the backup sequence: " + targetId + ".");
   }
 
+  if (sequence > completeFrom) {
+    const lastEvent = database.prepare(`
+      SELECT transaction_id, committed_at
+      FROM balabase_recovery_write_events
+      WHERE committed_sequence = ?
+    `).get(sequence);
+    if (!lastEvent ||
+        lastEvent.transaction_id !== row.last_transaction_id ||
+        lastEvent.committed_at !== row.committed_at) {
+      throw new Error("Live watermark does not match its latest committed-write event: " + targetId + ".");
+    }
+  }
+
   const expectedEventCount = sequence - backupSequence;
   const coverage = database.prepare(`
     SELECT COUNT(*) AS event_count,
