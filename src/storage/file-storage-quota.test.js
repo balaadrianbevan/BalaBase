@@ -107,6 +107,7 @@ async function runTests() {
     assert.equal(usage.usedFiles, 0);
     assert.equal(usage.reservedBytes, 0);
     assert.equal(usage.reservedFiles, 0);
+    assert.equal(quota.watermark.read().sequence, 0);
   });
 
   await test("sets a custom project quota", () => {
@@ -618,6 +619,64 @@ async function runTests() {
 
     assert.equal(usage.reservedBytes, 0);
     assert.equal(usage.reservedFiles, 0);
+  });
+
+  await test("records quota writes and persists the watermark across reopen", () => {
+    const before = quota.watermark.read().sequence;
+    quota.setQuota({
+      ownerId: "watermark-owner",
+      projectId: "watermark-project",
+      maxBytes: 5000,
+      maxFiles: 10
+    });
+    assert.equal(quota.watermark.read().sequence, before + 1);
+
+    const reservation = quota.reserveUpload({
+      ownerId: "watermark-owner",
+      projectId: "watermark-project",
+      size: 250
+    });
+    assert.equal(quota.watermark.read().sequence, before + 2);
+
+    quota.commitUpload(reservation.reservationId);
+    assert.equal(quota.watermark.read().sequence, before + 3);
+
+    quota.releaseStorage({
+      ownerId: "watermark-owner",
+      projectId: "watermark-project",
+      size: 250
+    });
+    assert.equal(quota.watermark.read().sequence, before + 4);
+
+    const unchanged = quota.watermark.read().sequence;
+    quota.cleanupExpiredReservations();
+    assert.equal(quota.watermark.read().sequence, unchanged);
+
+    const reopened = new BalaBaseFileStorageQuota({ databasePath });
+    assert.equal(reopened.watermark.read().sequence, unchanged);
+    reopened.close();
+  });
+
+  await test("rolls back quota mutations when watermark recording fails", () => {
+    const before = quota.getQuota("watermark-rollback-owner", "project-1");
+    quota.database.exec(`
+      CREATE TRIGGER reject_watermark_update
+      BEFORE UPDATE ON balabase_recovery_watermark
+      BEGIN
+        SELECT RAISE(ABORT, 'watermark unavailable');
+      END;
+    `);
+    assert.throws(() => quota.setQuota({
+      ownerId: "watermark-rollback-owner",
+      projectId: "project-1",
+      maxBytes: 7777,
+      maxFiles: 77
+    }), /watermark unavailable/);
+    assert.deepEqual(
+      quota.getQuota("watermark-rollback-owner", "project-1"),
+      before
+    );
+    quota.database.exec("DROP TRIGGER reject_watermark_update");
   });
 
   console.log("\n--------------------------------");

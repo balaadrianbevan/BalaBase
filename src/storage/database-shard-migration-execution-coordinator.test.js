@@ -355,4 +355,25 @@ test("lists claims and completion receipts", () => {
   coordinator.close();
 });
 
+
+
+test("watermarks execution claim and completion transactions across restart", () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-execution-watermark-"));
+  const databasePath = join(directory, "execution.sqlite");
+  let coordinator = new DatabaseShardMigrationExecutionCoordinator({ databasePath });
+  try {
+    assert.equal(coordinator.watermark.read().sequence, 0);
+    const claim = coordinator.acquire({ planId: "watermark-plan", ownerId: "server-1" });
+    assert.equal(coordinator.watermark.read().sequence, 1);
+    coordinator.release({ ...claim, outcome: { status: "SUCCEEDED", details: { watermark: true } } });
+    assert.equal(coordinator.watermark.read().sequence, 2);
+    coordinator.close();
+    coordinator = new DatabaseShardMigrationExecutionCoordinator({ databasePath });
+    assert.equal(coordinator.watermark.read().sequence, 2);
+  } finally {
+    coordinator.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} execution coordinator tests passed.`);

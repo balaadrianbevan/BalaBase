@@ -295,7 +295,7 @@ test("checks projects that have quota usage but no files", async () => {
   const env = await createEnvironment();
 
   try {
-    env.quota.getUsage(
+    env.quota.ensureUsage(
       "empty-project-owner",
       "empty-project"
     );

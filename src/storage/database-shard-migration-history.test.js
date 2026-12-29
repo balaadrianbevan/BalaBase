@@ -864,3 +864,27 @@ test("rejects operations after the store is closed", () => {
 console.log(
   "BALABASE DATABASE SHARD MIGRATION HISTORY TESTS LOADED"
 );
+
+
+test("watermarks migration history writes and persists them across restart", () => {
+  const fixture = createTestStore();
+  try {
+    const { store, databasePath } = fixture;
+    const created = store.create(validInput({ status: "FAILED" }));
+    assert.equal(store.watermark.read().sequence, 1);
+    store.update(created.planId, created.userId, { status: "FAILED" });
+    assert.equal(store.watermark.read().sequence, 2);
+    store.recordRecoveryEvent(created.planId, created.userId, created.projectId, "actor-001", "SOURCE_CHECKED", { checked: true });
+    assert.equal(store.watermark.read().sequence, 3);
+    const claimResult = store.claimRecoveryAssessment(created.planId, created.userId, created.projectId, "actor-001", { leaseMs: 10000 });
+    assert.equal(store.watermark.read().sequence, 4);
+    store.releaseRecoveryAssessment(created.planId, created.userId, created.projectId, "actor-001", claimResult.claim.claimId);
+    assert.equal(store.watermark.read().sequence, 5);
+    store.close();
+    const reopened = new DatabaseShardMigrationHistory({ databasePath });
+    assert.equal(reopened.watermark.read().sequence, 5);
+    reopened.close();
+  } finally {
+    rmSync(fixture.directory, { recursive: true, force: true });
+  }
+});

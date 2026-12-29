@@ -87,6 +87,7 @@ import {
   PostgresFileStorageQuota
 } from "../storage/postgres-file-storage.js";
 import { PostgresFileOperationWorker } from "../storage/postgres-file-operation-worker.js";
+import { SQLiteFileObjectCleanupWorker } from "../storage/sqlite-file-object-cleanup-worker.js";
 
 import {
   createQuotaEnforcedFileStorage
@@ -413,7 +414,9 @@ const fileStorageQuota =
         schemaName: postgresSchemaName
       })
     : new BalaBaseFileStorageQuota({
-        databasePath: FILE_QUOTAS_DATABASE_PATH
+        database: rawFileStorage.database,
+        databasePath: FILES_DATABASE_PATH,
+        legacyDatabasePath: FILE_QUOTAS_DATABASE_PATH
       });
 
 const fileOperationWorker = postgresFilePool
@@ -434,6 +437,18 @@ if (fileOperationWorker) {
   };
   fileOperationWorker.start();
 }
+
+const sqliteFileObjectCleanupWorker = postgresFilePool
+  ? null
+  : new SQLiteFileObjectCleanupWorker({
+      database: rawFileStorage.database,
+      deleteStoredObject: storedName => rawFileStorage.deleteStoredObject(storedName),
+      onError: error => {
+        console.error("BalaBase SQLite file cleanup worker error:", error.message);
+      }
+    });
+
+sqliteFileObjectCleanupWorker?.start();
 
 const fileStorage =
   createQuotaEnforcedFileStorage({
@@ -694,6 +709,18 @@ const databaseBackupTargets = [
     id: "file-metadata",
     adapter: { database: rawFileStorage.database },
     sourcePath: FILES_DATABASE_PATH,
+    requiredTables: [
+      "stored_files",
+      "project_file_quotas",
+      "project_file_usage",
+      "owner_file_quotas",
+      "file_upload_reservations",
+      "file_storage_operations",
+      "file_object_cleanup_outbox",
+      "balabase_recovery_watermark",
+      "balabase_recovery_write_history_state",
+      "balabase_recovery_write_events"
+    ],
     afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
       const snapshot = await fileStorageBackupService.createSnapshot({
         databaseBackupPath: backup.backupPath,
@@ -737,11 +764,6 @@ const databaseBackupTargets = [
     }
   },
   {
-    id: "file-quotas",
-    adapter: { database: fileStorageQuota.database },
-    sourcePath: FILE_QUOTAS_DATABASE_PATH
-  },
-  {
     id: "migration-audit",
     adapter: { database: migrationRecoveryAuditStore.database },
     sourcePath: MIGRATION_RECOVERY_AUDIT_PATH
@@ -754,6 +776,7 @@ const databaseBackupSuite = createDatabaseBackupSuite({
     process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
   objectStorage: backupObjectStorage,
   targets: databaseBackupTargets,
+  requiredPlatformTargetIds: databaseBackupTargets.map(target => target.id),
   afterSuccessfulRun: async ({ backupSet }) => {
     if (!backupSmokeFixture) return;
     const proof = backupSet?.fileSnapshot?.smokeFixture;
@@ -801,12 +824,14 @@ if (platformRestoreEnabled) {
     users: ["users"],
     sessions: ["sessions"],
     projects: ["projects", "project_members"],
-    "file-metadata": ["stored_files"],
-    "file-quotas": [
+    "file-metadata": [
+      "stored_files",
       "project_file_quotas",
       "project_file_usage",
       "owner_file_quotas",
-      "file_upload_reservations"
+      "file_upload_reservations",
+      "file_storage_operations",
+      "file_object_cleanup_outbox"
     ],
     "migration-audit": ["database_shard_migration_recovery_audit"]
   };
@@ -1318,6 +1343,11 @@ async function shutdown(signal) {
       [
         "Database",
         () => databaseRuntime.close()
+      ],
+
+      [
+        "SQLite file object cleanup worker",
+        () => sqliteFileObjectCleanupWorker?.close()
       ],
 
       [

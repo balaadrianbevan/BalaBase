@@ -10,9 +10,9 @@ import { createDatabaseBackupSuite } from "./database-backup-suite.js";
 function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
   if (storeType === "core") {
-    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1'); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-core-7', '2026-12-28T10:00:00.000Z');");
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1'); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-core-7', strftime('%Y-%m-%dT%H:%M:%fZ','now')); CREATE TABLE balabase_recovery_write_history_state (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), complete_from_sequence INTEGER NOT NULL, history_version INTEGER NOT NULL); INSERT INTO balabase_recovery_write_history_state VALUES (1, 0, 1); CREATE TABLE balabase_recovery_write_events (committed_sequence INTEGER PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, committed_at TEXT NOT NULL); WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 7) INSERT INTO balabase_recovery_write_events SELECT n, 'tx-core-' || n, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM seq; UPDATE balabase_recovery_write_events SET committed_at = (SELECT committed_at FROM balabase_recovery_watermark WHERE singleton_id = 1);");
   } else if (storeType === "file-metadata") {
-    database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL);");
+    database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL); CREATE TABLE project_file_quotas (id TEXT PRIMARY KEY); CREATE TABLE project_file_usage (id TEXT PRIMARY KEY); CREATE TABLE owner_file_quotas (id TEXT PRIMARY KEY); CREATE TABLE file_upload_reservations (id TEXT PRIMARY KEY); CREATE TABLE file_storage_operations (id TEXT PRIMARY KEY); CREATE TABLE file_object_cleanup_outbox (id TEXT PRIMARY KEY); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 0, NULL, NULL); CREATE TABLE balabase_recovery_write_history_state (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), complete_from_sequence INTEGER NOT NULL, history_version INTEGER NOT NULL); INSERT INTO balabase_recovery_write_history_state VALUES (1, 0, 1); CREATE TABLE balabase_recovery_write_events (committed_sequence INTEGER PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, committed_at TEXT NOT NULL);");
   } else {
     database.exec("CREATE TABLE users (id TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO users VALUES ('one','users');");
   }
@@ -33,7 +33,7 @@ test("backs up every registered SQLite store and reports exact coverage", async 
   });
   try {
     const result = await suite.runOnce();
-    assert.equal(result.success, true, JSON.stringify(result.errors));
+    assert.equal(result.success, true, "Backup suite failed: " + JSON.stringify(result.errors));
     assert.equal(Object.keys(result.results).length, 2);
     assert.equal(suite.getStatus().targetCount, 2);
     assert.equal(suite.getStatus().scope, "registered_sqlite_databases");
@@ -91,6 +91,7 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     backupDirectory: join(directory, "backups"),
     objectStorage,
     environment: { BALABASE_BACKUP_ENABLED: "true" },
+    requiredPlatformTargetIds: ["core", "file-metadata"],
     afterSuccessfulRun: async ({ backupSet }) => {
       assert.equal(backupSet.verified, true);
       assert.ok(backupSet.fileSnapshot);
@@ -124,7 +125,30 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
     assert.deepEqual(manifest.targets.map(item => item.targetId), ["core", "file-metadata"]);
-    assert.deepEqual(manifest.targets[0].recoveryWatermark, { version: 1, sequence: 7, lastTransactionId: "tx-core-7", committedAt: "2026-12-28T10:00:00.000Z" });
+    assert.equal(manifest.targets[0].recoveryWatermark.version, 1);
+    assert.equal(manifest.targets[0].recoveryWatermark.sequence, 7);
+    assert.equal(manifest.targets[0].recoveryWatermark.lastTransactionId, "tx-core-7");
+    assert.equal(manifest.targets[0].recoveryWatermark.historyVersion, 1);
+    assert.equal(manifest.targets[0].recoveryWatermark.historyCompleteFromSequence, 0);
+    assert.ok(Number.isFinite(Date.parse(manifest.targets[0].recoveryWatermark.committedAt)));
+    assert.equal(manifest.committedWriteRpo.measured, true);
+    assert.equal(manifest.committedWriteRpo.targetCount, 2);
+    assert.equal(manifest.committedWriteRpo.worstCaseRpoMinutes, 0);
+    metadata.exec("BEGIN IMMEDIATE");
+    const metadataCommitAt = new Date().toISOString();
+    metadata.prepare("UPDATE balabase_recovery_watermark SET committed_sequence = 1, last_transaction_id = ?, committed_at = ? WHERE singleton_id = 1")
+      .run("tx-metadata-live", metadataCommitAt);
+    metadata.prepare("INSERT INTO balabase_recovery_write_events (committed_sequence, transaction_id, committed_at) VALUES (1, ?, ?)")
+      .run("tx-metadata-live", metadataCommitAt);
+    metadata.exec("COMMIT");
+    const liveRpo = suite.getStatus().committedWriteRpo;
+    assert.equal(liveRpo.measured, true);
+    assert.equal(liveRpo.sumOfPerStoreSequenceGaps, 1);
+    assert.equal(liveRpo.trueCommittedWriteRpoMeasured, false);
+    assert.equal(liveRpo.measurementKind, "conservative_first_unbacked_write_record_time_upper_bound");
+    assert.equal(liveRpo.worstTargetId, "file-metadata");
+    assert.equal(liveRpo.targets.find(item => item.targetId === "file-metadata").firstUnbackedSequence, 1);
+    assert.ok(liveRpo.worstCaseRpoMinutes >= 0);
     assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
     assert.deepEqual(result.backupSet.fileSnapshot, manifest.fileSnapshot);
   } finally { await suite.close(); core.close(); metadata.close(); rmSync(directory, { recursive: true, force: true }); }
@@ -169,12 +193,17 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
   const postgresFileStorageBackupService = {
     async createSnapshot() {
       return { success: true, snapshotId: pgSnapshot.snapshotId, sourceSchema: pgSnapshot.sourceSchema,
-        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
+        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot,
+        recoveryWatermark: { sequence: 0, committedAt: null, historyVersion: 1, historyCompleteFromSequence: 0 } };
     },
     async uploadSnapshot({ snapshot }) {
       const key = "postgres-file-storage/" + snapshot.snapshotId + ".json";
       const uploaded = await objectStorage.putObject({ key, body: snapshot.bytes });
       return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes, verified: true };
+    },
+    async readFirstCommittedWriteAfter(sequence) {
+      assert.equal(sequence, 0);
+      return { complete: true, liveSequence: 0, historyCompleteFromSequence: 0, firstWrite: null, eventCount: 0 };
     }
   };
   const suite = createDatabaseBackupSuite({
@@ -202,7 +231,8 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
     assert.deepEqual(result.backupSet.postgresFileStorageSnapshot, {
       snapshotId: pgSnapshot.snapshotId, sourceSchema: "balabase", createdAt: pgSnapshot.createdAt,
       key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".json", sha256: pgSha,
-      sizeBytes: pgBytes.length, verified: true
+      sizeBytes: pgBytes.length, verified: true,
+      recoveryWatermark: { sequence: 0, committedAt: null, historyVersion: 1, historyCompleteFromSequence: 0 }
     });
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));

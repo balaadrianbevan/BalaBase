@@ -79,8 +79,61 @@ function readRecoveryWatermark(backupPath) {
         (row.committed_sequence > 0 && (!row.last_transaction_id || !validDate(row.committed_at)))) {
       throw new Error("Backup contains an invalid committed-write recovery watermark.");
     }
-    return Object.freeze({ version: 1, sequence: row.committed_sequence,
-      lastTransactionId: row.last_transaction_id ?? null, committedAt: row.committed_at ?? null });
+    const historyStateTable = database.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+    ).get("balabase_recovery_write_history_state");
+    if (!historyStateTable) {
+      return Object.freeze({
+        version: 1,
+        sequence: row.committed_sequence,
+        lastTransactionId: row.last_transaction_id ?? null,
+        committedAt: row.committed_at ?? null,
+        historyVersion: 0,
+        historyCompleteFromSequence: null
+      });
+    }
+    const historyState = database.prepare(`
+      SELECT complete_from_sequence, history_version
+      FROM balabase_recovery_write_history_state
+      WHERE singleton_id = 1
+    `).get();
+    const historyEventsTable = database.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+    ).get("balabase_recovery_write_events");
+    if (!historyState || !historyEventsTable ||
+        !Number.isSafeInteger(historyState.complete_from_sequence) ||
+        historyState.complete_from_sequence < 0 ||
+        historyState.complete_from_sequence > row.committed_sequence ||
+        historyState.history_version !== 1) {
+      throw new Error("Backup contains invalid committed-write event history metadata.");
+    }
+    const expectedEventCount =
+      row.committed_sequence - historyState.complete_from_sequence;
+    const eventCoverage = database.prepare(`
+      SELECT COUNT(*) AS event_count,
+             MIN(committed_sequence) AS first_sequence,
+             MAX(committed_sequence) AS last_sequence
+      FROM balabase_recovery_write_events
+      WHERE committed_sequence > ?
+        AND committed_sequence <= ?
+    `).get(
+      historyState.complete_from_sequence,
+      row.committed_sequence
+    );
+    if (Number(eventCoverage.event_count) !== expectedEventCount ||
+        (expectedEventCount > 0 &&
+          (Number(eventCoverage.first_sequence) !== historyState.complete_from_sequence + 1 ||
+           Number(eventCoverage.last_sequence) !== row.committed_sequence))) {
+      throw new Error("Backup contains incomplete committed-write event history.");
+    }
+    return Object.freeze({
+      version: 1,
+      sequence: row.committed_sequence,
+      lastTransactionId: row.last_transaction_id ?? null,
+      committedAt: row.committed_at ?? null,
+      historyVersion: historyState.history_version,
+      historyCompleteFromSequence: historyState.complete_from_sequence
+    });
   } finally { database.close(); }
 }
 function writeJsonAtomically(path, value) {

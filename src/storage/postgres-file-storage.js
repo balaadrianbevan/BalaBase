@@ -103,7 +103,7 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
         id TEXT PRIMARY KEY, operation_type TEXT NOT NULL CHECK(operation_type='delete_file'),
         owner_id TEXT NOT NULL, project_id TEXT NOT NULL, file_id TEXT NOT NULL,
         stored_name TEXT NOT NULL, size BIGINT NOT NULL CHECK(size>0),
-        release_quota BOOLEAN NOT NULL DEFAULT TRUE,
+        release_quota BOOLEAN NOT NULL DEFAULT TRUE, reservation_id TEXT,
         status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','completed')),
         attempts INTEGER NOT NULL DEFAULT 0, available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         lease_until TIMESTAMPTZ, lease_token TEXT, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -113,6 +113,8 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       ADD COLUMN IF NOT EXISTS lease_token TEXT`);
     await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
       ADD COLUMN IF NOT EXISTS release_quota BOOLEAN NOT NULL DEFAULT TRUE`);
+    await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
+      ADD COLUMN IF NOT EXISTS reservation_id TEXT`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_operation_outbox_ready
       ON ${this.schema}."file_operation_outbox"(status,available_at,lease_until)`);
   }
@@ -149,8 +151,9 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
     [validId(ownerId,"owner ID"),validId(projectId,"project ID")]);
     return result.rows.map(mapFile);
   }
-  async deleteFile(ownerId, projectId, fileId, {releaseQuota=true}={}) {
+  async deleteFile(ownerId, projectId, fileId, {releaseQuota=true,reservationId=null}={}) {
     if(typeof releaseQuota!=="boolean") throw new TypeError("releaseQuota must be a boolean.");
+    if(reservationId!==null&&(typeof reservationId!=="string"||!reservationId.trim())) throw new TypeError("Invalid reservation ID.");
     await this.ensureSchema();
     return this.transaction(async client => {
       const result = await client.query(`DELETE FROM ${this.schema}."stored_files"
@@ -161,9 +164,9 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       if(!row) return {success:false};
       const operationId=randomUUID();
       await client.query(`INSERT INTO ${this.schema}."file_operation_outbox"
-        (id,operation_type,owner_id,project_id,file_id,stored_name,size,release_quota)
-        VALUES($1,'delete_file',$2,$3,$4,$5,$6,$7)`,
-      [operationId,row.owner_id,row.project_id,row.id,row.stored_name,Number(row.size),releaseQuota]);
+        (id,operation_type,owner_id,project_id,file_id,stored_name,size,release_quota,reservation_id)
+        VALUES($1,'delete_file',$2,$3,$4,$5,$6,$7,$8)`,
+      [operationId,row.owner_id,row.project_id,row.id,row.stored_name,Number(row.size),releaseQuota,reservationId]);
       return {success:true,operationId,cleanupQueued:true,storedName:row.stored_name,size:Number(row.size)};
     });
   }
@@ -208,6 +211,12 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
         id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
         size BIGINT NOT NULL CHECK(size>0), created_at TIMESTAMPTZ NOT NULL,
         expires_at TIMESTAMPTZ NOT NULL)`);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ${this.schema}."file_upload_reservation_outcomes"(
+        reservation_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        size BIGINT NOT NULL CHECK(size>0),
+        outcome TEXT NOT NULL CHECK(outcome IN ('committed','cancelled','expired')),
+        resolved_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_quota_reservations_project
       ON ${this.schema}."file_upload_reservations"(owner_id,project_id)`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_quota_reservations_expiry
@@ -322,42 +331,175 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
           reserved_files=reserved_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3
           AND reserved_bytes>=$1 AND reserved_files>=1`,[Number(r.size),r.owner_id,r.project_id]);
         if(u.rowCount!==1) throw new FileStorageQuotaError("Expired reservation usage is inconsistent.","INVALID_RESERVATION_USAGE");
+        await c.query(`INSERT INTO ${this.schema}."file_upload_reservation_outcomes"
+          (reservation_id,owner_id,project_id,size,outcome) VALUES($1,$2,$3,$4,'expired')
+          ON CONFLICT(reservation_id) DO NOTHING`,[r.id,r.owner_id,r.project_id,Number(r.size)]);
         await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[r.id]);
       } return rows.length;
     },owner_id);
     return {success:true,expiredReservations:count,cleanedReservations:count};
   }
-  async commitUpload(reservationId) {
+  async commitUpload(reservationId, options = {}) {
     reservationId=validId(reservationId,"reservation ID"); await this.ensureSchema();
+    const fileMetadata = options?.fileMetadata ?? null;
+    if (fileMetadata !== null) {
+      if (typeof fileMetadata !== "object" || Array.isArray(fileMetadata) ||
+          typeof fileMetadata.id !== "string" || !fileMetadata.id.trim() ||
+          typeof fileMetadata.ownerId !== "string" || !fileMetadata.ownerId.trim() ||
+          typeof fileMetadata.projectId !== "string" || !fileMetadata.projectId.trim() ||
+          typeof fileMetadata.name !== "string" || !fileMetadata.name.trim() ||
+          typeof fileMetadata.storedName !== "string" || !fileMetadata.storedName.trim() ||
+          typeof fileMetadata.contentType !== "string" ||
+          !Number.isSafeInteger(fileMetadata.size) || fileMetadata.size < 1 ||
+          typeof fileMetadata.createdAt !== "string" ||
+          !Number.isFinite(Date.parse(fileMetadata.createdAt))) {
+        throw new FileStorageQuotaError("Pending file metadata is invalid.", "INVALID_FILE_METADATA");
+      }
+    }
     const found=(await this.pool.query(`SELECT owner_id FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId])).rows[0];
-    if(!found) throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
+    if(!found) {
+      const prior=(await this.pool.query(`SELECT outcome,owner_id,project_id,size FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
+      if(prior?.outcome==="committed") return {success:true,alreadyCommitted:true,outcome:"committed",ownerId:prior.owner_id,projectId:prior.project_id,size:Number(prior.size)};
+      throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
+    }
     await this.cleanupExpiredReservations();
     return this.transaction(async c=>{
       const r=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservations" WHERE id=$1 FOR UPDATE`,[reservationId])).rows[0];
-      if(!r) throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
+      if(!r) {
+        const prior=(await c.query(`SELECT outcome,owner_id,project_id,size FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
+        if(prior?.outcome==="committed") return {success:true,alreadyCommitted:true,outcome:"committed",ownerId:prior.owner_id,projectId:prior.project_id,size:Number(prior.size)};
+        throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
+      }
       if(new Date(r.expires_at).getTime()<=Date.now()) throw new FileStorageQuotaError("Upload reservation has expired.","RESERVATION_NOT_FOUND");
-      const n=Number(r.size),u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
+      const n=Number(r.size);
+      if (fileMetadata) {
+        if (fileMetadata.ownerId !== r.owner_id ||
+            fileMetadata.projectId !== r.project_id ||
+            fileMetadata.size !== n) {
+          throw new FileStorageQuotaError("File metadata does not match the active quota reservation.", "FILE_RESERVATION_MISMATCH");
+        }
+        await c.query(`INSERT INTO ${this.schema}."stored_files"
+          (id,owner_id,project_id,original_name,stored_name,content_type,size,created_at)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [fileMetadata.id,fileMetadata.ownerId,fileMetadata.projectId,fileMetadata.name,
+          fileMetadata.storedName,fileMetadata.contentType,fileMetadata.size,fileMetadata.createdAt]);
+      }
+      const u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
         reserved_bytes=reserved_bytes-$1,reserved_files=reserved_files-1,used_bytes=used_bytes+$1,
         used_files=used_files+1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3 AND reserved_bytes>=$1 AND reserved_files>=1`,
       [n,r.owner_id,r.project_id]);
       if(u.rowCount!==1) throw new FileStorageQuotaError("Reservation usage could not be committed.","INVALID_RESERVATION_USAGE");
+      await c.query(`INSERT INTO ${this.schema}."file_upload_reservation_outcomes"
+        (reservation_id,owner_id,project_id,size,outcome) VALUES($1,$2,$3,$4,'committed')
+        ON CONFLICT(reservation_id) DO NOTHING`,[reservationId,r.owner_id,r.project_id,n]);
       await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId]);
-      return {success:true,ownerId:r.owner_id,projectId:r.project_id,size:n};
+      return {success:true,ownerId:r.owner_id,projectId:r.project_id,size:n,outcome:"committed"};
     },found.owner_id);
+  }
+  async deleteFileAndQueueCleanup({ownerId,projectId,fileId}={}) {
+    ownerId=validId(ownerId,"owner ID");
+    projectId=validId(projectId,"project ID");
+    fileId=validId(fileId,"file ID");
+    await this.ensureSchema();
+    const operationId=randomUUID();
+    return this.transaction(async client=>{
+      const file=(await client.query(`SELECT id,owner_id,project_id,stored_name,size
+        FROM ${this.schema}."stored_files"
+        WHERE id=$1 AND owner_id=$2 AND project_id=$3
+        FOR UPDATE`,[fileId,ownerId,projectId])).rows[0];
+      if(!file) return {success:false};
+      const size=Number(file.size);
+      if(!Number.isSafeInteger(size)||size<1) {
+        throw new FileStorageQuotaError("Stored file size is invalid.","INVALID_FILE_SIZE");
+      }
+      await this.ensureUsage(client,ownerId,projectId);
+      const usage=await client.query(`UPDATE ${this.schema}."project_file_usage"
+        SET used_bytes=used_bytes-$1,used_files=used_files-1,updated_at=NOW()
+        WHERE owner_id=$2 AND project_id=$3 AND used_bytes>=$1 AND used_files>=1`,
+      [size,ownerId,projectId]);
+      if(usage.rowCount!==1) {
+        throw new FileStorageQuotaError("File metadata and quota usage are inconsistent.","INVALID_USAGE_RELEASE");
+      }
+      const deleted=await client.query(`DELETE FROM ${this.schema}."stored_files"
+        WHERE id=$1 AND owner_id=$2 AND project_id=$3`,
+      [fileId,ownerId,projectId]);
+      if(deleted.rowCount!==1) {
+        throw new FileStorageQuotaError("File metadata changed during atomic deletion.","FILE_DELETE_CONFLICT");
+      }
+      await client.query(`INSERT INTO ${this.schema}."file_operation_outbox"
+        (id,operation_type,owner_id,project_id,file_id,stored_name,size,release_quota)
+        VALUES($1,'delete_file',$2,$3,$4,$5,$6,FALSE)`,
+      [operationId,ownerId,projectId,fileId,file.stored_name,size]);
+      return {success:true,operationId,cleanupQueued:true,size};
+    },ownerId);
   }
   async cancelUpload(reservationId) {
     reservationId=validId(reservationId,"reservation ID");await this.ensureSchema();
     const f=(await this.pool.query(`SELECT owner_id FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId])).rows[0];
-    if(!f) throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
+    if(!f) {
+      const prior=(await this.pool.query(`SELECT outcome FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
+      if(prior?.outcome==="cancelled"||prior?.outcome==="expired") return {success:true,alreadyResolved:true,outcome:prior.outcome};
+      if(prior?.outcome==="committed") throw new FileStorageQuotaError("Upload reservation was already committed.","RESERVATION_ALREADY_COMMITTED");
+      throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
+    }
     return this.transaction(async c=>{
       const r=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservations" WHERE id=$1 FOR UPDATE`,[reservationId])).rows[0];
-      if(!r) throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
+      if(!r) {
+        const prior=(await c.query(`SELECT outcome FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
+        if(prior?.outcome==="cancelled"||prior?.outcome==="expired") return {success:true,alreadyResolved:true,outcome:prior.outcome};
+        if(prior?.outcome==="committed") throw new FileStorageQuotaError("Upload reservation was already committed.","RESERVATION_ALREADY_COMMITTED");
+        throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
+      }
       const u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET reserved_bytes=reserved_bytes-$1,
         reserved_files=reserved_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3 AND reserved_bytes>=$1 AND reserved_files>=1`,
       [Number(r.size),r.owner_id,r.project_id]);
       if(u.rowCount!==1) throw new FileStorageQuotaError("Reservation usage could not be cancelled.","INVALID_RESERVATION_USAGE");
-      await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId]);return {success:true};
+      await c.query(`INSERT INTO ${this.schema}."file_upload_reservation_outcomes"
+        (reservation_id,owner_id,project_id,size,outcome) VALUES($1,$2,$3,$4,'cancelled')
+        ON CONFLICT(reservation_id) DO NOTHING`,[reservationId,r.owner_id,r.project_id,Number(r.size)]);
+      await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId]);return {success:true,outcome:"cancelled"};
     },f.owner_id);
+  }
+  async rollbackUpload({reservationId,operationId}={}) {
+    reservationId=validId(reservationId,"reservation ID");
+    operationId=validId(operationId,"rollback operation ID");
+    await this.ensureSchema();
+    const owner=(await this.pool.query(`SELECT owner_id FROM ${this.schema}."file_upload_reservations" WHERE id=$1
+      UNION SELECT owner_id FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1 LIMIT 1`,[reservationId])).rows[0];
+    if(!owner) throw new FileStorageQuotaError("Reservation outcome is unavailable; refusing to guess quota state.","RESERVATION_OUTCOME_UNKNOWN");
+    return this.transaction(async c=>{
+      const active=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservations" WHERE id=$1 FOR UPDATE`,[reservationId])).rows[0];
+      if(active) {
+        const u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET reserved_bytes=reserved_bytes-$1,
+          reserved_files=reserved_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3
+          AND reserved_bytes>=$1 AND reserved_files>=1`,[Number(active.size),active.owner_id,active.project_id]);
+        if(u.rowCount!==1) throw new FileStorageQuotaError("Reserved usage is inconsistent.","INVALID_RESERVATION_USAGE");
+        await c.query(`INSERT INTO ${this.schema}."file_upload_reservation_outcomes"
+          (reservation_id,owner_id,project_id,size,outcome) VALUES($1,$2,$3,$4,'cancelled')
+          ON CONFLICT(reservation_id) DO NOTHING`,[reservationId,active.owner_id,active.project_id,Number(active.size)]);
+        await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId]);
+        return {success:true,outcome:"cancelled",operationId};
+      }
+      const outcome=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservation_outcomes"
+        WHERE reservation_id=$1 FOR UPDATE`,[reservationId])).rows[0];
+      if(!outcome) throw new FileStorageQuotaError("Reservation outcome is unavailable; refusing to guess quota state.","RESERVATION_OUTCOME_UNKNOWN");
+      if(outcome.outcome!=="committed") return {success:true,outcome:outcome.outcome,operationId};
+      const inserted=await c.query(`INSERT INTO ${this.schema}."file_quota_releases"
+        (operation_id,owner_id,project_id,released_bytes) VALUES($1,$2,$3,$4)
+        ON CONFLICT(operation_id) DO NOTHING RETURNING operation_id`,
+      [operationId,outcome.owner_id,outcome.project_id,Number(outcome.size)]);
+      if(inserted.rowCount===0) {
+        const prior=(await c.query(`SELECT owner_id,project_id,released_bytes FROM ${this.schema}."file_quota_releases" WHERE operation_id=$1`,[operationId])).rows[0];
+        if(!prior||prior.owner_id!==outcome.owner_id||prior.project_id!==outcome.project_id||Number(prior.released_bytes)!==Number(outcome.size))
+          throw new FileStorageQuotaError("Rollback operation ID conflicts with prior use.","RELEASE_OPERATION_CONFLICT");
+        return {success:true,alreadyReleased:true,outcome:"committed",operationId};
+      }
+      const released=await c.query(`UPDATE ${this.schema}."project_file_usage" SET used_bytes=used_bytes-$1,
+        used_files=used_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3
+        AND used_bytes>=$1 AND used_files>=1`,[Number(outcome.size),outcome.owner_id,outcome.project_id]);
+      if(released.rowCount!==1) throw new FileStorageQuotaError("Committed quota usage cannot be safely released.","INVALID_USAGE_RELEASE");
+      return {success:true,outcome:"committed",releasedBytes:Number(outcome.size),operationId};
+    },owner.owner_id);
   }
   async releaseStorage(options,projectId,size) {
     let ownerId,operationId;

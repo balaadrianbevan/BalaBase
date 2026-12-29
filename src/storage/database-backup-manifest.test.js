@@ -59,6 +59,25 @@ function createValidBackup(
         committed_at TEXT
       );
       INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-backup-7', '2026-12-28T10:00:00.000Z');
+
+      CREATE TABLE balabase_recovery_write_history_state (
+        singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1),
+        complete_from_sequence INTEGER NOT NULL,
+        history_version INTEGER NOT NULL
+      );
+      INSERT INTO balabase_recovery_write_history_state VALUES (1, 0, 1);
+
+      CREATE TABLE balabase_recovery_write_events (
+        committed_sequence INTEGER PRIMARY KEY,
+        transaction_id TEXT NOT NULL UNIQUE,
+        committed_at TEXT NOT NULL
+      );
+      WITH RECURSIVE seq(n) AS (
+        SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 7
+      )
+      INSERT INTO balabase_recovery_write_events
+      SELECT n, 'tx-backup-' || n, '2026-12-28T10:00:00.000Z'
+      FROM seq;
     `);
   } finally {
     database.close();
@@ -118,7 +137,9 @@ test(
       version: 1,
       sequence: 7,
       lastTransactionId: "tx-backup-7",
-      committedAt: "2026-12-28T10:00:00.000Z"
+      committedAt: "2026-12-28T10:00:00.000Z",
+      historyVersion: 1,
+      historyCompleteFromSequence: 0
     });
 
     assert.equal(

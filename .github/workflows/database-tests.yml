@@ -6,7 +6,7 @@ on:
 
   pull_request:
     types: [opened, synchronize, reopened, edited]
-    branches: [main, fix/phase1-normalize-nested-module-paths, fix/phase1-measured-recovery-slo, fix/remote-only-file-content-storage]
+    branches: [main, fix/phase1-normalize-nested-module-paths, fix/phase1-measured-recovery-slo, fix/remote-only-file-content-storage, fix/stage5-quota-outcome-ledger]
 
 jobs:
   database-tests:

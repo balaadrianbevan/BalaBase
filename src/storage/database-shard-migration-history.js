@@ -25,6 +25,8 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "./sqlite-committed-write-operation.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -206,6 +208,7 @@ export class DatabaseShardMigrationHistory {
     this.closed = false;
 
     this.initialize();
+    this.watermark = new SQLiteCommittedWriteWatermark(this.database);
   }
 
   ensureOpen() {
@@ -342,7 +345,8 @@ export class DatabaseShardMigrationHistory {
       ? null
       : serializeJson(input.metadata, "metadata");
 
-    this.database.prepare(`
+    runSQLiteCommittedWrite(this.database, this.watermark, () =>
+      this.database.prepare(`
       INSERT INTO shard_migration_history (
         id,
         plan_id,
@@ -381,6 +385,7 @@ export class DatabaseShardMigrationHistory {
       null,
       null,
       now
+    )
     );
 
     return this.getByPlanId(planId, userId);
@@ -503,7 +508,8 @@ export class DatabaseShardMigrationHistory {
 
     const now = new Date().toISOString();
 
-    this.database.prepare(`
+    runSQLiteCommittedWrite(this.database, this.watermark, () =>
+      this.database.prepare(`
       UPDATE shard_migration_history
       SET
         status = ?,
@@ -531,6 +537,7 @@ export class DatabaseShardMigrationHistory {
       now,
       id,
       ownerId
+    )
     );
 
     return this.getByPlanId(id, ownerId);
@@ -650,7 +657,7 @@ export class DatabaseShardMigrationHistory {
     return result.total;
   }
 
-  insertRecoveryEvent(input) {
+  insertRecoveryEvent(input, { inTransaction = false } = {}) {
     const eventId = randomUUID();
     const createdAt = new Date().toISOString();
 
@@ -666,7 +673,8 @@ export class DatabaseShardMigrationHistory {
       );
     }
 
-    this.database.prepare(`
+    const insert = () => {
+      this.database.prepare(`
       INSERT INTO shard_migration_recovery_events (
         id,
         plan_id,
@@ -698,7 +706,12 @@ export class DatabaseShardMigrationHistory {
       LIMIT 1
     `).get(eventId, input.userId, input.projectId);
 
-    return mapRecoveryEvent(row);
+      return mapRecoveryEvent(row);
+    };
+
+    return inTransaction
+      ? insert()
+      : runSQLiteCommittedWrite(this.database, this.watermark, insert);
   }
 
   claimRecoveryAssessment(
@@ -838,8 +851,9 @@ export class DatabaseShardMigrationHistory {
           leaseMs,
           assessmentOnly: true
         }
-      });
+      }, { inTransaction: true });
 
+      this.watermark.recordCommittedWrite({ transactionId: randomUUID() });
       this.database.exec("COMMIT");
 
       return Object.freeze({
@@ -972,8 +986,9 @@ export class DatabaseShardMigrationHistory {
         details: {
           claimId: claim
         }
-      });
+      }, { inTransaction: true });
 
+      this.watermark.recordCommittedWrite({ transactionId: randomUUID() });
       this.database.exec("COMMIT");
 
       return Object.freeze({

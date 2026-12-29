@@ -80,6 +80,7 @@ async function run() {
       assert.equal(uploaded.size, 21);
       assert.equal(uploaded.ownerId, "owner-1");
       assert.equal(uploaded.projectId, "project-1");
+      assert.equal(storage.watermark.read().sequence, 1);
     });
 
     await test("Retrieve uploaded file metadata", async () => {
@@ -348,6 +349,7 @@ async function run() {
     });
 
     await test("Delete a file and remove its metadata", async () => {
+      const beforeSequence = storage.watermark.read().sequence;
       const result = await storage.deleteFile(
         "owner-1",
         "project-1",
@@ -355,6 +357,7 @@ async function run() {
       );
 
       assert.equal(result.success, true);
+      assert.equal(storage.watermark.read().sequence, beforeSequence + 1);
 
       assert.equal(
         storage.getFile(
@@ -364,6 +367,18 @@ async function run() {
         ),
         null
       );
+    });
+
+    await test("Persists the file metadata watermark after reopening", async () => {
+      const reopened = new BalaBaseFileStorage({
+        databasePath: join(directory, "files.sqlite"),
+        storagePath: join(directory, "uploads")
+      });
+      assert.equal(
+        reopened.watermark.read().sequence,
+        storage.watermark.read().sequence
+      );
+      reopened.close();
     });
 
     await test("Reject downloading a deleted file", async () => {

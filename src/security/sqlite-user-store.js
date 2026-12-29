@@ -22,6 +22,8 @@ import {
   resolve
 } from "node:path";
 import { randomUUID } from "node:crypto";
+import { SQLiteCommittedWriteWatermark } from "../storage/sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "../storage/sqlite-committed-write-operation.js";
 
 export class UserStoreError extends Error {
   constructor(message, code = "USER_STORE_ERROR") {
@@ -58,6 +60,7 @@ export class SQLiteUserStore {
     this.db.exec("PRAGMA foreign_keys = ON;");
 
     this.initialize();
+    this.watermark = new SQLiteCommittedWriteWatermark(this.db);
 
     if (this.databasePath !== ":memory:") {
       try {
@@ -147,25 +150,15 @@ export class SQLiteUserStore {
     const id = randomUUID();
 
     try {
-      this.db.prepare(`
-        INSERT INTO users (
-          id,
-          email,
-          normalized_email,
-          password_hash,
-          status,
-          created_at,
-          updated_at
-        )
-        VALUES (?, ?, ?, ?, 'active', ?, ?)
-      `).run(
-        id,
-        email.trim(),
-        normalizedEmail,
-        passwordHash,
-        now,
-        now
-      );
+      runSQLiteCommittedWrite(this.db, this.watermark, () => {
+        this.db.prepare(`
+          INSERT INTO users (
+            id, email, normalized_email, password_hash,
+            status, created_at, updated_at
+          )
+          VALUES (?, ?, ?, ?, 'active', ?, ?)
+        `).run(id, email.trim(), normalizedEmail, passwordHash, now, now);
+      });
     } catch (error) {
       if (
         String(error.message).includes("UNIQUE constraint failed")
@@ -240,11 +233,14 @@ export class SQLiteUserStore {
   updatePasswordHash(userId, passwordHash) {
     this.validatePasswordHash(passwordHash);
 
-    const result = this.db.prepare(`
-      UPDATE users
-      SET password_hash = ?, updated_at = ?
-      WHERE id = ?
-    `).run(passwordHash, Date.now(), userId);
+    const result = runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const mutation = this.db.prepare(`
+        UPDATE users
+        SET password_hash = ?, updated_at = ?
+        WHERE id = ?
+      `).run(passwordHash, Date.now(), userId);
+      return { changed: Number(mutation.changes) > 0, value: mutation };
+    });
 
     if (Number(result.changes) !== 1) {
       throw new UserStoreError(
@@ -264,11 +260,14 @@ export class SQLiteUserStore {
       );
     }
 
-    const result = this.db.prepare(`
-      UPDATE users
-      SET status = ?, updated_at = ?
-      WHERE id = ?
-    `).run(status, Date.now(), userId);
+    const result = runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const mutation = this.db.prepare(`
+        UPDATE users
+        SET status = ?, updated_at = ?
+        WHERE id = ?
+      `).run(status, Date.now(), userId);
+      return { changed: Number(mutation.changes) > 0, value: mutation };
+    });
 
     if (Number(result.changes) !== 1) {
       throw new UserStoreError(
@@ -283,11 +282,14 @@ export class SQLiteUserStore {
   verifyEmail(userId) {
     const now = Date.now();
 
-    const result = this.db.prepare(`
-      UPDATE users
-      SET email_verified_at = ?, updated_at = ?
-      WHERE id = ?
-    `).run(now, now, userId);
+    const result = runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const mutation = this.db.prepare(`
+        UPDATE users
+        SET email_verified_at = ?, updated_at = ?
+        WHERE id = ?
+      `).run(now, now, userId);
+      return { changed: Number(mutation.changes) > 0, value: mutation };
+    });
 
     if (Number(result.changes) !== 1) {
       throw new UserStoreError(
@@ -300,9 +302,10 @@ export class SQLiteUserStore {
   }
 
   deleteUser(userId) {
-    const result = this.db.prepare(`
-      DELETE FROM users WHERE id = ?
-    `).run(userId);
+    const result = runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const mutation = this.db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+      return { changed: Number(mutation.changes) > 0, value: mutation };
+    });
 
     return Number(result.changes) === 1;
   }

@@ -31,9 +31,11 @@ test("uploads, downloads, verifies, and deletes remote file bytes", async () => 
   const storage = new TigrisFileContentStorage({ objectStorage, prefix: "balabase/files" });
   const uploaded = await storage.putObject({ storedName, body: bytes, contentType: "text/plain" });
   assert.equal(uploaded.key, "balabase/files/" + storedName);
+  assert.equal(uploaded.verified, true);
+  assert.equal(uploaded.verification, "remote_read_after_write_sha256");
   assert.deepEqual(await storage.getObject({ storedName }), bytes);
   assert.equal((await storage.deleteObject({ storedName })).success, true);
-  assert.deepEqual(calls.map(call => call[0]), ["put", "get", "delete"]);
+  assert.deepEqual(calls.map(call => call[0]), ["put", "get", "get", "delete"]);
 });
 
 test("rejects unsafe stored names and prefixes before remote calls", async () => {
@@ -69,4 +71,27 @@ test("rejects upload acknowledgements that do not match the uploaded bytes", asy
     }
   });
   await assert.rejects(storage.putObject({ storedName, body: bytes }), /acknowledgement/);
+});
+
+
+test("deletes an unverified remote upload before rejecting it", async () => {
+  const deleted = [];
+  const storage = new TigrisFileContentStorage({
+    objectStorage: {
+      async putObject({ key, body }) {
+        return { success: true, key, sizeBytes: body.length,
+          sha256: createHash("sha256").update(body).digest("hex") };
+      },
+      async getObject({ key }) {
+        return { body: Buffer.from("different bytes"), sizeBytes: 15,
+          sha256: createHash("sha256").update("different bytes").digest("hex") };
+      },
+      async deleteObject({ key }) { deleted.push(key); return { success: true, key }; }
+    }
+  });
+  await assert.rejects(
+    storage.putObject({ storedName, body: bytes }),
+    /could not be durably verified/
+  );
+  assert.deepEqual(deleted, ["file-content/" + storedName]);
 });

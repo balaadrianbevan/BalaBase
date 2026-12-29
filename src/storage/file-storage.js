@@ -8,7 +8,9 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "./sqlite-committed-write-operation.js";
 
 import {
   mkdir,
@@ -74,7 +76,8 @@ export class BalaBaseFileStorage {
         stored_name TEXT NOT NULL UNIQUE,
         content_type TEXT NOT NULL,
         size INTEGER NOT NULL CHECK(size > 0),
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        content_sha256 TEXT
       );
 
       CREATE INDEX IF NOT EXISTS idx_stored_files_project
@@ -83,6 +86,11 @@ export class BalaBaseFileStorage {
       CREATE INDEX IF NOT EXISTS idx_stored_files_owner
       ON stored_files(owner_id);
     `);
+      const storedFileColumns = this.database.prepare("PRAGMA table_info(stored_files)").all();
+      if (!storedFileColumns.some(column => column.name === "content_sha256")) {
+        this.database.exec("ALTER TABLE stored_files ADD COLUMN content_sha256 TEXT");
+      }
+      this.watermark = new SQLiteCommittedWriteWatermark(this.database);
     }
   }
 
@@ -179,7 +187,8 @@ export class BalaBaseFileStorage {
     projectId,
     filename,
     contentType,
-    data
+    data,
+    deferMetadataCommit = false
   }) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
@@ -212,16 +221,21 @@ export class BalaBaseFileStorage {
 
     let fileWritten = false;
     let remoteObjectWritten = false;
+    let remoteObject = null;
     const normalizedContentType = this.validateContentType(contentType);
+    const contentSha256 = createHash("sha256").update(data).digest("hex");
 
     try {
       if (this.contentStore) {
         // Remote content is authoritative; do not depend on ephemeral local disk.
-        await this.contentStore.putObject({
+        remoteObject = await this.contentStore.putObject({
           storedName,
           body: data,
           contentType: normalizedContentType
         });
+        if (remoteObject?.sha256 && remoteObject.sha256 !== contentSha256) {
+          throw new Error("Remote file content checksum does not match the uploaded bytes.");
+        }
         remoteObjectWritten = true;
       } else {
         await mkdir(this.storagePath, {
@@ -236,21 +250,33 @@ export class BalaBaseFileStorage {
         fileWritten = true;
       }
 
+      if (deferMetadataCommit) {
+        return {
+          id, ownerId, projectId, name: originalName,
+          contentType: normalizedContentType, size: data.length,
+          createdAt: now, storedName, contentSha256,
+          pendingMetadataCommit: true
+        };
+      }
+
       if (this.metadataStore) {
         return await this.metadataStore.insertFile({
           id, ownerId, projectId, originalName, storedName,
           contentType: normalizedContentType,
-          size: data.length, createdAt: now
+          size: data.length, createdAt: now,
+          contentSha256
         });
       }
 
-      this.database.prepare(`
-        INSERT INTO stored_files (
-          id, owner_id, project_id, original_name, stored_name,
-          content_type, size, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(id, ownerId, projectId, originalName, storedName,
-        normalizedContentType, data.length, now);
+      runSQLiteCommittedWrite(this.database, this.watermark, () =>
+        this.database.prepare(`
+          INSERT INTO stored_files (
+            id, owner_id, project_id, original_name, stored_name,
+            content_type, size, created_at, content_sha256
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(id, ownerId, projectId, originalName, storedName,
+          normalizedContentType, data.length, now, contentSha256)
+      );
 
       return this.getFile(ownerId, projectId, id);
 
@@ -313,7 +339,7 @@ export class BalaBaseFileStorage {
       ? await this.metadataStore.getFileWithStoredName(ownerId, projectId, fileId)
       : this.database.prepare(`
           SELECT id, owner_id, project_id, original_name, content_type,
-            size, created_at, stored_name
+            size, created_at, stored_name, content_sha256
           FROM stored_files
           WHERE id = ? AND owner_id = ? AND project_id = ?
         `).get(fileId, ownerId, projectId);
@@ -329,6 +355,12 @@ export class BalaBaseFileStorage {
       : await readFile(path);
     if (!Buffer.isBuffer(data) || data.length !== Number(row.size)) {
       throw new Error("Stored file content failed size verification.");
+    }
+    if (row.content_sha256) {
+      const actualSha256 = createHash("sha256").update(data).digest("hex");
+      if (actualSha256 !== row.content_sha256) {
+        throw new Error("Stored file content failed SHA-256 verification.");
+      }
     }
 
     return {
@@ -355,6 +387,10 @@ export class BalaBaseFileStorage {
 
     if (!row) return { success: false };
 
+    if (options.reservationId !== undefined && options.reservationId !== null &&
+      (typeof options.reservationId !== "string" || !options.reservationId.trim())) {
+      throw new TypeError("A valid reservation ID is required for quota-aware rollback.");
+    }
     const storedName = row.storedName || row.stored_name;
 
     // Remove the metadata reference first. If remote deletion then fails,
@@ -365,10 +401,12 @@ export class BalaBaseFileStorage {
       if (result.cleanupQueued === true) return result;
       throw new Error("PostgreSQL file deletion was not durably queued.");
     } else {
-      this.database.prepare(`
-        DELETE FROM stored_files
-        WHERE id = ? AND owner_id = ? AND project_id = ?
-      `).run(fileId, ownerId, projectId);
+      runSQLiteCommittedWrite(this.database, this.watermark, () =>
+        this.database.prepare(`
+          DELETE FROM stored_files
+          WHERE id = ? AND owner_id = ? AND project_id = ?
+        `).run(fileId, ownerId, projectId)
+      );
     }
 
     await this.deleteStoredObject(storedName);

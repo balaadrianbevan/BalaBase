@@ -108,14 +108,14 @@ async function rollbackUploadedFile(
   ownerId,
   projectId,
   fileId,
-  releaseQuota
+  reservationId
 ) {
   try {
     const result = await fileStorage.deleteFile(
       ownerId,
       projectId,
       fileId,
-      { releaseQuota }
+      { reservationId, releaseQuota: false }
     );
 
     if (result?.success !== true) {
@@ -174,10 +174,25 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             );
           }
 
+          const atomicSqlite =
+            target.database && quota.database === target.database &&
+            typeof quota.deleteFileAndQueueCleanup === "function" &&
+            typeof quota.queueOrphanCleanup === "function";
+          const atomicPostgres =
+            target.metadataStore &&
+            typeof target.metadataStore.schemaName === "string" &&
+            target.metadataStore.schemaName === quota.schemaName &&
+            typeof quota.commitUpload === "function";
+
           let uploadedFile;
 
           try {
-            uploadedFile = await target.upload(input);
+            if (atomicPostgres) await target.metadataStore.ensureSchema();
+            uploadedFile = await target.upload(
+              atomicSqlite || atomicPostgres
+                ? { ...input, deferMetadataCommit: true }
+                : input
+            );
 
             if (
               !uploadedFile ||
@@ -199,7 +214,10 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             }
 
             const committed = await quota.commitUpload(
-              reservationId
+              reservationId,
+              atomicSqlite || atomicPostgres
+                ? { fileMetadata: uploadedFile }
+                : undefined
             );
 
             if (committed?.success !== true) {
@@ -208,30 +226,67 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               );
             }
 
+            if (atomicSqlite || atomicPostgres) {
+              return {
+                id: uploadedFile.id,
+                ownerId: uploadedFile.ownerId,
+                projectId: uploadedFile.projectId,
+                name: uploadedFile.name,
+                contentType: uploadedFile.contentType,
+                size: uploadedFile.size,
+                createdAt: uploadedFile.createdAt
+              };
+            }
             return uploadedFile;
 
           } catch (error) {
-            // Remove a stored file if quota commitment
-            // or upload finalization fails.
-
-            // Cancel an uncommitted reservation before queueing rollback.
-            // The outbox must not release used quota when only reserved quota existed.
-            let reservationCancelled = false;
-            try {
+            if (atomicSqlite && uploadedFile?.pendingMetadataCommit === true) {
+              try {
+                const cleanup = await quota.queueOrphanCleanup({
+                  fileId: uploadedFile.id,
+                  storedName: uploadedFile.storedName,
+                  size: uploadedFile.size,
+                  contentSha256: uploadedFile.contentSha256
+                });
+                if (cleanup?.success !== true || cleanup.cleanupQueued !== true) {
+                  throw new Error("Orphan cleanup was not durably queued.");
+                }
+              } catch {
+                try {
+                  await target.deleteStoredObject(uploadedFile.storedName);
+                } catch {
+                  throw new FileStorageQuotaIntegrationError(
+                    "Upload finalization failed and orphaned remote bytes could not be removed or queued. Manual reconciliation is required.",
+                    503,
+                    "ORPHAN_CLEANUP_UNCONFIRMED"
+                  );
+                }
+              }
               await cancelReservation(quota, reservationId);
-              reservationCancelled = true;
-            } catch (cleanupError) {
-              if (!uploadedFile?.id) throw cleanupError;
-            }
-
-            if (uploadedFile?.id) {
+            } else if (atomicPostgres && uploadedFile?.pendingMetadataCommit === true) {
+              try {
+                await target.deleteStoredObject(uploadedFile.storedName);
+              } catch {
+                throw new FileStorageQuotaIntegrationError(
+                  "Upload finalization failed and the unreferenced PostgreSQL-backed object could not be removed. Manual reconciliation is required.",
+                  503,
+                  "ORPHAN_CLEANUP_UNCONFIRMED"
+                );
+              }
+              await cancelReservation(quota, reservationId);
+            } else if (uploadedFile?.id) {
+              // Release the reservation before removing the uncommitted object.
+              // The delete path is explicitly told not to release quota itself.
+              await cancelReservation(quota, reservationId);
               await rollbackUploadedFile(
                 target,
                 input.ownerId,
                 input.projectId,
                 uploadedFile.id,
-                !reservationCancelled
+                reservationId
               );
+            } else {
+              await cancelReservation(quota, reservationId);
             }
 
             throw new FileStorageQuotaIntegrationError(
@@ -263,6 +318,31 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               503,
               "FILE_METADATA_UNAVAILABLE"
             );
+          }
+
+          const atomicSqlite =
+            target.database && quota.database === target.database &&
+            typeof quota.deleteFileAndQueueCleanup === "function";
+          const atomicPostgres =
+            target.metadataStore &&
+            typeof target.metadataStore.schemaName === "string" &&
+            target.metadataStore.schemaName === quota.schemaName &&
+            typeof quota.deleteFileAndQueueCleanup === "function";
+
+          if (atomicSqlite || atomicPostgres) {
+            try {
+              return await quota.deleteFileAndQueueCleanup({
+                ownerId,
+                projectId,
+                fileId
+              });
+            } catch {
+              throw new FileStorageQuotaIntegrationError(
+                "File metadata, quota, and cleanup intent could not be committed together.",
+                503,
+                "ATOMIC_FILE_DELETE_FAILED"
+              );
+            }
           }
 
           const result = await target.deleteFile(
