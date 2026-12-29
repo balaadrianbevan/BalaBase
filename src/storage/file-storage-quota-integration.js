@@ -174,10 +174,17 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             );
           }
 
+          const atomicSqlite =
+            target.database && quota.database === target.database &&
+            typeof quota.deleteFileAndQueueCleanup === "function" &&
+            typeof quota.queueOrphanCleanup === "function";
+
           let uploadedFile;
 
           try {
-            uploadedFile = await target.upload(input);
+            uploadedFile = await target.upload(
+              atomicSqlite ? { ...input, deferMetadataCommit: true } : input
+            );
 
             if (
               !uploadedFile ||
@@ -199,7 +206,8 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             }
 
             const committed = await quota.commitUpload(
-              reservationId
+              reservationId,
+              atomicSqlite ? { fileMetadata: uploadedFile } : undefined
             );
 
             if (committed?.success !== true) {
@@ -208,15 +216,33 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               );
             }
 
+            if (atomicSqlite) {
+              return {
+                id: uploadedFile.id,
+                ownerId: uploadedFile.ownerId,
+                projectId: uploadedFile.projectId,
+                name: uploadedFile.name,
+                contentType: uploadedFile.contentType,
+                size: uploadedFile.size,
+                createdAt: uploadedFile.createdAt
+              };
+            }
             return uploadedFile;
 
           } catch (error) {
-            // Remove a stored file if quota commitment
-            // or upload finalization fails.
-
-            // The durable worker resolves pending versus committed state from the
-            // reservation outcome ledger before changing quota counters.
-            if (uploadedFile?.id) {
+            if (atomicSqlite && uploadedFile?.pendingMetadataCommit === true) {
+              try {
+                await quota.queueOrphanCleanup({
+                  fileId: uploadedFile.id,
+                  storedName: uploadedFile.storedName,
+                  size: uploadedFile.size,
+                  contentSha256: uploadedFile.contentSha256
+                });
+              } catch {
+                await target.deleteStoredObject(uploadedFile.storedName).catch(() => {});
+              }
+              await cancelReservation(quota, reservationId);
+            } else if (uploadedFile?.id) {
               await rollbackUploadedFile(target,input.ownerId,input.projectId,uploadedFile.id,reservationId);
             } else {
               await cancelReservation(quota,reservationId);
@@ -251,6 +277,26 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               503,
               "FILE_METADATA_UNAVAILABLE"
             );
+          }
+
+          const atomicSqlite =
+            target.database && quota.database === target.database &&
+            typeof quota.deleteFileAndQueueCleanup === "function";
+
+          if (atomicSqlite) {
+            try {
+              return await quota.deleteFileAndQueueCleanup({
+                ownerId,
+                projectId,
+                fileId
+              });
+            } catch {
+              throw new FileStorageQuotaIntegrationError(
+                "File metadata, quota, and cleanup intent could not be committed together.",
+                503,
+                "ATOMIC_FILE_DELETE_FAILED"
+              );
+            }
           }
 
           const result = await target.deleteFile(
