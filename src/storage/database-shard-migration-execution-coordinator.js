@@ -17,6 +17,8 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
 
 export class DatabaseShardMigrationExecutionCoordinatorError
   extends Error {
@@ -135,6 +137,7 @@ export class DatabaseShardMigrationExecutionCoordinator {
       idx_shard_execution_completions_owner
       ON shard_migration_execution_completions(owner_id);
     `);
+    this.watermark = new SQLiteCommittedWriteWatermark(this.database);
   }
 
   assertOpen() {
@@ -214,6 +217,7 @@ export class DatabaseShardMigrationExecutionCoordinator {
         VALUES (?, ?, ?, ?, 'ACTIVE')
       `).run(planId, ownerId, nextToken, now);
 
+      this.watermark.recordCommittedWrite({ transactionId: randomUUID() });
       this.database.exec("COMMIT");
 
       return {
@@ -370,6 +374,7 @@ export class DatabaseShardMigrationExecutionCoordinator {
         );
       }
 
+      this.watermark.recordCommittedWrite({ transactionId: randomUUID() });
       this.database.exec("COMMIT");
 
       return {
