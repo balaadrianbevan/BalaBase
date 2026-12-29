@@ -55,6 +55,13 @@ export class BalaBaseMfaService {
 
   beginEnrollment(userId) {
     this.validateUserId(userId);
+    const existing = this.store.get(userId);
+    if (existing?.enabled) {
+      throw new MfaServiceError(
+        "Disable the existing MFA factor with a valid second factor before enrolling a replacement.",
+        "MFA_ALREADY_ENABLED"
+      );
+    }
     const secret = generateTotpSecret();
     const encryptedSecret = encryptTotpSecret(secret, this.encryptionKey);
     this.store.savePending(userId, encryptedSecret);
