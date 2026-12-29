@@ -514,6 +514,9 @@ const server = createServer(
                 sessions: authenticationStatus.sessions,
                 emailVerification:
                   authenticationStatus.emailVerification,
+                mfa: authenticationStatus.mfa,
+                refreshTokens: authenticationStatus.refreshTokens,
+                securityAudit: authenticationStatus.securityAudit,
 
                 projects:
                   authenticationStatus.projects.success,
