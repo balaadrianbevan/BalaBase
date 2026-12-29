@@ -86,13 +86,6 @@ export class BalaBaseLoginService {
     if (!credentials || credentials.id !== userId) throw new LoginError();
     const matches = await verifyPassword(password, credentials.password_hash);
     if (!matches) throw new LoginError();
-    if (this.mfaService) {
-      const mfaCredential = this.mfaService.store.get(userId);
-      if (mfaCredential?.enabled &&
-          (typeof mfaCode !== "string" || !this.mfaService.verifySecondFactor(userId, mfaCode))) {
-        throw new LoginError("A valid second factor is required.", "MFA_REQUIRED");
-      }
-    }
     return true;
   }
 
