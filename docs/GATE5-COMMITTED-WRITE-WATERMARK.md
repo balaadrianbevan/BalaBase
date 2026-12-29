@@ -59,7 +59,7 @@ count of unique cross-database transactions.
 ## Consistency limitations
 
 The measurement explicitly reports
-`per_database_snapshots_no_global_atomic_transaction`. The seven core databases
+`per_database_snapshots_no_global_atomic_transaction`. The six physical platform databases
 and optional migration databases use independent SQLite transactions and backup
 snapshots. This implementation does not create a single cross-database atomic
 snapshot or a global transaction sequence. The per-target RPO calculation is
