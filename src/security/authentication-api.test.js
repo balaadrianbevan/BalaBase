@@ -33,6 +33,8 @@ function test(name, callback) {
 
 async function runTests() {
   let activeToken = null;
+  let activeRefreshToken = null;
+  let refreshSequence = 0;
   let registeredUser = null;
 
   const user = {
@@ -91,12 +93,37 @@ async function runTests() {
     sessionManager: {
       async validateSession(token) {
         if (token !== activeToken) return null;
-
-        return {
-          userId: user.id
-        };
+        return { userId: user.id };
       }
     },
+    refreshTokens: {
+      issue(userId) {
+        assert.equal(userId, user.id);
+        activeRefreshToken = "r".repeat(42) + "A";
+        return { token: activeRefreshToken, expiresAt: new Date(Date.now() + 86400000).toISOString() };
+      },
+      rotate(token) {
+        assert.equal(token, activeRefreshToken);
+        activeRefreshToken = "r".repeat(42) + String.fromCharCode(66 + (++refreshSequence % 20));
+        return { token: activeRefreshToken, userId: user.id };
+      },
+      revoke(token) {
+        if (token !== activeRefreshToken) return false;
+        activeRefreshToken = null;
+        return true;
+      }
+    },
+    createSessionFromRefresh: async userId => {
+      assert.equal(userId, user.id);
+      activeToken = "refreshed-session-token-123456789";
+      return { token: activeToken, expiresAt: new Date(Date.now() + 60000).toISOString() };
+    },
+    sessionAdministration: {
+      async listSessionsForUser() { return []; },
+      async revokeSessionById() { return true; },
+      async revokeAllSessionsForUser() { activeToken = null; return true; }
+    },
+    securityAudit: { record() { return { eventId: "audit-test" }; } },
 
     userStore: {
       getUserById(id) {
@@ -258,7 +285,7 @@ async function runTests() {
     );
 
     const loginBody = await login.json();
-    const cookie = login.headers.get("set-cookie");
+    let cookie = login.headers.get("set-cookie");
 
     test("Log in through HTTP", () => {
       assert.equal(login.status, 200);
@@ -271,6 +298,28 @@ async function runTests() {
         undefined
       );
     });
+
+    // Refresh-token rotation
+    const refreshMatch = cookie.match(/balabase_refresh=([A-Za-z0-9_-]{43})/);
+    const refresh = await request("/api/auth/refresh", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      },
+      body: JSON.stringify({})
+    });
+    const refreshBody = await refresh.json();
+    const refreshedCookies = refresh.headers.get("set-cookie");
+
+    test("Rotate refresh token and issue a replacement session cookie", () => {
+      assert.equal(refresh.status, 200);
+      assert.equal(refreshBody.success, true);
+      assert.ok(refreshedCookies.includes("balabase_refresh="));
+      assert.ok(refreshedCookies.includes("balabase_session=refreshed-session-token-123456789"));
+    });
+    cookie = refreshedCookies;
 
     // Current user
     const me = await request("/api/auth/me", {
