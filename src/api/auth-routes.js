@@ -334,6 +334,7 @@ export function createAuthenticationRoutes(
         }
         const rotated = authenticationSystem.refreshTokens.rotate(refreshToken);
         setRefreshCookie(response, rotated.token, secureCookies);
+        authenticationSystem.securityAudit?.record({ eventType: "auth.refresh.rotated", userId: rotated.userId });
         return sendJSON(response, 200, { success: true, message: "Session refresh token rotated." });
       }
 
@@ -348,13 +349,19 @@ export function createAuthenticationRoutes(
         if (!currentSession) return sendJSON(response, 401, { success: false, error: "Authentication required." });
         const body = await readJSON(request);
         if (route === "/api/auth/mfa/enrollment") {
-          return sendJSON(response, 200, authenticationSystem.mfa.beginEnrollment(currentSession.userId));
+          const result = authenticationSystem.mfa.beginEnrollment(currentSession.userId);
+          authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.enrollment.started", userId: currentSession.userId, details: { factor: "totp" } });
+          return sendJSON(response, 200, result);
         }
         if (route === "/api/auth/mfa/confirm") {
-          return sendJSON(response, 200, authenticationSystem.mfa.confirmEnrollment(currentSession.userId, body.code));
+          const result = authenticationSystem.mfa.confirmEnrollment(currentSession.userId, body.code);
+          authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.enrollment.completed", userId: currentSession.userId, details: { factor: "totp" } });
+          return sendJSON(response, 200, result);
         }
         if (route === "/api/auth/mfa/disable") {
-          return sendJSON(response, 200, authenticationSystem.mfa.disable(currentSession.userId, body.code));
+          const result = authenticationSystem.mfa.disable(currentSession.userId, body.code);
+          authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.disabled", userId: currentSession.userId, details: { factor: "totp" } });
+          return sendJSON(response, 200, result);
         }
       }
 
@@ -365,10 +372,9 @@ export function createAuthenticationRoutes(
         const result =
           await authenticationSystem.registration.register({
             email: body.email,
-            password: body.password,
-            mfaCode: body.mfaCode,
-            sessionMetadata: { deviceName: body.deviceName, userAgent: request.headers["user-agent"] }
+            password: body.password
           });
+        authenticationSystem.securityAudit?.record({ eventType: "auth.registration.succeeded", userId: result.user.id, details: { method: "password" } });
 
         return sendJSON(response, 201, {
           success: true,
@@ -384,7 +390,9 @@ export function createAuthenticationRoutes(
         const result =
           await authenticationSystem.login.login({
             email: body.email,
-            password: body.password
+            password: body.password,
+            mfaCode: body.mfaCode,
+            sessionMetadata: { deviceName: body.deviceName, userAgent: request.headers["user-agent"] }
           });
 
         setSessionCookie(
@@ -394,6 +402,7 @@ export function createAuthenticationRoutes(
         );
         const refresh = authenticationSystem.refreshTokens.issue(result.user.id);
         setRefreshCookie(response, refresh.token, secureCookies);
+        authenticationSystem.securityAudit?.record({ eventType: "auth.login.succeeded", userId: result.user.id, details: { method: "password" } });
 
         return sendJSON(response, 200, {
           success: true,
@@ -417,7 +426,9 @@ export function createAuthenticationRoutes(
           });
         }
 
+        const currentSession = await authenticationSystem.sessionManager.validateSession(token);
         await authenticationSystem.logout.logout(token);
+        if (currentSession) authenticationSystem.securityAudit?.record({ eventType: "auth.logout.succeeded", userId: currentSession.userId });
         const refreshToken = getCookie(request, refreshCookieName(secureCookies));
         if (refreshToken) authenticationSystem.refreshTokens.revoke(refreshToken);
 
