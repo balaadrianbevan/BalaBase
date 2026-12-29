@@ -38,6 +38,7 @@ async function runTests() {
   const auditEvents = [];
   const revocationOrder = [];
   let registeredUser = null;
+  let registrationAttempts = 0;
 
   const user = {
     id: "user-test-001",
@@ -50,6 +51,12 @@ async function runTests() {
       async register({ email, password }) {
         assert.ok(email);
         assert.ok(password);
+        registrationAttempts += 1;
+        if (registrationAttempts > 1) {
+          const error = new Error("An account with this email already exists.");
+          error.code = "EMAIL_ALREADY_EXISTS";
+          throw error;
+        }
 
         registeredUser = user;
 
@@ -252,14 +259,30 @@ async function runTests() {
 
     const registrationBody = await registration.json();
 
-    test("Register an account through HTTP", () => {
-      assert.equal(registration.status, 201);
-      assert.equal(registrationBody.success, true);
-      assert.equal(registrationBody.user.email, user.email);
-      assert.equal(
-        registrationBody.user.password_hash,
-        undefined
-      );
+    test("Register an account through HTTP without disclosing account identifiers", () => {
+      assert.equal(registration.status, 202);
+      assert.deepEqual(registrationBody, {
+        success: true,
+        message: "If this address can be registered, account setup can continue."
+      });
+    });
+
+    const duplicateRegistration = await request("/api/auth/register", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000"
+      },
+      body: JSON.stringify({
+        email: user.email,
+        password: "BalaBase-Test-2026!"
+      })
+    });
+    const duplicateRegistrationBody = await duplicateRegistration.json();
+
+    test("Return the same registration response for an existing email", () => {
+      assert.equal(duplicateRegistration.status, registration.status);
+      assert.deepEqual(duplicateRegistrationBody, registrationBody);
     });
 
     // Email verification request
