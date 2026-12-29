@@ -17,7 +17,12 @@ export async function loadSecurityAuditAnchorProvider({ modulePath = null } = {}
     throw new TypeError("The security audit anchor module must export createSecurityAuditAnchorStore().");
   }
 
-  const store = await loaded.createSecurityAuditAnchorStore();
+  let store;
+  try {
+    store = await loaded.createSecurityAuditAnchorStore();
+  } catch {
+    throw new Error("The configured security audit anchor provider could not be initialized.");
+  }
   const methods = [
     "appendImmutableAnchor",
     "getImmutableAnchor",
