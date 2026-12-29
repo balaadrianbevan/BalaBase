@@ -35,6 +35,7 @@ export class SQLiteRefreshTokenStore {
         user_id TEXT NOT NULL,
         created_at TEXT NOT NULL,
         expires_at TEXT NOT NULL,
+        session_id TEXT,
         used_at TEXT,
         revoked_at TEXT
       );
@@ -42,21 +43,27 @@ export class SQLiteRefreshTokenStore {
       CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens(user_id);
       CREATE INDEX IF NOT EXISTS idx_refresh_expiry ON refresh_tokens(expires_at);
     `);
+    const columns = new Set(this.db.prepare("PRAGMA table_info(refresh_tokens)").all().map(column => column.name));
+    if (!columns.has("session_id")) this.db.exec("ALTER TABLE refresh_tokens ADD COLUMN session_id TEXT");
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_refresh_session ON refresh_tokens(user_id, session_id)");
     try { chmodSync(absolutePath, 0o600); } catch {}
   }
 
-  create({ tokenHash, familyId, userId, createdAt, expiresAt }) {
+  create({ tokenHash, familyId, userId, createdAt, expiresAt, sessionId = null }) {
     validateHash(tokenHash);
     validateUserId(userId);
     if (typeof familyId !== "string" || !familyId.trim()) throw new TypeError("A token family ID is required.");
     if (!Number.isFinite(Date.parse(createdAt)) || !Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.parse(createdAt)) {
       throw new TypeError("Valid token timestamps are required.");
     }
+    if (sessionId !== null && (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 64)) {
+      throw new TypeError("Invalid associated session ID.");
+    }
     this.db.prepare(`
       INSERT INTO refresh_tokens
-        (token_hash, family_id, user_id, created_at, expires_at)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(tokenHash, familyId, userId, new Date(createdAt).toISOString(), new Date(expiresAt).toISOString());
+        (token_hash, family_id, user_id, created_at, expires_at, session_id)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(tokenHash, familyId, userId, new Date(createdAt).toISOString(), new Date(expiresAt).toISOString(), sessionId);
     return true;
   }
 
@@ -71,7 +78,7 @@ export class SQLiteRefreshTokenStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const current = this.db.prepare(
-        "SELECT family_id, user_id, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = ?"
+        "SELECT family_id, user_id, session_id, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = ?"
       ).get(currentHash);
       if (!current) {
         this.db.exec("COMMIT");
@@ -98,11 +105,11 @@ export class SQLiteRefreshTokenStore {
         .run(new Date(nowMs).toISOString(), currentHash);
       this.db.prepare(`
         INSERT INTO refresh_tokens
-          (token_hash, family_id, user_id, created_at, expires_at)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(nextHash, current.family_id, current.user_id, new Date(nowMs).toISOString(), new Date(expiryMs).toISOString());
+          (token_hash, family_id, user_id, created_at, expires_at, session_id)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(nextHash, current.family_id, current.user_id, new Date(nowMs).toISOString(), new Date(expiryMs).toISOString(), current.session_id);
       this.db.exec("COMMIT");
-      return { status: "rotated", userId: current.user_id, familyId: current.family_id };
+      return { status: "rotated", userId: current.user_id, familyId: current.family_id, sessionId: current.session_id };
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
@@ -123,6 +130,18 @@ export class SQLiteRefreshTokenStore {
     return this.db.prepare(
       "UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?"
     ).run(new Date(Date.parse(now)).toISOString(), familyId).changes;
+  }
+
+  revokeForSession(userId, sessionId, now = new Date().toISOString()) {
+    validateUserId(userId);
+    if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 64) {
+      throw new TypeError("A valid session ID is required.");
+    }
+    const timestamp = Date.parse(now);
+    if (!Number.isFinite(timestamp)) throw new TypeError("A valid revocation time is required.");
+    return this.db.prepare(
+      "UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ? AND session_id = ?"
+    ).run(new Date(timestamp).toISOString(), userId, sessionId).changes;
   }
 
   revokeAllForUser(userId, now = new Date().toISOString()) {
