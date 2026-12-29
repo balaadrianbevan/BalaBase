@@ -82,7 +82,7 @@ export async function migrateAuthPlatformStores({
     for (const r of source.users) {
       await client.query(`INSERT INTO ${table("users")}(id,email,normalized_email,password_hash,status,email_verified_at,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING`,[r.id,r.email,r.normalized_email,r.password_hash,r.status,r.email_verified_at,r.created_at,r.updated_at]);
       const t=(await client.query(`SELECT * FROM ${table("users")} WHERE id=$1`,[r.id])).rows[0];
-      verify(t&&t.email===r.email&&t.normalized_email===r.normalized_email&&t.password_hash===r.password_hash&&t.status===r.status&&sameNumber(t.email_verified_at,r.email_verified_at)&&sameNumber(t.created_at,r.created_at)&&sameNumber(t.updated_at,r.updated_at),"users",r.id);
+      verify(t&&t.email===r.email&&t.normalized_email===r.normalized_email&&t.password_hash===r.password_hash&&t.status===r.status&&sameTime(t.email_verified_at,r.email_verified_at)&&sameTime(t.created_at,r.created_at)&&sameTime(t.updated_at,r.updated_at),"users",r.id);
     }
     for (const r of source.projects) {
       await client.query(`INSERT INTO ${table("projects")}(id,name,owner_user_id,created_at,updated_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`,[r.id,r.name,r.owner_user_id,r.created_at,r.updated_at]);
