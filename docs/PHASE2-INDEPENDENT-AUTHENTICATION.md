@@ -106,6 +106,11 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - `GET /api/auth/security-events` returns the authenticated account's recent security audit history only.
 - Security notifications use an optional `securityNotificationDelivery.sendSecurityNotification({ email, eventType, occurredAt })` adapter. Only allowlisted event names and minimal account-event metadata are sent; provider failures do not undo the security action.
 
+## External acceptance packages
+
+- [Production configuration runbook](./PHASE2-PRODUCTION-CONFIGURATION-RUNBOOK.md) — host-owned email, MFA key, PostgreSQL, proxy, and immutable audit provider setup. No provider secrets or production configuration are committed.
+- [Independent security review package](./PHASE2-INDEPENDENT-SECURITY-REVIEW.md) — exact-commit review scope, findings format, and required sign-off. It is a preparation template, not a completed review.
+
 ## Engineering rules
 
 - Inspect existing source and tests before every change; edit existing files rather than duplicating them.
