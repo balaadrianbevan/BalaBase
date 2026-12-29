@@ -197,7 +197,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,9);
+    assert.equal(snapshot.snapshot.tables.length,13);
     assert.ok(snapshot.snapshot.tables.some(table=>table.name==="file_upload_reservation_outcomes"));
     const sourceWatermark=await readWatermark();
     const snapshotWatermark=snapshot.snapshot.tables.find(table=>table.name==="balabase_recovery_watermark").rows[0];
