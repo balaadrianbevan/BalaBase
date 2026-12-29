@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { SQLiteMfaStore } from "./mfa-store.js";
+import { BalaBaseMfaService } from "./mfa-service.js";
+import { generateTotpCode } from "./mfa-cryptography.js";
+
+function setup() {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-mfa-service-"));
+  const store = new SQLiteMfaStore(path.join(directory, "mfa.sqlite"));
+  const service = new BalaBaseMfaService({
+    store,
+    encryptionKey: "44".repeat(32)
+  });
+  return { directory, store, service };
+}
+
+test("MFA enrollment confirms TOTP, returns one-time recovery codes, and blocks TOTP replay", () => {
+  const { directory, store, service } = setup();
+  try {
+    const userId = "mfa-service-user";
+    const enrollment = service.beginEnrollment(userId);
+    assert.match(enrollment.otpauthUrl, /^otpauth:\/\/totp\//);
+    const timestamp = 1_800_000_000_000;
+    const code = generateTotpCode(enrollment.secret, timestamp);
+    const result = service.confirmEnrollment(userId, code, timestamp);
+    assert.equal(result.success, true);
+    assert.equal(result.recoveryCodes.length, 10);
+    assert.equal(service.verifySecondFactor(userId, code, timestamp), false);
+    const recovery = result.recoveryCodes[0];
+    assert.equal(service.verifySecondFactor(userId, recovery, timestamp), true);
+    assert.equal(service.verifySecondFactor(userId, recovery, timestamp), false);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("MFA cannot be disabled without a valid second factor", () => {
+  const { directory, store, service } = setup();
+  try {
+    service.beginEnrollment("mfa-disable-user");
+    assert.throws(
+      () => service.disable("mfa-disable-user", "000000"),
+      error => error.code === "MFA_VERIFICATION_REQUIRED"
+    );
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("MFA service requires an explicit encryption key", () => {
+  const { directory, store } = setup();
+  try {
+    assert.throws(
+      () => new BalaBaseMfaService({ store }),
+      error => error.code === "MFA_ENCRYPTION_KEY_REQUIRED"
+    );
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
