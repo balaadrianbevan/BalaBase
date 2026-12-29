@@ -350,7 +350,11 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
     await this.cleanupExpiredReservations();
     return this.transaction(async c=>{
       const r=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservations" WHERE id=$1 FOR UPDATE`,[reservationId])).rows[0];
-      if(!r) throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
+      if(!r) {
+        const prior=(await c.query(`SELECT outcome,owner_id,project_id,size FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
+        if(prior?.outcome==="committed") return {success:true,alreadyCommitted:true,outcome:"committed",ownerId:prior.owner_id,projectId:prior.project_id,size:Number(prior.size)};
+        throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
+      }
       if(new Date(r.expires_at).getTime()<=Date.now()) throw new FileStorageQuotaError("Upload reservation has expired.","RESERVATION_NOT_FOUND");
       const n=Number(r.size),u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
         reserved_bytes=reserved_bytes-$1,reserved_files=reserved_files-1,used_bytes=used_bytes+$1,
