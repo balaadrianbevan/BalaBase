@@ -42,7 +42,7 @@ export class BalaBaseRefreshTokenService {
     this.clock = clock;
   }
 
-  issue(userId) {
+  issue(userId, sessionId = null) {
     validateUserId(userId);
     const now = this.clock();
     const token = randomBytes(32).toString("base64url");
@@ -53,7 +53,8 @@ export class BalaBaseRefreshTokenService {
       familyId,
       userId,
       createdAt: new Date(now).toISOString(),
-      expiresAt
+      expiresAt,
+      sessionId
     });
     return { token, expiresAt };
   }
@@ -87,6 +88,14 @@ export class BalaBaseRefreshTokenService {
   revoke(token) {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
     return this.store.revokeToken(hashToken(token), new Date(this.clock()).toISOString());
+  }
+
+  revokeForSession(userId, sessionId) {
+    validateUserId(userId);
+    if (typeof this.store.revokeForSession !== "function") {
+      throw new TypeError("Session-bound refresh-token revocation is unavailable.");
+    }
+    return this.store.revokeForSession(userId, sessionId, new Date(this.clock()).toISOString());
   }
 
   revokeAllForUser(userId) {
