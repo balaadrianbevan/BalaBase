@@ -49,11 +49,12 @@ test("PostgreSQL rate limiting is atomic across independent adapter instances", 
   skip: !enabled && "Dedicated PostgreSQL integration service is not configured."
 }, async () => {
   const pool = createPsqlPool(connectionString);
+  let now = 1_000;
   const first = new PostgreSQLBalaBaseRateLimiter({
-    pool, tableName, clock: () => 1_000
+    pool, tableName, clock: () => now
   });
   const second = new PostgreSQLBalaBaseRateLimiter({
-    pool, tableName, clock: () => 1_000
+    pool, tableName, clock: () => now
   });
 
   try {
@@ -69,6 +70,16 @@ test("PostgreSQL rate limiting is atomic across independent adapter instances", 
     assert.equal(results.filter(result => result.allowed).length, 5);
     assert.equal(results.filter(result => !result.allowed).length, 27);
     assert.ok(results.every(result => result.resetAt === 61_000));
+
+    // Expired windows must reset atomically rather than carrying the old count.
+    now = 61_000;
+    const afterExpiry = await second.consume("integration-login:203.0.113.7", {
+      windowMs: 60_000,
+      maxRequests: 5
+    });
+    assert.equal(afterExpiry.allowed, true);
+    assert.equal(afterExpiry.remaining, 4);
+    assert.equal(afterExpiry.resetAt, 121_000);
     assert.equal(await first.checkConnection(), true);
   } finally {
     await pool.query(`DROP TABLE IF EXISTS ${tableName}`);
