@@ -149,6 +149,56 @@ test("anchoring refuses to overwrite a newer external checkpoint after local rol
   }
 });
 
+test("anchoring refuses to extend a locally rewritten history that conflicts with an older external checkpoint", async () => {
+  let appendCalls = 0;
+  const auditStore = {
+    verifyIntegrity() { return { valid: true, checkedEvents: 2 }; },
+    getLatestCheckpoint() { return { sequenceNumber: 2, eventHash: "b".repeat(64) }; },
+    getCheckpointAt(sequenceNumber) {
+      return sequenceNumber === 1
+        ? { sequenceNumber: 1, eventHash: "c".repeat(64) }
+        : { sequenceNumber: 2, eventHash: "b".repeat(64) };
+    }
+  };
+  const anchorStore = {
+    async getLatestImmutableAnchor() {
+      return { sequenceNumber: 1, eventHash: "a".repeat(64) };
+    },
+    async getImmutableAnchor() { return null; },
+    async appendImmutableAnchor() { appendCalls += 1; }
+  };
+  const coordinator = new BalaBaseSecurityAuditAnchor({ auditStore, anchorStore });
+  await assert.rejects(
+    () => coordinator.anchorLatest(),
+    error => error instanceof SecurityAuditAnchorError &&
+      error.code === "EXTERNAL_ANCHOR_HISTORY_MISMATCH"
+  );
+  assert.equal(appendCalls, 0);
+});
+
+test("anchoring may extend history when the previous external checkpoint matches locally", async () => {
+  const auditStore = {
+    verifyIntegrity() { return { valid: true, checkedEvents: 2 }; },
+    getLatestCheckpoint() { return { sequenceNumber: 2, eventHash: "b".repeat(64) }; },
+    getCheckpointAt(sequenceNumber) {
+      return sequenceNumber === 1
+        ? { sequenceNumber: 1, eventHash: "a".repeat(64) }
+        : { sequenceNumber: 2, eventHash: "b".repeat(64) };
+    }
+  };
+  const anchors = new Map([[1, { sequenceNumber: 1, eventHash: "a".repeat(64) }]]);
+  const anchorStore = {
+    async getLatestImmutableAnchor() { return anchors.get(1); },
+    async getImmutableAnchor(sequenceNumber) { return anchors.get(sequenceNumber) || null; },
+    async appendImmutableAnchor(checkpoint) { anchors.set(checkpoint.sequenceNumber, { ...checkpoint }); }
+  };
+  const coordinator = new BalaBaseSecurityAuditAnchor({ auditStore, anchorStore });
+  const result = await coordinator.anchorLatest();
+  assert.equal(result.anchored, true);
+  assert.equal(result.sequenceNumber, 2);
+  assert.equal(anchors.size, 2);
+});
+
 test("verification detects a modified checkpoint even if the anchor provider is intact", async () => {
   const env = setup();
   try {
