@@ -41,7 +41,9 @@ try {
     assert.deepEqual(watermark.read(), {
       sequence: 0,
       lastTransactionId: null,
-      committedAt: null
+      committedAt: null,
+      historyCompleteFromSequence: 0,
+      historyVersion: 1
     });
   });
 
@@ -68,6 +70,59 @@ try {
 
   await test("Reject an invalid database", async () => {
     assert.throws(() => new SQLiteCommittedWriteWatermark(null), /SQLite database/);
+  });
+
+  await test("Retain ordered first-unbacked-write history and verify contiguous coverage", async () => {
+    const historyDb = new DatabaseSync(":memory:");
+    const history = new SQLiteCommittedWriteWatermark(historyDb);
+    historyDb.exec("BEGIN IMMEDIATE");
+    history.recordCommittedWrite({ transactionId: "history-1" });
+    historyDb.exec("COMMIT");
+    const snapshotSequence = history.read().sequence;
+    historyDb.exec("BEGIN IMMEDIATE");
+    history.recordCommittedWrite({ transactionId: "history-2" });
+    history.recordCommittedWrite({ transactionId: "history-3" });
+    historyDb.exec("COMMIT");
+    const first = history.readFirstCommittedWriteAfter(snapshotSequence);
+    assert.equal(first.complete, true);
+    assert.equal(first.eventCount, 2);
+    assert.equal(first.firstWrite.sequence, snapshotSequence + 1);
+    assert.equal(first.firstWrite.transactionId, "history-2");
+    historyDb.close();
+  });
+
+  await test("Roll back event history and sequence together", async () => {
+    const historyDb = new DatabaseSync(":memory:");
+    const history = new SQLiteCommittedWriteWatermark(historyDb);
+    historyDb.exec("BEGIN IMMEDIATE");
+    history.recordCommittedWrite({ transactionId: "rolled-back-event" });
+    historyDb.exec("ROLLBACK");
+    assert.equal(history.read().sequence, 0);
+    assert.equal(history.readFirstCommittedWriteAfter(0).eventCount, 0);
+    historyDb.close();
+  });
+
+  await test("Mark legacy pre-history sequences as an incomplete baseline", async () => {
+    const historyDb = new DatabaseSync(":memory:");
+    historyDb.exec(`
+      CREATE TABLE balabase_recovery_watermark (
+        singleton_id INTEGER PRIMARY KEY CHECK(singleton_id = 1),
+        committed_sequence INTEGER NOT NULL,
+        last_transaction_id TEXT,
+        committed_at TEXT
+      );
+      INSERT INTO balabase_recovery_watermark VALUES (
+        1, 7, 'legacy-7', '2026-12-28T00:00:00.000Z'
+      );
+    `);
+    const history = new SQLiteCommittedWriteWatermark(historyDb);
+    assert.equal(history.read().historyCompleteFromSequence, 7);
+    historyDb.exec("BEGIN IMMEDIATE");
+    history.recordCommittedWrite({ transactionId: "new-8" });
+    historyDb.exec("COMMIT");
+    assert.equal(history.readFirstCommittedWriteAfter(6).complete, false);
+    assert.equal(history.readFirstCommittedWriteAfter(7).firstWrite.sequence, 8);
+    historyDb.close();
   });
 
   await test("Roll back application data when watermark recording fails", async () => {
