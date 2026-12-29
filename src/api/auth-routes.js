@@ -373,7 +373,7 @@ export function createAuthenticationRoutes(
           try { await authenticationSystem.logout.logout(priorSessionToken); } catch {}
         }
         const newSession = authenticationSystem.createSessionFromRefresh
-          ? await authenticationSystem.createSessionFromRefresh(rotated.userId, { userAgent: request.headers["user-agent"] })
+          ? await authenticationSystem.createSessionFromRefresh(rotated.userId, { userAgent: request.headers["user-agent"], sessionId: rotated.sessionId })
           : null;
         if (!newSession) {
           authenticationSystem.refreshTokens.revoke(rotated.token);
@@ -479,7 +479,7 @@ export function createAuthenticationRoutes(
           secureCookies
         );
         if (authenticationSystem.refreshTokens) {
-          const refresh = authenticationSystem.refreshTokens.issue(result.user.id);
+          const refresh = authenticationSystem.refreshTokens.issue(result.user.id, result.session.sessionId);
           setRefreshCookie(response, refresh.token, secureCookies);
         }
         authenticationSystem.securityAudit?.record({ eventType: "auth.login.succeeded", userId: result.user.id, details: { method: "password" } });
@@ -558,6 +558,7 @@ export function createAuthenticationRoutes(
           sessionItemMatch[1]
         );
         if (revoked) {
+          authenticationSystem.refreshTokens?.revokeForSession(currentSession.userId, sessionItemMatch[1]);
           authenticationSystem.securityAudit?.record({
             eventType: "auth.session.revoked",
             userId: currentSession.userId,
