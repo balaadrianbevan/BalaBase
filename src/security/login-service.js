@@ -77,6 +77,25 @@ export class BalaBaseLoginService {
     }
   }
 
+  async verifyPrimaryAuthentication({ userId, password, mfaCode } = {}) {
+    if (typeof userId !== "string" || !userId.trim()) throw new LoginError();
+    this.validatePassword(password);
+    const user = this.userStore.getUserById(userId);
+    if (!user || user.status !== "active") throw new LoginError();
+    const credentials = this.userStore.getCredentialByEmail(user.email);
+    if (!credentials || credentials.id !== userId) throw new LoginError();
+    const matches = await verifyPassword(password, credentials.password_hash);
+    if (!matches) throw new LoginError();
+    if (this.mfaService) {
+      const mfaCredential = this.mfaService.store.get(userId);
+      if (mfaCredential?.enabled &&
+          (typeof mfaCode !== "string" || !this.mfaService.verifySecondFactor(userId, mfaCode))) {
+        throw new LoginError("A valid second factor is required.", "MFA_REQUIRED");
+      }
+    }
+    return true;
+  }
+
   async login({ email, password, mfaCode, sessionMetadata = {} } = {}) {
     const normalizedEmail = this.validateEmail(email);
     this.validatePassword(password);
