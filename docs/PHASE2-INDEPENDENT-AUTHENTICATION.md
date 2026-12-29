@@ -13,6 +13,8 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 1. Registration and account lifecycle
    - Normalize and uniquely identify accounts.
    - Verify email ownership using expiring, single-use, hashed challenges.
+   - Expose verification persistence in authentication and server health checks.
+   - Support an explicit `requireVerifiedEmail` login policy; compatibility default remains disabled until delivery is configured.
    - Prevent verification replay and avoid account-enumeration leaks.
 2. Password and credential security
    - Preserve the current scrypt password-hash format during migration.
@@ -47,7 +49,8 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 
 ## Critical gaps to verify and close
 
-- Email-verification challenge issuance, delivery contract, expiry, single-use consumption, and replay tests.
+- Production email-delivery adapter and explicit deployment configuration.
+- Enable and validate verified-email enforcement in production after delivery is configured.
 - MFA/TOTP enrollment and verification, encrypted secret storage, recovery codes, and session policy.
 - Refresh-token rotation, replay detection, family revocation, and safe client delivery.
 - Password-reset completion atomicity and session revocation.
