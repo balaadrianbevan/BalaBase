@@ -10,6 +10,7 @@ import { randomUUID, createHash } from "node:crypto";
 
 const ALLOWED_EVENTS = new Set([
   "auth.registration.succeeded",
+  "auth.email_verified",
   "auth.login.succeeded",
   "auth.login.failed",
   "auth.logout.succeeded",
