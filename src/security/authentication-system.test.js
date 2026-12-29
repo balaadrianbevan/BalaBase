@@ -44,9 +44,25 @@ async function runIntegrationTests() {
   let system;
 
   try {
+    const externalAuditAnchors = new Map();
+    const securityAuditAnchorStore = {
+      async appendImmutableAnchor(checkpoint) {
+        if (externalAuditAnchors.has(checkpoint.sequenceNumber)) {
+          throw new Error("Immutable checkpoint already exists.");
+        }
+        externalAuditAnchors.set(checkpoint.sequenceNumber, Object.freeze({ ...checkpoint }));
+      },
+      async getImmutableAnchor(sequenceNumber) {
+        return externalAuditAnchors.get(sequenceNumber) || null;
+      },
+      async getLatestImmutableAnchor() {
+        return [...externalAuditAnchors.values()].sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0] || null;
+      }
+    };
     system = new BalaBaseAuthenticationSystem({
       userDatabase: path.join(directory, "users.sqlite"),
-      sessionDatabase: path.join(directory, "sessions.sqlite")
+      sessionDatabase: path.join(directory, "sessions.sqlite"),
+      securityAuditAnchorStore
     });
 
     const connection = await system.checkConnection();
@@ -71,6 +87,14 @@ async function runIntegrationTests() {
         details: { method: "password" }
       });
       assert.equal(system.securityAudit.listForUser("audit-integration-user").length, 1);
+    });
+
+    const anchoredCheckpoint = await system.securityAuditAnchor.anchorLatest();
+    const anchoredAuditVerification = await system.securityAuditAnchor.verifyAnchoredHistory();
+    test("Expose opt-in external audit anchoring through the authentication system", () => {
+      assert.equal(anchoredCheckpoint.anchored, true);
+      assert.equal(anchoredAuditVerification.valid, true);
+      assert.equal(anchoredAuditVerification.anchored, true);
     });
 
     const email = "integration@balabase.test";
