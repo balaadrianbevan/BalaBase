@@ -508,6 +508,8 @@ const server = createServer(
               databases: {
                 users: authenticationStatus.users,
                 sessions: authenticationStatus.sessions,
+                emailVerification:
+                  authenticationStatus.emailVerification,
 
                 projects:
                   authenticationStatus.projects.success,
