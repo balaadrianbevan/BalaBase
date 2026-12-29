@@ -147,7 +147,7 @@ async function runTests() {
     },
     sessionAdministration: {
       async listSessionsForUser() { return []; },
-      async revokeSessionById() { revocationOrder.push("access-session"); activeToken = null; return true; },
+      async revokeSessionById() { revocationOrder.push("access-session"); return true; },
       async revokeAllSessionsForUser() { revocationOrder.push("all-access-sessions"); activeToken = null; return true; }
     },
     securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; }, listForUser(userId) { assert.equal(userId, user.id); return auditEvents; } },
@@ -411,8 +411,8 @@ async function runTests() {
     const failedRefreshCookies = auditFailedRefresh.headers.get("set-cookie") || "";
     test("Revoke renewed credentials when refresh audit persistence fails", () => {
       assert.equal(auditFailedRefresh.status, 500);
-      assert.equal(activeToken, null);
       assert.equal(activeRefreshToken, null);
+      assert.equal(revocationOrder.at(-1), "access-session");
       assert.match(failedRefreshCookies, /Max-Age=0/);
     });
 
