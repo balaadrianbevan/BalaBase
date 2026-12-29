@@ -6,8 +6,8 @@ test("trusted proxy configuration accepts IPv4 and IPv6 addresses and networks",
   const list = createTrustedProxyBlockList(["127.0.0.1", "10.0.0.0/8", "::1/128", "2001:db8::/32"]);
   assert.equal(list.check("127.0.0.1"), true);
   assert.equal(list.check("10.20.30.40"), true);
-  assert.equal(list.check("::1"), true);
-  assert.equal(list.check("2001:db8::1"), true);
+  assert.equal(list.check("::1", "ipv6"), true);
+  assert.equal(list.check("2001:db8::1", "ipv6"), true);
   assert.equal(list.check("192.0.2.1"), false);
 });
 
