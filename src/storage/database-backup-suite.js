@@ -44,10 +44,78 @@ function readLiveWatermark(adapter, targetId) {
         !Number.isFinite(Date.parse(row.committed_at))))) {
     throw new Error("The live committed-write watermark is invalid: " + targetId + ".");
   }
+  const historyStateTable = database.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+  ).get("balabase_recovery_write_history_state");
+  let historyVersion = 0;
+  let historyCompleteFromSequence = null;
+  if (historyStateTable) {
+    const historyState = database.prepare(`
+      SELECT complete_from_sequence, history_version
+      FROM balabase_recovery_write_history_state
+      WHERE singleton_id = 1
+    `).get();
+    if (!historyState ||
+        !Number.isSafeInteger(historyState.complete_from_sequence) ||
+        historyState.complete_from_sequence < 0 ||
+        historyState.complete_from_sequence > sequence ||
+        historyState.history_version !== 1) {
+      throw new Error("The live committed-write history state is invalid: " + targetId + ".");
+    }
+    historyVersion = historyState.history_version;
+    historyCompleteFromSequence = historyState.complete_from_sequence;
+  }
   return {
     sequence,
     lastTransactionId: row.last_transaction_id ?? null,
-    committedAt: row.committed_at ?? null
+    committedAt: row.committed_at ?? null,
+    historyVersion,
+    historyCompleteFromSequence
+  };
+}
+
+function readFirstUnbackedWrite(adapter, targetId, backupSequence, liveWatermark) {
+  const database = adapter?.database;
+  if (!database || liveWatermark.historyVersion !== 1 ||
+      !Number.isSafeInteger(liveWatermark.historyCompleteFromSequence)) {
+    return { complete: false, reason: "write_history_unavailable", firstWrite: null };
+  }
+  if (backupSequence === liveWatermark.sequence) {
+    return { complete: true, reason: null, firstWrite: null };
+  }
+  if (backupSequence < liveWatermark.historyCompleteFromSequence) {
+    return { complete: false, reason: "backup_predates_complete_write_history", firstWrite: null };
+  }
+  const expectedCount = liveWatermark.sequence - backupSequence;
+  const coverage = database.prepare(`
+    SELECT COUNT(*) AS event_count,
+           MIN(committed_sequence) AS first_sequence,
+           MAX(committed_sequence) AS last_sequence
+    FROM balabase_recovery_write_events
+    WHERE committed_sequence > ?
+  `).get(backupSequence);
+  if (Number(coverage.event_count) !== expectedCount ||
+      Number(coverage.first_sequence) !== backupSequence + 1 ||
+      Number(coverage.last_sequence) !== liveWatermark.sequence) {
+    return { complete: false, reason: "write_history_has_a_sequence_gap", firstWrite: null };
+  }
+  const first = database.prepare(`
+    SELECT committed_sequence, transaction_id, committed_at
+    FROM balabase_recovery_write_events
+    WHERE committed_sequence = ?
+  `).get(backupSequence + 1);
+  if (!first || typeof first.transaction_id !== "string" ||
+      !Number.isFinite(Date.parse(first.committed_at))) {
+    return { complete: false, reason: "first_unbacked_write_event_is_invalid", firstWrite: null };
+  }
+  return {
+    complete: true,
+    reason: null,
+    firstWrite: {
+      sequence: first.committed_sequence,
+      transactionId: first.transaction_id,
+      committedAt: first.committed_at
+    }
   };
 }
 
@@ -124,10 +192,24 @@ async function publishBackupSet({
       backupWatermarks[targetId] = {
         sequence: target.recoveryWatermark.sequence,
         committedAt: target.recoveryWatermark.committedAt,
-        backupCreatedAt: target.createdAt
+        backupCreatedAt: target.createdAt,
+        historyVersion: target.recoveryWatermark.historyVersion ?? 0,
+        historyCompleteFromSequence: target.recoveryWatermark.historyCompleteFromSequence ?? null
       };
     }
     const liveWatermarks = readStableLiveWatermarks(targetDefinitions, requiredPlatformTargetIds);
+    for (const targetId of requiredPlatformTargetIds) {
+      const definition = targetDefinitions.get(targetId);
+      liveWatermarks[targetId] = {
+        ...liveWatermarks[targetId],
+        firstUnbackedWrite: readFirstUnbackedWrite(
+          definition.adapter,
+          targetId,
+          backupWatermarks[targetId].sequence,
+          liveWatermarks[targetId]
+        )
+      };
+    }
     const backupSetCreatedAt = new Date().toISOString();
     committedWriteRpo = measurePlatformCommittedWriteRpo({
       backupTargets: backupWatermarks,
