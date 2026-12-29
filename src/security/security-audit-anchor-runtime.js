@@ -64,19 +64,29 @@ export class SecurityAuditAnchorRuntime {
       return { configured: true, healthy: false, reason: "ANCHOR_RUNTIME_CLOSED" };
     }
     const latest = this.auditStore.getLatestCheckpoint();
-    if (!latest) {
-      return {
-        configured: true,
-        healthy: true,
-        anchored: false,
-        reason: "NO_AUDIT_EVENTS",
-        lastAttemptAt: this.lastAttemptAt,
-        lastSuccessAt: this.lastSuccessAt,
-        lastErrorCode: this.lastErrorCode
-      };
-    }
     try {
       const result = await this.coordinator.verifyAnchoredHistory();
+      if (!latest && result.reason === "NO_EXTERNAL_ANCHOR") {
+        return {
+          configured: true,
+          healthy: true,
+          anchored: false,
+          reason: "NO_AUDIT_EVENTS",
+          lastAttemptAt: this.lastAttemptAt,
+          lastSuccessAt: this.lastSuccessAt,
+          lastErrorCode: this.lastErrorCode
+        };
+      }
+      if (!latest) {
+        return {
+          configured: true,
+          healthy: false,
+          ...result,
+          lastAttemptAt: this.lastAttemptAt,
+          lastSuccessAt: this.lastSuccessAt,
+          lastErrorCode: this.lastErrorCode
+        };
+      }
       const anchorIsRecent = Number.isFinite(this.lastSuccessAt) &&
         this.clock() - this.lastSuccessAt <= this.intervalMs * 2;
       return {
