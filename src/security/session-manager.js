@@ -121,8 +121,15 @@ export class BalaBaseSessionManager {
     }
 
     const expiry = Date.parse(session.expiresAt);
+    const createdAt = Date.parse(session.createdAt);
+    const now = Date.now();
+    const effectiveExpiry = Number.isFinite(createdAt)
+      ? Math.min(expiry, createdAt + SESSION_DURATION_MS)
+      : NaN;
 
-    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+    // Enforce the current maximum lifetime even for sessions persisted
+    // by older releases with a longer expiry timestamp.
+    if (!Number.isFinite(effectiveExpiry) || effectiveExpiry <= now) {
       await this.sessionStore.delete(tokenHash);
       return null;
     }
