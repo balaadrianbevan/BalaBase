@@ -422,7 +422,7 @@ async function runTests() {
       assert.ok(passwordChange.headers.get("set-cookie").includes("Max-Age=0"));
     });
 
-    // Logout
+    // Logout with both the access and refresh cookies.
     const logout = await request(
       "/api/auth/logout",
       {
@@ -430,7 +430,7 @@ async function runTests() {
         headers: {
           "Content-Type": "application/json",
           Origin: "http://localhost:3000",
-          Cookie: cookie.split(";")[0]
+          Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
         },
         body: JSON.stringify({})
       }
