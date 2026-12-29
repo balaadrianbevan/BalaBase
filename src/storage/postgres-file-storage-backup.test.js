@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PostgresFileStorageBackupService, validatePostgresFileStorageSnapshot } from "./postgres-file-storage-backup.js";
@@ -83,7 +84,6 @@ test("restore snapshot validator rejects missing row columns before any database
     }))
   };
   snapshot.tables.find(table => table.name === "users").rows.push({ id: "u1" });
-  const { createHash } = await import("node:crypto");
   const bytes = Buffer.from(JSON.stringify(snapshot));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   assert.throws(() => validatePostgresFileStorageSnapshot(snapshot, sha256), /row columns are incomplete/i);
