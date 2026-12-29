@@ -87,6 +87,7 @@ import {
   PostgresFileStorageQuota
 } from "../storage/postgres-file-storage.js";
 import { PostgresFileOperationWorker } from "../storage/postgres-file-operation-worker.js";
+import { SQLiteFileObjectCleanupWorker } from "../storage/sqlite-file-object-cleanup-worker.js";
 
 import {
   createQuotaEnforcedFileStorage
@@ -413,7 +414,9 @@ const fileStorageQuota =
         schemaName: postgresSchemaName
       })
     : new BalaBaseFileStorageQuota({
-        databasePath: FILE_QUOTAS_DATABASE_PATH
+        database: rawFileStorage.database,
+        databasePath: FILES_DATABASE_PATH,
+        legacyDatabasePath: FILE_QUOTAS_DATABASE_PATH
       });
 
 const fileOperationWorker = postgresFilePool
@@ -434,6 +437,18 @@ if (fileOperationWorker) {
   };
   fileOperationWorker.start();
 }
+
+const sqliteFileObjectCleanupWorker = postgresFilePool
+  ? null
+  : new SQLiteFileObjectCleanupWorker({
+      database: rawFileStorage.database,
+      deleteStoredObject: storedName => rawFileStorage.deleteStoredObject(storedName),
+      onError: error => {
+        console.error("BalaBase SQLite file cleanup worker error:", error.message);
+      }
+    });
+
+sqliteFileObjectCleanupWorker?.start();
 
 const fileStorage =
   createQuotaEnforcedFileStorage({
@@ -739,7 +754,7 @@ const databaseBackupTargets = [
   {
     id: "file-quotas",
     adapter: { database: fileStorageQuota.database },
-    sourcePath: FILE_QUOTAS_DATABASE_PATH
+    sourcePath: FILES_DATABASE_PATH
   },
   {
     id: "migration-audit",
@@ -1319,6 +1334,11 @@ async function shutdown(signal) {
       [
         "Database",
         () => databaseRuntime.close()
+      ],
+
+      [
+        "SQLite file object cleanup worker",
+        () => sqliteFileObjectCleanupWorker?.close()
       ],
 
       [
