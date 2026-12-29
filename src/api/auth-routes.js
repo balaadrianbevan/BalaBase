@@ -389,6 +389,10 @@ export function createAuthenticationRoutes(
         const currentSession = token ? await authenticationSystem.sessionManager.validateSession(token) : null;
         if (!currentSession) return sendJSON(response, 401, { success: false, error: "Authentication required." });
         const body = await readJSON(request);
+        await authenticationSystem.login.verifyPrimaryAuthentication({
+          userId: currentSession.userId,
+          password: body.password
+        });
         if (route === "/api/auth/mfa/enrollment") {
           const result = authenticationSystem.mfa.beginEnrollment(currentSession.userId);
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.enrollment.started", userId: currentSession.userId, details: { factor: "totp" } });
