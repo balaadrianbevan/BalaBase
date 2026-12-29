@@ -384,7 +384,10 @@ export function createAuthenticationRoutes(
         if (route === "/api/auth/mfa/disable") {
           const result = authenticationSystem.mfa.disable(currentSession.userId, body.code);
           authenticationSystem.refreshTokens?.revokeAllForUser(currentSession.userId);
+          await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(currentSession.userId);
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.disabled", userId: currentSession.userId, details: { factor: "totp" } });
+          clearSessionCookie(response, secureCookies);
+          clearRefreshCookie(response, secureCookies);
           return sendJSON(response, 200, result);
         }
       }
@@ -524,6 +527,13 @@ export function createAuthenticationRoutes(
           currentSession.userId,
           sessionItemMatch[1]
         );
+        if (revoked) {
+          authenticationSystem.securityAudit?.record({
+            eventType: "auth.session.revoked",
+            userId: currentSession.userId,
+            details: { sessionId: sessionItemMatch[1] }
+          });
+        }
         return sendJSON(response, revoked ? 200 : 404, {
           success: revoked,
           message: revoked ? "Session revoked." : "Session not found."
