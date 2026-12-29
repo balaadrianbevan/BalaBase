@@ -372,6 +372,12 @@ export function createAuthenticationRoutes(
         if (priorSessionToken) {
           try { await authenticationSystem.logout.logout(priorSessionToken); } catch {}
         }
+        if (rotated.sessionId) {
+          await authenticationSystem.sessionAdministration.revokeSessionById(
+            rotated.userId,
+            rotated.sessionId
+          );
+        }
         const newSession = authenticationSystem.createSessionFromRefresh
           ? await authenticationSystem.createSessionFromRefresh(rotated.userId, { userAgent: request.headers["user-agent"], sessionId: rotated.sessionId })
           : null;
