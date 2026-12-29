@@ -130,6 +130,8 @@ async function runTests() {
       assert.equal(result.user.id, user.id);
       assert.ok(result.session.token);
       assert.ok(result.session.expiresAt);
+      const remainingMs = Date.parse(result.session.expiresAt) - Date.now();
+      assert.ok(remainingMs > 14 * 60 * 1000 && remainingMs <= 15 * 60 * 1000);
     });
 
     await test("MFA-enabled accounts require a valid second factor before session creation", async () => {
