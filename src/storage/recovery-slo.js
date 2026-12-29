@@ -1,6 +1,6 @@
 /*
  * BALABASE RECOVERY SLO MEASUREMENT
- * Separates backup-age RPO proxy from a true committed-write RPO.
+ * Separates backup-age proxy from a conservative committed-write RPO bound.
  * FOR THE GLORY OF YAHUAH
  */
 export function measureRecoverySlo({
