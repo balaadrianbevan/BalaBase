@@ -34,6 +34,7 @@ import {
 } from "../security/auth-rate-limit.js";
 import { createAuthenticationRateLimiter } from "../security/authentication-rate-limiter-runtime.js";
 import { loadPostgreSQLRateLimitPool } from "./postgresql-rate-limit-pool.js";
+import { loadEmailDeliveryProvider } from "./email-delivery-provider.js";
 
 import {
   BalaBaseFileStorageRateLimit
@@ -195,13 +196,36 @@ if (migrationConfigurationRequested) {
 
 // AUTHENTICATION SYSTEM
 
+const emailDeliveryProvider = await loadEmailDeliveryProvider({
+  modulePath: process.env.BALABASE_EMAIL_DELIVERY_MODULE
+});
+const requireVerifiedEmail = process.env.BALABASE_REQUIRE_VERIFIED_EMAIL === "true";
+if (requireVerifiedEmail &&
+    typeof emailDeliveryProvider?.sendEmailVerification !== "function") {
+  throw new Error(
+    "Verified-email enforcement requires a configured trusted email-verification delivery provider."
+  );
+}
+
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
     projectDatabase: PROJECTS_PATH,
     mfaEncryptionKey: process.env.BALABASE_MFA_ENCRYPTION_KEY,
     mfaDatabase: process.env.BALABASE_MFA_DATABASE_PATH,
     refreshTokenDatabase: process.env.BALABASE_REFRESH_TOKEN_DATABASE_PATH,
-    requireVerifiedEmail: process.env.BALABASE_REQUIRE_VERIFIED_EMAIL === "true"
+    requireVerifiedEmail,
+    emailVerificationDelivery:
+      typeof emailDeliveryProvider?.sendEmailVerification === "function"
+        ? emailDeliveryProvider
+        : undefined,
+    passwordResetDelivery:
+      typeof emailDeliveryProvider?.sendPasswordReset === "function"
+        ? emailDeliveryProvider
+        : undefined,
+    securityNotificationDelivery:
+      typeof emailDeliveryProvider?.sendSecurityNotification === "function"
+        ? emailDeliveryProvider
+        : undefined
   });
 
 /*
@@ -797,6 +821,11 @@ async function shutdown(signal) {
       ],
 
       [
+        "Email delivery provider",
+        () => emailDeliveryProvider?.close?.()
+      ],
+
+      [
         "Authentication rate limits",
         () => authenticationRateLimitRuntime.close()
       ],
@@ -888,6 +917,12 @@ server.listen(PORT, HOST, () => {
 
   console.log(
     "Migration recovery audit: Independent SQLite"
+  );
+
+  console.log(
+    emailDeliveryProvider
+      ? "Email delivery provider: Configured"
+      : "Email delivery provider: Disabled"
   );
 
   console.log("Project API: Active");
