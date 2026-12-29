@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -187,7 +187,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       contentType:"text/plain",size:12,createdAt:new Date().toISOString()
     });
     const backupService=new PostgresFileStorageBackupService({
-      pool,schemaName,
+      pool,schemaName,encryptionKey:randomBytes(32).toString("base64"),
       objectStorage:{
         async putObject({key,body}) { this.key=key;this.bytes=Buffer.from(body);return {etag:"test-etag"}; },
         async getObject({key}) { assert.equal(key,this.key);return {body:this.bytes,sha256:requireDigest(this.bytes)}; }
