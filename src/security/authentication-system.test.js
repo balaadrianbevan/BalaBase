@@ -59,9 +59,15 @@ async function runIntegrationTests() {
         return [...externalAuditAnchors.values()].sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0] || null;
       }
     };
-    system = new BalaBaseAuthenticationSystem({
+    const databasePaths = {
       userDatabase: path.join(directory, "users.sqlite"),
       sessionDatabase: path.join(directory, "sessions.sqlite"),
+      projectDatabase: path.join(directory, "projects.sqlite"),
+      refreshTokenDatabase: path.join(directory, "refresh-tokens.sqlite"),
+      securityAuditDatabase: path.join(directory, "security-audit.sqlite")
+    };
+    system = new BalaBaseAuthenticationSystem({
+      ...databasePaths,
       securityAuditAnchorStore
     });
 
@@ -243,6 +249,38 @@ async function runIntegrationTests() {
       assert.equal(inactiveSession, null);
       assert.equal(inactiveUsableTokens, 0);
     });
+
+    const peerSystem = new BalaBaseAuthenticationSystem(databasePaths);
+    try {
+      const concurrentLogin = await system.login.login({ email, password });
+      const concurrentRefresh = system.refreshTokens.issue(
+        registration.user.id,
+        concurrentLogin.session.sessionId
+      );
+      const competingRenewals = await Promise.allSettled([
+        system.renewSessionFromRefresh(concurrentRefresh.token),
+        peerSystem.renewSessionFromRefresh(concurrentRefresh.token)
+      ]);
+      const replay = competingRenewals.find(result =>
+        result.status === "rejected" &&
+        result.reason?.code === "REFRESH_TOKEN_REPLAY_DETECTED"
+      );
+      test("Independent authentication instances detect refresh replay across shared SQLite stores", () => {
+        assert.ok(replay);
+      });
+      await peerSystem.refreshTokens.revokeAllForUser(registration.user.id);
+      await peerSystem.sessionAdministration.revokeAllSessionsForUser(registration.user.id);
+      const remainingSessions = await system.sessionAdministration.listSessionsForUser(registration.user.id);
+      const remainingRefreshTokens = system.refreshTokenStore.db.prepare(
+        "SELECT COUNT(*) AS count FROM refresh_tokens WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL"
+      ).get(registration.user.id).count;
+      test("Cross-instance replay containment removes access sessions and refresh credentials", () => {
+        assert.equal(remainingSessions.length, 0);
+        assert.equal(remainingRefreshTokens, 0);
+      });
+    } finally {
+      peerSystem.close();
+    }
 
     system.close();
     system = new BalaBaseAuthenticationSystem({
