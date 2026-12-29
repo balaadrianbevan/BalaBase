@@ -76,7 +76,7 @@ export class BalaBaseLoginService {
     }
   }
 
-  async login({ email, password } = {}) {
+  async login({ email, password, sessionMetadata = {} } = {}) {
     const normalizedEmail = this.validateEmail(email);
     this.validatePassword(password);
 
@@ -107,7 +107,8 @@ export class BalaBaseLoginService {
     }
 
     const session = await this.sessionManager.createSession(
-      credentials.id
+      credentials.id,
+      sessionMetadata
     );
 
     return {
@@ -119,6 +120,7 @@ export class BalaBaseLoginService {
       },
       session: {
         token: session.token,
+        sessionId: session.sessionId,
         expiresAt: session.expiresAt
       }
     };
