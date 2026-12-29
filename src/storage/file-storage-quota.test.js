@@ -107,6 +107,7 @@ async function runTests() {
     assert.equal(usage.usedFiles, 0);
     assert.equal(usage.reservedBytes, 0);
     assert.equal(usage.reservedFiles, 0);
+    assert.equal(quota.watermark.read().sequence, 0);
   });
 
   await test("sets a custom project quota", () => {
