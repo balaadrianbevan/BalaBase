@@ -226,7 +226,7 @@ export function createAuthenticationRoutes(
 
       // Only these authentication routes are handled here.
       const sessionCollectionRoute = route === "/api/auth/sessions";
-      const sessionItemMatch = route.match(/^\\/api\\/auth\\/sessions\\/([A-Za-z0-9-]{16,64})$/);
+      const sessionItemMatch = route.match(/^\/api\/auth\/sessions\/([A-Za-z0-9-]{16,64})$/);
       const knownRoutes = [
         "/api/auth/register",
         "/api/auth/login",
