@@ -92,7 +92,9 @@ export function measurePlatformCommittedWriteRpo({
   }
   if (!Array.isArray(requiredTargets) || requiredTargets.length === 0 ||
       new Set(requiredTargets).size !== requiredTargets.length ||
-      requiredTargets.some(id => !PLATFORM_RECOVERY_TARGETS.includes(id))) {
+      requiredTargets.some(id =>
+        typeof id !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(id)
+      )) {
     throw new TypeError("A non-empty unique list of platform recovery targets is required.");
   }
   const backupSetAt = parseWatermarkTimestamp(backupSetCreatedAt, "backupSetCreatedAt");
