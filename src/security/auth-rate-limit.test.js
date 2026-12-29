@@ -162,6 +162,39 @@ test("Use independent client addresses", () => {
   assert.equal(second.limited, false);
 });
 
+test("Fail closed when the persistent limiter throws", () => {
+  const protection = new BalaBaseAuthRateLimit({
+    limiter: { consume() { throw new Error("database unavailable"); } }
+  });
+  const result = protection.check({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "127.0.0.20" }
+  });
+  assert.equal(result.limited, true);
+  assert.equal(result.status, 503);
+  assert.equal(result.message, "Request protection is temporarily unavailable.");
+});
+
+test("Return HTTP 503 and do not call handler when limiter storage fails", async () => {
+  const protection = new BalaBaseAuthRateLimit({
+    limiter: { consume() { throw new Error("database unavailable"); } }
+  });
+  let statusCode;
+  let body;
+  let handlerCalled = false;
+  const response = {
+    writeHead(status) { statusCode = status; },
+    end(value) { body = JSON.parse(value); }
+  };
+  await protection.middleware(() => { handlerCalled = true; })({
+    url: "/api/auth/login", method: "POST", socket: { remoteAddress: "127.0.0.21" }
+  }, response);
+  assert.equal(statusCode, 503);
+  assert.equal(body.code, "RATE_LIMIT_UNAVAILABLE");
+  assert.equal(handlerCalled, false);
+});
+
 test("Reject invalid limiter configuration", () => {
   assert.throws(
     () => new BalaBaseAuthRateLimit({
