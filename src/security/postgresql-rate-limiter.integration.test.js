@@ -27,13 +27,13 @@ function createPsqlPool(url) {
         return sqlLiteral(value);
       });
       const { stdout } = await execFileAsync("psql", [
-        url, "-X", "-q", "-A", "-t", "-F", "\t",
+        url, "-X", "-q", "-A", "-t", "-F", "|",
         "-v", "ON_ERROR_STOP=1", "-c", sql
       ], { maxBuffer: 1024 * 1024 });
       const output = stdout.trim();
       if (statement.includes("RETURNING request_count, reset_at")) {
         const line = output.split(/\r?\n/).at(-1);
-        const [request_count, reset_at] = line.split("\t");
+        const [request_count, reset_at] = line.split("|");
         return { rows: [{ request_count, reset_at }], rowCount: 1 };
       }
       if (statement.startsWith("DELETE")) {
