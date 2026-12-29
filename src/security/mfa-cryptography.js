@@ -136,7 +136,7 @@ export function generateTotpCode(secret, timestampMs = Date.now()) {
 }
 
 export function findMatchingTotpCounter(secret, suppliedCode, timestampMs = Date.now()) {
-  if (typeof suppliedCode !== "string" || !/^\\d{6}$/.test(suppliedCode)) return null;
+  if (typeof suppliedCode !== "string" || !/^\d{6}$/.test(suppliedCode)) return null;
   if (!Number.isFinite(timestampMs) || timestampMs < 0) return null;
   const currentCounter = Math.floor(timestampMs / 1000 / TOTP_STEP_SECONDS);
   const supplied = Buffer.from(suppliedCode, "ascii");
