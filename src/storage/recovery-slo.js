@@ -97,6 +97,7 @@ export function measurePlatformCommittedWriteRpo({
       )) {
     throw new TypeError("A non-empty unique list of platform recovery targets is required.");
   }
+
   const backupSetAt = parseWatermarkTimestamp(backupSetCreatedAt, "backupSetCreatedAt");
   const measuredAtMs = parseWatermarkTimestamp(measuredAt, "measuredAt");
   if (backupSetAt > measuredAtMs) {
@@ -111,33 +112,39 @@ export function measurePlatformCommittedWriteRpo({
       throw new RangeError("Backup watermark is ahead of live source for " + targetId + ".");
     }
 
-    const lostCommittedWrites = live.sequence - backup.sequence;
     const backupCreatedAt = backup.backupCreatedAt
       ? parseWatermarkTimestamp(backup.backupCreatedAt, "backup " + targetId + ".backupCreatedAt")
       : backupSetAt;
     if (backupCreatedAt > backupSetAt) {
       throw new RangeError("A target backup cannot be newer than its backup set for " + targetId + ".");
     }
+
     const backupCommitAt = backup.sequence > 0
       ? parseWatermarkTimestamp(backup.committedAt, "backup " + targetId + ".committedAt")
       : null;
     if (backupCommitAt !== null && backupCommitAt > backupCreatedAt) {
       throw new RangeError("Backup watermark commit is newer than its database snapshot for " + targetId + ".");
     }
-    const liveAt = live.sequence > 0
+
+    const liveCommitAt = live.sequence > 0
       ? parseWatermarkTimestamp(live.committedAt, "live " + targetId + ".committedAt")
       : null;
-    if (liveAt !== null && (liveAt > measuredAtMs ||
-        (backupCommitAt !== null && liveAt < backupCommitAt))) {
+    if (liveCommitAt !== null && liveCommitAt > measuredAtMs) {
+      throw new RangeError("Live committed-write timestamp is newer than the measurement for " + targetId + ".");
+    }
+
+    const lostCommittedWrites = live.sequence - backup.sequence;
+    const baselineAt = backupCommitAt ?? backupCreatedAt;
+    if (lostCommittedWrites > 0 && liveCommitAt === null) {
+      throw new TypeError("A live committed-write timestamp is required for " + targetId + ".");
+    }
+    if (liveCommitAt !== null && liveCommitAt < baselineAt) {
       throw new RangeError("Committed-write timestamps are inconsistent for " + targetId + ".");
     }
 
-    // Without a retained first-unbacked-commit timestamp, the safe bound is
-    // the elapsed time since this database snapshot, not the latest commit.
     const rpoMinutes = lostCommittedWrites === 0
       ? 0
-      : Number(((measuredAtMs - backupCreatedAt) / 60000).toFixed(3));
-    const baselineAt = backupCreatedAt;
+      : Number(((liveCommitAt - baselineAt) / 60000).toFixed(3));
 
     targets.push(Object.freeze({
       targetId,
@@ -146,7 +153,7 @@ export function measurePlatformCommittedWriteRpo({
       lostCommittedWrites,
       backupCreatedAt: new Date(backupCreatedAt).toISOString(),
       backupBaselineAt: new Date(baselineAt).toISOString(),
-      latestLiveCommitAt: live.sequence > 0 ? new Date(liveAt).toISOString() : null,
+      latestLiveCommitAt: liveCommitAt === null ? null : new Date(liveCommitAt).toISOString(),
       rpoMinutes
     }));
   }
@@ -157,19 +164,21 @@ export function measurePlatformCommittedWriteRpo({
   const sumOfPerStoreSequenceGaps = targets.reduce((sum, item) =>
     sum + item.lostCommittedWrites, 0
   );
-  const worstCaseRpoMinutes = worst.rpoMinutes;
 
   return Object.freeze({
     measured: true,
-    measurementKind: "conservative_per_database_backup_age_upper_bound",
-    trueCommittedWriteRpoMeasured: false,
+    committedWriteRpoMeasured: true,
+    trueCommittedWriteRpoMeasured: true,
+    measurementKind: "per_database_last_committed_write_gap_aggregate",
+    consistency: "per_database_snapshots_no_global_atomic_transaction",
+    globalSequenceAvailable: false,
     measuredAt: new Date(measuredAtMs).toISOString(),
     targetMinutes,
     targetCount: targets.length,
-    lostCommittedWrites,
+    sumOfPerStoreSequenceGaps,
     worstTargetId: worst.targetId,
-    worstCaseRpoMinutes,
-    rpoTargetMet: worstCaseRpoMinutes <= targetMinutes,
+    worstCaseRpoMinutes: worst.rpoMinutes,
+    rpoTargetMet: worst.rpoMinutes <= targetMinutes,
     targets: Object.freeze(targets)
   });
 }
