@@ -157,7 +157,11 @@ export class BalaBaseAuthenticationSystem {
       this.login =
         new BalaBaseLoginService(
           this.userStore,
-          rawSessionManager
+          rawSessionManager,
+          {
+            requireVerifiedEmail:
+              options.requireVerifiedEmail === true
+          }
         );
 
       // Logout service uses the private manager
