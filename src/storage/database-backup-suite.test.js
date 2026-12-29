@@ -10,9 +10,9 @@ import { createDatabaseBackupSuite } from "./database-backup-suite.js";
 function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
   if (storeType === "core") {
-    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1'); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-core-7', '2026-12-28T10:00:00.000Z');");
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1'); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-core-7', '2026-12-28T10:00:00.000Z'); CREATE TABLE balabase_recovery_write_history_state (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), complete_from_sequence INTEGER NOT NULL, history_version INTEGER NOT NULL); INSERT INTO balabase_recovery_write_history_state VALUES (1, 0, 1); CREATE TABLE balabase_recovery_write_events (committed_sequence INTEGER PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, committed_at TEXT NOT NULL); WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 7) INSERT INTO balabase_recovery_write_events SELECT n, 'tx-core-' || n, '2026-12-28T10:00:00.000Z' FROM seq;");
   } else if (storeType === "file-metadata") {
-    database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 0, NULL, NULL);");
+    database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 0, NULL, NULL); CREATE TABLE balabase_recovery_write_history_state (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), complete_from_sequence INTEGER NOT NULL, history_version INTEGER NOT NULL); INSERT INTO balabase_recovery_write_history_state VALUES (1, 0, 1); CREATE TABLE balabase_recovery_write_events (committed_sequence INTEGER PRIMARY KEY, transaction_id TEXT NOT NULL UNIQUE, committed_at TEXT NOT NULL);");
   } else {
     database.exec("CREATE TABLE users (id TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO users VALUES ('one','users');");
   }
@@ -125,18 +125,23 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
     assert.deepEqual(manifest.targets.map(item => item.targetId), ["core", "file-metadata"]);
-    assert.deepEqual(manifest.targets[0].recoveryWatermark, { version: 1, sequence: 7, lastTransactionId: "tx-core-7", committedAt: "2026-12-28T10:00:00.000Z" });
+    assert.deepEqual(manifest.targets[0].recoveryWatermark, { version: 1, sequence: 7, lastTransactionId: "tx-core-7", committedAt: "2026-12-28T10:00:00.000Z", historyVersion: 1, historyCompleteFromSequence: 0 });
     assert.equal(manifest.committedWriteRpo.measured, true);
     assert.equal(manifest.committedWriteRpo.targetCount, 2);
     assert.equal(manifest.committedWriteRpo.worstCaseRpoMinutes, 0);
     metadata.exec("BEGIN IMMEDIATE");
+    const metadataCommitAt = new Date().toISOString();
     metadata.prepare("UPDATE balabase_recovery_watermark SET committed_sequence = 1, last_transaction_id = ?, committed_at = ? WHERE singleton_id = 1")
-      .run("tx-metadata-live", new Date().toISOString());
+      .run("tx-metadata-live", metadataCommitAt);
+    metadata.prepare("INSERT INTO balabase_recovery_write_events (committed_sequence, transaction_id, committed_at) VALUES (1, ?, ?)")
+      .run("tx-metadata-live", metadataCommitAt);
     metadata.exec("COMMIT");
     const liveRpo = suite.getStatus().committedWriteRpo;
     assert.equal(liveRpo.measured, true);
     assert.equal(liveRpo.sumOfPerStoreSequenceGaps, 1);
+    assert.equal(liveRpo.trueCommittedWriteRpoMeasured, true);
     assert.equal(liveRpo.worstTargetId, "file-metadata");
+    assert.equal(liveRpo.targets.find(item => item.targetId === "file-metadata").firstUnbackedSequence, 1);
     assert.ok(liveRpo.worstCaseRpoMinutes >= 0);
     assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
     assert.deepEqual(result.backupSet.fileSnapshot, manifest.fileSnapshot);
