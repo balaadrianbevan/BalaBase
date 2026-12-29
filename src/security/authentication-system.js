@@ -158,9 +158,6 @@ export class BalaBaseAuthenticationSystem {
           this.sessionStore
         );
 
-      this.createSessionFromRefresh = (userId, metadata = {}) =>
-        rawSessionManager.createSession(userId, metadata);
-
       // Public validation interface backed by
       // the trusted security context.
       const trustedSessionInterfaces =
