@@ -30,7 +30,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
    - MFA enrollment and management routes now require the account password to be re-entered; disabling MFA additionally requires a valid current TOTP or unused recovery code.
 5. Account recovery and protection
    - Add single-use, expiring recovery challenges.
-   - Existing authentication rate limiting remains active; a persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields. Failed-login, password-change, refresh-replay, and session-revocation events are now recorded; cross-process concurrency and tamper-evidence verification remain outstanding.
+   - Authentication rate limits now use atomic, persistent SQLite windows (configurable with `BALABASE_RATE_LIMIT_DATABASE_PATH`) and normalize query strings before policy matching. A shared SQLite file can coordinate local processes; multi-host deployments still require a shared distributed limiter. A persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields. Failed-login, password-change, refresh-replay, and session-revocation events are now recorded; cross-process concurrency and tamper-evidence verification remain outstanding.
    - Notify users of sensitive account changes through a pluggable delivery interface.
 6. API and operations
    - Version authentication endpoints and validate all inputs.
