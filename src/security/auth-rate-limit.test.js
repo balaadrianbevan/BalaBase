@@ -162,6 +162,44 @@ test("Use independent client addresses", () => {
   assert.equal(second.limited, false);
 });
 
+test("Ignore forwarded client addresses unless the socket peer is explicitly trusted", () => {
+  const protection = new BalaBaseAuthRateLimit();
+  const first = protection.getClientKey({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "192.0.2.30" },
+    headers: { "x-forwarded-for": "198.51.100.1" }
+  }, "/api/auth/login");
+  const second = protection.getClientKey({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "192.0.2.30" },
+    headers: { "x-forwarded-for": "203.0.113.2" }
+  }, "/api/auth/login");
+  assert.equal(first, second);
+  assert.match(first, /192\.0\.2\.30$/);
+});
+
+test("Use the first untrusted address in a forwarded chain from a configured proxy", () => {
+  const protection = new BalaBaseAuthRateLimit({
+    trustedProxyCidrs: ["10.0.0.0/8"]
+  });
+  const key = protection.getClientKey({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "10.0.0.2" },
+    headers: { "x-forwarded-for": "198.51.100.20, 10.0.0.1" }
+  }, "/api/auth/login");
+  assert.match(key, /198\.51\.100\.20$/);
+});
+
+test("Reject invalid trusted proxy CIDR configuration", () => {
+  assert.throws(
+    () => new BalaBaseAuthRateLimit({ trustedProxyCidrs: ["10.0.0.0/99"] }),
+    /outside its address-family range/
+  );
+});
+
 test("Fail closed when the persistent limiter throws", () => {
   const protection = new BalaBaseAuthRateLimit({
     limiter: { consume() { throw new Error("database unavailable"); } }
