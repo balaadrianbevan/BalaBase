@@ -123,7 +123,9 @@ export class BalaBaseAuthenticationSystem {
     this.login = null;
     this.logout = null;
     this.emailVerificationStore = null;
-    this.emailVerification = null;\n    this.mfa = null;\n    this.refreshTokens = null;
+    this.emailVerification = null;
+    this.mfa = null;
+    this.refreshTokens = null;
     this.mfaStore = null;
     this.mfa = null;
     this.refreshTokenStore = null;
@@ -268,7 +270,9 @@ export class BalaBaseAuthenticationSystem {
       users: usersConnected,
       sessions: sessionsConnected,
       projects: projectsConnected,
-      emailVerification: emailVerificationConnected,\n      mfa: mfaConnected,\n      refreshTokens: refreshTokensConnected
+      emailVerification: emailVerificationConnected,
+      mfa: mfaConnected,
+      refreshTokens: refreshTokensConnected
     };
   }
 
@@ -305,7 +309,16 @@ export class BalaBaseAuthenticationSystem {
       this.sessionStore = null;
     }
 
-    if (this.mfaStore) {\n      try { this.mfaStore.close(); } catch {}\n      this.mfaStore = null;\n    }\n    if (this.refreshTokenStore) {\n      try { this.refreshTokenStore.close(); } catch {}\n      this.refreshTokenStore = null;\n    }\n\n    if (this.emailVerificationStore) {
+    if (this.mfaStore) {
+      try { this.mfaStore.close(); } catch {}
+      this.mfaStore = null;
+    }
+    if (this.refreshTokenStore) {
+      try { this.refreshTokenStore.close(); } catch {}
+      this.refreshTokenStore = null;
+    }
+
+    if (this.emailVerificationStore) {
       try {
         this.emailVerificationStore.close();
       } catch {
