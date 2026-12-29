@@ -55,6 +55,64 @@ test("authenticated password change verifies old password and revokes all sessio
   }
 });
 
+test("invalidate outstanding reset challenges before committing a changed password", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-credential-reset-invalidation-"));
+  const users = new SQLiteUserStore(path.join(directory, "users.sqlite"));
+  const registration = new BalaBaseRegistrationService(users);
+  const password = "Original-Password-2026!";
+  const user = (await registration.register({ email: "reset-invalidation@example.test", password })).user;
+  const order = [];
+  const service = new BalaBaseCredentialManagementService({
+    userStore: users,
+    sessionManager: { async revokeAllSessions() { order.push("sessions"); } },
+    refreshTokenManager: { async revokeAllForUser() { order.push("refresh"); } },
+    resetManager: { async invalidateUserTokens(id) { order.push("reset-tokens"); assert.equal(id, user.id); } }
+  });
+  try {
+    await service.changePassword({
+      userId: user.id,
+      currentPassword: password,
+      newPassword: "Replacement-Password-2026!"
+    });
+    assert.deepEqual(order, ["refresh", "sessions", "reset-tokens"]);
+    const credentials = users.getCredentialByEmail(user.email);
+    assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), true);
+  } finally {
+    users.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("preserve old password when reset-token invalidation fails during password change", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-credential-reset-failure-"));
+  const users = new SQLiteUserStore(path.join(directory, "users.sqlite"));
+  const registration = new BalaBaseRegistrationService(users);
+  const password = "Original-Password-2026!";
+  const user = (await registration.register({ email: "reset-failure@example.test", password })).user;
+  const service = new BalaBaseCredentialManagementService({
+    userStore: users,
+    sessionManager: { async revokeAllSessions() {} },
+    refreshTokenManager: { async revokeAllForUser() {} },
+    resetManager: { async invalidateUserTokens() { throw new Error("reset token store unavailable"); } }
+  });
+  try {
+    await assert.rejects(
+      () => service.changePassword({
+        userId: user.id,
+        currentPassword: password,
+        newPassword: "Replacement-Password-2026!"
+      }),
+      /reset token store unavailable/
+    );
+    const credentials = users.getCredentialByEmail(user.email);
+    assert.equal(await verifyPassword(password, credentials.password_hash), true);
+    assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), false);
+  } finally {
+    users.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("password remains unchanged when session revocation fails", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-credential-revoke-failure-"));
   const users = new SQLiteUserStore(path.join(directory, "users.sqlite"));
