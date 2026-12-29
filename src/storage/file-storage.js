@@ -355,6 +355,10 @@ export class BalaBaseFileStorage {
 
     if (!row) return { success: false };
 
+    if (options.reservationId !== undefined && options.reservationId !== null &&
+      (typeof options.reservationId !== "string" || !options.reservationId.trim())) {
+      throw new TypeError("A valid reservation ID is required for quota-aware rollback.");
+    }
     const storedName = row.storedName || row.stored_name;
 
     // Remove the metadata reference first. If remote deletion then fails,
