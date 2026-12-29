@@ -108,14 +108,14 @@ async function rollbackUploadedFile(
   ownerId,
   projectId,
   fileId,
-  releaseQuota
+  reservationId
 ) {
   try {
     const result = await fileStorage.deleteFile(
       ownerId,
       projectId,
       fileId,
-      { releaseQuota }
+      { reservationId, releaseQuota: false }
     );
 
     if (result?.success !== true) {
@@ -214,24 +214,12 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             // Remove a stored file if quota commitment
             // or upload finalization fails.
 
-            // Cancel an uncommitted reservation before queueing rollback.
-            // The outbox must not release used quota when only reserved quota existed.
-            let reservationCancelled = false;
-            try {
-              await cancelReservation(quota, reservationId);
-              reservationCancelled = true;
-            } catch (cleanupError) {
-              if (!uploadedFile?.id) throw cleanupError;
-            }
-
+            // The durable worker resolves pending versus committed state from the
+            // reservation outcome ledger before changing quota counters.
             if (uploadedFile?.id) {
-              await rollbackUploadedFile(
-                target,
-                input.ownerId,
-                input.projectId,
-                uploadedFile.id,
-                !reservationCancelled
-              );
+              await rollbackUploadedFile(target,input.ownerId,input.projectId,uploadedFile.id,reservationId);
+            } else {
+              await cancelReservation(quota,reservationId);
             }
 
             throw new FileStorageQuotaIntegrationError(
