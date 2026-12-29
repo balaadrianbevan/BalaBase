@@ -79,9 +79,9 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 ## External security-audit anchor provider contract
 
 - Set `BALABASE_SECURITY_AUDIT_ANCHOR_MODULE` to an absolute path for a trusted host-owned ESM module exporting async `createSecurityAuditAnchorStore()`.
-- The returned provider must implement `appendImmutableAnchor({ sequenceNumber, eventHash })` as an atomic create-only operation, `getImmutableAnchor(sequenceNumber)`, and `getLatestImmutableAnchor()`; it may expose `close().`
-- Set `BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS` to an integer from 60000 to 86400000; default is 300000 (five minutes).
-- The server verifies the local hash chain before writing, reads back every checkpoint before reporting success, rejects conflicting immutable checkpoints, coalesces overlapping scheduled writes, exposes verification and unanchored-event count in `/health`, and closes the runtime/provider during graceful shutdown.
+- The returned provider must implement `appendImmutableAnchor({ sequenceNumber, eventHash })` as an atomic create-only operation, `getImmutableAnchor(sequenceNumber)`, and `getLatestImmutableAnchor()`; it may expose `close()`.
+- Set `BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS` to an integer from 60000 to 86400000; default is 60000 (one minute).
+- The server verifies the local hash chain before writing, reads back every checkpoint before reporting success, rejects conflicting immutable checkpoints, coalesces overlapping scheduled writes, exposes verification and unanchored-event count in `/health`, fails readiness while any existing audit events remain unanchored, and closes the runtime/provider during graceful shutdown.
 - When an external provider is configured and audit events exist, readiness fails until the latest local history is externally anchored and verified. With no audit events, readiness reports the no-events state without failing.
 - Production acceptance requires an independently administered provider with documented retention/immutability controls, secure credentials, alerting, backup/recovery, and a tested schedule. The in-memory test adapter is not production evidence.
 
@@ -110,7 +110,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 
 ## Acceptance criteria
 
-Phase 2 is complete only when registration, email verification, password login, MFA, access/refresh-token lifecycle, password reset, account recovery, session/device revocation, audit events, rate limiting, and migration/restore behavior pass unit, integration, concurrency, and security tests on the exact final commit. Independent security review remains a separate acceptance gate.
+Phase 2 is complete only when registration, email verification, password login, MFA, access/refresh-token lifecycle, password reset, account recovery, session/device revocation, audit events, rate limiting, and migration/restore behavior pass unit, integration, concurrency, and security tests on the exact final commit. Production email delivery, verified-email enforcement, securely provisioned MFA encryption keys, shared PostgreSQL rate limiting under multi-instance load, and an independently administered immutable audit provider must be configured and exercised in the target deployment. A qualified independent security review must examine the exact final commit and documented scope. These external operational and review gates cannot be satisfied by local mocks or CI alone.
 
 - Device-session deletion is now tested under two simultaneous independent SQLite connections; exactly one worker can revoke the session. This verifies the store-level revocation race, not atomic coordination across the separate session and refresh-token databases.
 
