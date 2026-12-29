@@ -32,6 +32,27 @@ test("MFA store persists encrypted pending credentials and enables one-time fact
   }
 });
 
+test("MFA enrollment activation is single-winner and cannot replace recovery codes", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-mfa-activation-race-"));
+  const store = new SQLiteMfaStore(path.join(directory, "mfa.sqlite"));
+  try {
+    const userId = "mfa-activation-race-user";
+    store.savePending(userId, encryptTotpSecret(generateTotpSecret(), "55".repeat(32)));
+    const firstRecoveryHash = hashRecoveryCode("FIRST-RECOVERY-CODE-0000000001");
+    const secondRecoveryHash = hashRecoveryCode("SECOND-RECOVERY-CODE-0000000002");
+    assert.equal(store.activate(userId, [firstRecoveryHash], 1234), true);
+    assert.throws(
+      () => store.activate(userId, [secondRecoveryHash], 1234),
+      /Pending MFA enrollment was not found/
+    );
+    assert.equal(store.consumeRecoveryCode(userId, firstRecoveryHash), true);
+    assert.equal(store.consumeRecoveryCode(userId, secondRecoveryHash), false);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("MFA store refuses malformed recovery hashes", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-mfa-invalid-"));
   const store = new SQLiteMfaStore(path.join(directory, "mfa.sqlite"));
