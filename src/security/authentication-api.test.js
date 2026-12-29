@@ -36,6 +36,7 @@ async function runTests() {
   let activeRefreshToken = null;
   let refreshSequence = 0;
   const auditEvents = [];
+  const revocationOrder = [];
   let registeredUser = null;
 
   const user = {
@@ -112,7 +113,7 @@ async function runTests() {
         activeRefreshToken = null;
         return true;
       },
-      revokeForSession() { return 1; },
+      revokeForSession() { revocationOrder.push("refresh-tokens"); return 1; },
       revokeAllForUser() { activeRefreshToken = null; return 1; }
     },
     renewSessionFromRefresh: async token => {
@@ -127,7 +128,7 @@ async function runTests() {
     },
     sessionAdministration: {
       async listSessionsForUser() { return []; },
-      async revokeSessionById() { return true; },
+      async revokeSessionById() { revocationOrder.push("access-session"); return true; },
       async revokeAllSessionsForUser() { activeToken = null; return true; }
     },
     securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; }, listForUser(userId) { assert.equal(userId, user.id); return auditEvents; } },
@@ -382,6 +383,21 @@ async function runTests() {
 
     test("Reject requests without a session", () => {
       assert.equal(noSession.status, 401);
+    });
+
+    const sessionRevocation = await request(
+      "/api/auth/sessions/123e4567-e89b-42d3-a456-426614174000",
+      {
+        method: "DELETE",
+        headers: {
+          Origin: "http://localhost:3000",
+          Cookie: cookie.split(";")[0]
+        }
+      }
+    );
+    test("Revoke device refresh credentials before deleting its access session", () => {
+      assert.equal(sessionRevocation.status, 200);
+      assert.deepEqual(revocationOrder.slice(-2), ["refresh-tokens", "access-session"]);
     });
 
     const passwordChange = await request("/api/auth/password/change", {
