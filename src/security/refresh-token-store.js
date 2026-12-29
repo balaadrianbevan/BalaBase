@@ -152,8 +152,11 @@ export class SQLiteRefreshTokenStore {
     }
     const timestamp = Date.parse(now);
     if (!Number.isFinite(timestamp)) throw new TypeError("A valid revocation time is required.");
+    // Legacy refresh rows predate session binding and have NULL session_id.
+    // Revoke those user-level credentials as well, otherwise they could mint
+    // a new access session after a device-specific revocation.
     return this.db.prepare(
-      "UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ? AND session_id = ?"
+      "UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ? AND (session_id = ? OR session_id IS NULL)"
     ).run(new Date(timestamp).toISOString(), userId, sessionId).changes;
   }
 
