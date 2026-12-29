@@ -32,7 +32,8 @@ import {
 import {
   BalaBaseAuthRateLimit
 } from "../security/auth-rate-limit.js";
-import { SQLiteBalaBaseRateLimiter } from "../security/sqlite-rate-limiter.js";
+import { createAuthenticationRateLimiter } from "../security/authentication-rate-limiter-runtime.js";
+import { loadPostgreSQLRateLimitPool } from "./postgresql-rate-limit-pool.js";
 
 import {
   BalaBaseFileStorageRateLimit
@@ -255,11 +256,20 @@ const migrationRecoveryAuditStore =
 
 // RATE LIMITING
 
+const postgresRateLimitPool = await loadPostgreSQLRateLimitPool({
+  modulePath: process.env.BALABASE_POSTGRES_RATE_LIMIT_POOL_MODULE,
+  connectionString: process.env.BALABASE_POSTGRES_RATE_LIMIT_URL
+});
+
+const authenticationRateLimitRuntime = await createAuthenticationRateLimiter({
+  postgresPool: postgresRateLimitPool,
+  sqliteDatabasePath: process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
+    "./data/balabase-rate-limits.sqlite",
+  closePostgresPool: Boolean(postgresRateLimitPool)
+});
+
 const persistentAuthenticationRateLimiter =
-  new SQLiteBalaBaseRateLimiter({
-    databasePath: process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
-      "./data/balabase-rate-limits.sqlite"
-  });
+  authenticationRateLimitRuntime.limiter;
 
 const authenticationRateLimit =
   new BalaBaseAuthRateLimit({
@@ -788,7 +798,7 @@ async function shutdown(signal) {
 
       [
         "Authentication rate limits",
-        () => persistentAuthenticationRateLimiter.close()
+        () => authenticationRateLimitRuntime.close()
       ],
 
       [
@@ -887,7 +897,7 @@ server.listen(PORT, HOST, () => {
   console.log("Project authorization: Active");
 
   console.log(
-    "Authentication rate limiting: Active"
+    `Authentication rate limiting: ${authenticationRateLimitRuntime.provider}`
   );
 
   console.log(
