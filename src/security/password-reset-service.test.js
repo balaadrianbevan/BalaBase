@@ -55,6 +55,7 @@ function createEnvironment({
   const resetTokens = new Map();
   const sessionsRevoked = [];
   const refreshTokensRevoked = [];
+  const revocationOrder = [];
   const deliveredMessages = [];
 
   const userStore = {
@@ -123,13 +124,14 @@ function createEnvironment({
 
   const sessionManager = {
     async revokeAllSessions(userId) {
+      revocationOrder.push("sessions");
       sessionsRevoked.push(userId);
       return true;
     }
   };
 
   const refreshTokenManager = {
-    revokeAllForUser(userId) { refreshTokensRevoked.push(userId); return 1; }
+    revokeAllForUser(userId) { revocationOrder.push("refresh"); refreshTokensRevoked.push(userId); return 1; }
   };
 
   const delivery = {
@@ -157,6 +159,7 @@ function createEnvironment({
     resetTokens,
     sessionsRevoked,
     refreshTokensRevoked,
+    revocationOrder,
     deliveredMessages
   };
 }
@@ -379,6 +382,46 @@ try {
     assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
   });
 
+  await test("Revoke refresh families before sessions during password recovery", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    await environment.service.completePasswordReset(token, "A-New-Strong-Password-2026");
+    assert.deepEqual(environment.revocationOrder, ["refresh", "sessions"]);
+  });
+
+  await test("Do not revoke access sessions when refresh-token revocation fails", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    environment.service.refreshTokenManager.revokeAllForUser = async () => {
+      throw new Error("refresh store unavailable");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /refresh store unavailable/
+    );
+    assert.deepEqual(environment.sessionsRevoked, []);
+    assert.deepEqual(environment.refreshTokensRevoked, []);
+    assert.equal(environment.users.get("user-001").password_hash, undefined);
+  });
+
+  await test("Refresh families are revoked even when access-session revocation fails", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    environment.service.sessionManager.revokeAllSessions = async () => {
+      throw new Error("session store unavailable");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /session store unavailable/
+    );
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.deepEqual(environment.sessionsRevoked, []);
+    assert.equal(environment.users.get("user-001").password_hash, undefined);
+  });
+
   await test("Reject reuse of a reset token", async () => {
     const environment = createEnvironment();
 
@@ -415,6 +458,7 @@ try {
     );
     assert.deepEqual(environment.sessionsRevoked, ["user-001"]);
     assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.deepEqual(environment.revocationOrder, ["refresh", "sessions"]);
     assert.equal(account.password_hash, undefined);
   });
 
