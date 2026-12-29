@@ -187,6 +187,7 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           let uploadedFile;
 
           try {
+            if (atomicPostgres) await target.metadataStore.ensureSchema();
             uploadedFile = await target.upload(
               atomicSqlite || atomicPostgres
                 ? { ...input, deferMetadataCommit: true }
