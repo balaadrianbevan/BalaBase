@@ -87,6 +87,7 @@ async function runTests() {
     logout: {
       async logout(token) {
         assert.equal(token, activeToken);
+        revocationOrder.push("access-session");
         activeToken = null;
 
         return {
@@ -109,6 +110,7 @@ async function runTests() {
         return { token: activeRefreshToken, expiresAt: new Date(Date.now() + 86400000).toISOString() };
       },
       revoke(token) {
+        revocationOrder.push("refresh-token");
         if (token !== activeRefreshToken) return false;
         activeRefreshToken = null;
         return true;
@@ -439,6 +441,7 @@ async function runTests() {
       assert.ok(
         logout.headers.get("set-cookie").includes("Max-Age=0")
       );
+      assert.deepEqual(revocationOrder.slice(-2), ["refresh-token", "access-session"]);
     });
 
     // Confirm session was revoked
