@@ -253,6 +253,7 @@ export function createAuthenticationRoutes(
         "/api/auth/mfa/disable",
         "/api/auth/password-reset/request",
         "/api/auth/password-reset/confirm",
+        "/api/auth/password/change",
         "/api/auth/security-events"
       ];
 
@@ -277,6 +278,7 @@ export function createAuthenticationRoutes(
         "/api/auth/mfa/disable": ["POST"],
         "/api/auth/password-reset/request": ["POST"],
         "/api/auth/password-reset/confirm": ["POST"],
+        "/api/auth/password/change": ["POST"],
         "/api/auth/sessions": ["GET"],
         "/api/auth/security-events": ["GET"]
       };
@@ -448,6 +450,34 @@ export function createAuthenticationRoutes(
         clearSessionCookie(response, secureCookies);
         clearRefreshCookie(response, secureCookies);
         return sendJSON(response, 200, publicResult);
+      }
+
+      // AUTHENTICATED PASSWORD CHANGE
+      if (route === "/api/auth/password/change") {
+        if (!authenticationSystem.credentialManagement) {
+          return sendJSON(response, 503, { success: false, error: "Credential management is unavailable." });
+        }
+        const token = getCookie(request, getCookieName(secureCookies));
+        const session = token ? await authenticationSystem.sessionManager.validateSession(token) : null;
+        if (!session) return sendJSON(response, 401, { success: false, error: "Authentication required." });
+        const body = await readJSON(request);
+        const result = await authenticationSystem.credentialManagement.changePassword({
+          userId: session.userId,
+          currentPassword: body.currentPassword,
+          newPassword: body.newPassword,
+          mfaCode: body.mfaCode
+        });
+        authenticationSystem.securityAudit?.record({
+          eventType: "auth.password_changed",
+          userId: session.userId,
+          details: { method: "authenticated_change" }
+        });
+        clearSessionCookie(response, secureCookies);
+        clearRefreshCookie(response, secureCookies);
+        return sendJSON(response, 200, {
+          success: result.success,
+          message: result.message
+        });
       }
 
       // REGISTER
