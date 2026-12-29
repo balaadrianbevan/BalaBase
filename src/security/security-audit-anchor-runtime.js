@@ -1,5 +1,5 @@
 export class SecurityAuditAnchorRuntime {
-  constructor({ coordinator, auditStore, intervalMs = 60000, logger = null } = {}) {
+  constructor({ coordinator, auditStore, intervalMs = 60000, logger = null, clock = () => Date.now() } = {}) {
     if (!coordinator || typeof coordinator.anchorLatest !== "function" ||
         typeof coordinator.verifyAnchoredHistory !== "function") {
       throw new TypeError("A valid security audit anchor coordinator is required.");
@@ -10,9 +10,13 @@ export class SecurityAuditAnchorRuntime {
     if (!Number.isSafeInteger(intervalMs) || intervalMs < 60000 || intervalMs > 86400000) {
       throw new RangeError("Audit anchor interval must be between 60000 and 86400000 milliseconds.");
     }
+    if (typeof clock !== "function") {
+      throw new TypeError("A valid audit anchor clock is required.");
+    }
     this.coordinator = coordinator;
     this.auditStore = auditStore;
     this.intervalMs = intervalMs;
+    this.clock = clock;
     this.logger = logger && typeof logger.error === "function" ? logger : null;
     this.timer = null;
     this.inFlight = null;
@@ -26,12 +30,12 @@ export class SecurityAuditAnchorRuntime {
     if (this.closed) throw new Error("Security audit anchor runtime is closed.");
     if (this.inFlight) return this.inFlight;
 
-    this.lastAttemptAt = Date.now();
+    this.lastAttemptAt = this.clock();
     this.inFlight = (async () => {
       try {
         const result = await this.coordinator.anchorLatest();
         this.lastErrorCode = null;
-        if (result.anchored) this.lastSuccessAt = Date.now();
+        if (result.anchored) this.lastSuccessAt = this.clock();
         return result;
       } catch (error) {
         this.lastErrorCode = error?.code || "SECURITY_AUDIT_ANCHOR_FAILED";
@@ -73,9 +77,12 @@ export class SecurityAuditAnchorRuntime {
     }
     try {
       const result = await this.coordinator.verifyAnchoredHistory();
+      const anchorIsRecent = Number.isFinite(this.lastSuccessAt) &&
+        this.clock() - this.lastSuccessAt <= this.intervalMs * 2;
       return {
         configured: true,
-        healthy: result.valid === true && result.unanchoredEvents === 0,
+        healthy: result.valid === true &&
+          (result.unanchoredEvents === 0 || anchorIsRecent),
         ...result,
         lastAttemptAt: this.lastAttemptAt,
         lastSuccessAt: this.lastSuccessAt,
