@@ -129,7 +129,7 @@ test("concurrent refresh rotations across independent SQLite connections allow o
     await Promise.all(ready);
 
     const results = await Promise.all(workers.map(worker => new Promise((resolve, reject) => {
-      worker.once("message", message => resolve(message.result));
+      worker.once("message", message => resolve(message));
       worker.once("error", reject);
       worker.postMessage("rotate");
     })));
