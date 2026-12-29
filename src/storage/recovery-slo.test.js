@@ -86,7 +86,7 @@ function makeWatermarks({ changedTarget = null } = {}) {
   return { backupTargets, liveTargets };
 }
 
-test("measures exact RPO from the first committed write after the backup snapshot", () => {
+test("uses the first unbacked event record time as a conservative RPO upper bound", () => {
   const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-metadata" });
   const result = measurePlatformCommittedWriteRpo({
     backupTargets,
