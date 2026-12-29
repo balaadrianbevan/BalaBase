@@ -97,6 +97,23 @@ test("repeated anchoring is idempotent and does not overwrite an immutable check
   }
 });
 
+test("concurrent anchor workers converge on one identical immutable checkpoint", async () => {
+  const env = setup();
+  try {
+    env.auditStore.record({ eventType: "auth.login.succeeded", userId: "anchor-user" });
+    const results = await Promise.all([
+      env.coordinator.anchorLatest(),
+      env.coordinator.anchorLatest()
+    ]);
+    assert.equal(results.every(result => result.anchored && result.sequenceNumber === 1), true);
+    assert.equal(env.records.size, 1);
+    assert.equal((await env.coordinator.verifyAnchoredHistory()).valid, true);
+  } finally {
+    env.auditStore.close();
+    rmSync(env.directory, { recursive: true, force: true });
+  }
+});
+
 test("verification detects deletion of an externally anchored tail", async () => {
   const env = setup();
   try {
