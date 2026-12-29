@@ -390,6 +390,16 @@ export function createAuthenticationRoutes(
           authenticationSystem.refreshTokens.revoke(rotated.token);
           return sendJSON(response, 503, { success: false, error: "Session renewal is unavailable." });
         }
+        const bound = authenticationSystem.refreshTokens.bindToSession(
+          rotated.token,
+          rotated.userId,
+          newSession.sessionId
+        );
+        if (!bound) {
+          await authenticationSystem.logout.logout(newSession.token);
+          authenticationSystem.refreshTokens.revoke(rotated.token);
+          return sendJSON(response, 503, { success: false, error: "Session binding could not be completed." });
+        }
         setSessionCookie(response, newSession.token, secureCookies);
         setRefreshCookie(response, rotated.token, secureCookies);
         authenticationSystem.securityAudit?.record({ eventType: "auth.refresh.rotated", userId: rotated.userId });
