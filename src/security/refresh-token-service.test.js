@@ -47,3 +47,24 @@ test("refresh tokens expire and user-wide revocation is persisted", () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("refresh rotation preserves device session identity and supports targeted revocation", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-device-"));
+  const store = new SQLiteRefreshTokenStore(path.join(directory, "refresh.sqlite"));
+  const service = new BalaBaseRefreshTokenService({ store });
+  const sessionId = "123e4567-e89b-42d3-a456-426614174000";
+  try {
+    const first = service.issue("refresh-device-user", sessionId);
+    const second = service.rotate(first.token);
+    assert.equal(second.sessionId, sessionId);
+    assert.equal(service.revokeForSession("refresh-device-user", sessionId), 2);
+    assert.throws(
+      () => service.rotate(second.token),
+      error => error.code === "INVALID_REFRESH_TOKEN"
+    );
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
