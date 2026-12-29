@@ -426,7 +426,7 @@ export function createAuthenticationRoutes(
         const body = await readJSON(request);
         const result = await authenticationSystem.passwordReset.completePasswordReset(body.token, body.newPassword);
         authenticationSystem.securityAudit?.record({ eventType: "auth.password_reset.completed", userId: result.userId });
-        const { userId: internalUserId, ...publicResult } = result;
+        const publicResult = { success: result.success, message: result.message };
         clearSessionCookie(response, secureCookies);
         clearRefreshCookie(response, secureCookies);
         return sendJSON(response, 200, publicResult);
