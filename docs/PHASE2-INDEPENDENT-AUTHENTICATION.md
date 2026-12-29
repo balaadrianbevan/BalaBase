@@ -30,7 +30,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
    - MFA enrollment and management routes now require the account password to be re-entered; disabling MFA additionally requires a valid current TOTP or unused recovery code.
 5. Account recovery and protection
    - Add single-use, expiring recovery challenges.
-   - Existing authentication rate limiting remains active; a persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields. Failed-login and session-revocation audit coverage remains outstanding.
+   - Existing authentication rate limiting remains active; a persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields. Failed-login, password-change, refresh-replay, and session-revocation events are now recorded; cross-process concurrency and tamper-evidence verification remain outstanding.
    - Notify users of sensitive account changes through a pluggable delivery interface.
 6. API and operations
    - Version authentication endpoints and validate all inputs.
@@ -53,9 +53,9 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - Enable and validate verified-email enforcement in production after delivery is configured.
 - MFA crypto, encrypted-secret persistence, authenticated enrollment/disable routes, login enforcement, recovery-code consumption, and replay-counter protection are implemented. Host must securely provision `BALABASE_MFA_ENCRYPTION_KEY` before enabling MFA.
 - Refresh-token hash persistence, atomic rotation, replay detection, family-wide revocation, and HTTP-only refresh-cookie routes are integrated. Browser clients must call `POST /api/auth/refresh` with the refresh cookie; refresh token values are never returned in JSON.
-- Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency. Refresh-token families are not yet bound to individual device-session IDs, so targeted device revocation does not yet prove refresh-family revocation.
+- Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency. Refresh-token families are bound to the stable device-session ID across rotation, and targeted device revocation invalidates the associated refresh family; cross-process race testing remains outstanding.
 - Password-reset routes are enabled only when the host supplies a trusted `passwordResetDelivery` adapter to the authentication system. Completion consumes one-time reset tokens, changes the password, revokes sessions and refresh-token families. The production server currently has no delivery adapter configured.
-- Session-revocation audit coverage for all pathways, security notifications, device-concurrency tests, and independent security review.
+- Security notifications, cross-process device/refresh concurrency tests, migration/restore compatibility evidence, and independent security review.
 - Account enumeration, timing, rate-limit, CSRF/origin, and concurrent-request behavior.
 - Cross-store migration, schema upgrades, backup/restore compatibility, and operational documentation.
 
