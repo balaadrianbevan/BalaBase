@@ -267,7 +267,7 @@
     "migrate:core:postgres": "node scripts/migrate-core-database-to-postgres.js",
     "test:postgres-core-migration": "node --test scripts/migrate-core-database-to-postgres.test.js",
     "test:postgres-commit-ledger": "node --test src/storage/postgres-commit-ledger.test.js",
-    "test:postgres-file-storage-backup": "node --test src/storage/postgres-file-storage-backup.test.js",
+    "test:postgres-file-storage-backup": "node --test src/storage/postgres-file-storage-backup.test.js src/storage/postgres-platform-snapshot-contract.test.js",
     "test:postgres-file-operation-worker": "node --test src/storage/postgres-file-operation-worker.test.js",
     "test:backup-artifact-encryption": "node --test src/storage/backup-artifact-encryption.test.js",
     "test:file-storage-source-verifier": "node --test scripts/file-storage-source-verifier.test.js"
