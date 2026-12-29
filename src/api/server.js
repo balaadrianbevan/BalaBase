@@ -812,12 +812,16 @@ if (platformRestoreEnabled) {
     users: ["users"],
     sessions: ["sessions"],
     projects: ["projects", "project_members"],
-    "file-metadata": ["stored_files"],
-    "file-quotas": [
+    "file-metadata": [
+      "stored_files",
       "project_file_quotas",
       "project_file_usage",
       "owner_file_quotas",
-      "file_upload_reservations"
+      "file_upload_reservations",
+      "file_upload_reservation_outcomes",
+      "file_storage_operations",
+      "file_object_cleanup_outbox",
+      "file_quota_releases"
     ],
     "migration-audit": ["database_shard_migration_recovery_audit"]
   };
