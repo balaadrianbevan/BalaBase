@@ -129,6 +129,14 @@ async function runTests() {
       async revokeAllSessionsForUser() { activeToken = null; return true; }
     },
     securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; }, listForUser(userId) { assert.equal(userId, user.id); return auditEvents; } },
+    credentialManagement: {
+      async changePassword({ userId, currentPassword, newPassword }) {
+        assert.equal(userId, user.id);
+        assert.equal(currentPassword, "Current-Password-2026!");
+        assert.equal(newPassword, "Replacement-Password-2026!");
+        return { success: true, userId, message: "Password changed. Sign in again on your devices." };
+      }
+    },
 
     userStore: {
       getUserById(id) {
@@ -372,6 +380,26 @@ async function runTests() {
 
     test("Reject requests without a session", () => {
       assert.equal(noSession.status, 401);
+    });
+
+    const passwordChange = await request("/api/auth/password/change", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(";")[0]
+      },
+      body: JSON.stringify({
+        currentPassword: "Current-Password-2026!",
+        newPassword: "Replacement-Password-2026!"
+      })
+    });
+    const passwordChangeBody = await passwordChange.json();
+    test("Change password through authenticated API and clear sessions", () => {
+      assert.equal(passwordChange.status, 200);
+      assert.equal(passwordChangeBody.success, true);
+      assert.equal(passwordChangeBody.userId, undefined);
+      assert.ok(passwordChange.headers.get("set-cookie").includes("Max-Age=0"));
     });
 
     // Logout
