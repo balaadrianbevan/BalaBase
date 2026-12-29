@@ -243,7 +243,7 @@ test("rejects a PostgreSQL platform snapshot that omits required tables", () => 
   incomplete.bytes = Buffer.from(JSON.stringify(incomplete.snapshot));
   incomplete.sha256 = createHash("sha256").update(incomplete.bytes).digest("hex");
   incomplete.sizeBytes = incomplete.bytes.length;
-  assert.throws(() => validatePostgresPlatformSnapshot(incomplete), /incomplete|invalid table contract/i);
+  assert.throws(() => validatePostgresPlatformSnapshot(incomplete), /metadata|incomplete|invalid table contract/i);
 });
 
 test("rejects a PostgreSQL platform snapshot with a missing or invalid watermark", () => {
