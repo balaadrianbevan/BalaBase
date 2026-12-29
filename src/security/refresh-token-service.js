@@ -8,10 +8,12 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 const DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export class RefreshTokenError extends Error {
-  constructor(message = "The refresh token is invalid or expired.", code = "INVALID_REFRESH_TOKEN") {
+  constructor(message = "The refresh token is invalid or expired.", code = "INVALID_REFRESH_TOKEN", metadata = {}) {
     super(message);
     this.name = "RefreshTokenError";
     this.code = code;
+    this.userId = metadata.userId || null;
+    this.familyId = metadata.familyId || null;
   }
 }
 
@@ -71,7 +73,8 @@ export class BalaBaseRefreshTokenService {
     if (result.status !== "rotated") {
       throw new RefreshTokenError(
         "The refresh token is invalid, expired, or has already been used.",
-        result.status === "replay" ? "REFRESH_TOKEN_REPLAY_DETECTED" : "INVALID_REFRESH_TOKEN"
+        result.status === "replay" ? "REFRESH_TOKEN_REPLAY_DETECTED" : "INVALID_REFRESH_TOKEN",
+        result.status === "replay" ? { userId: result.userId, familyId: result.familyId } : {}
       );
     }
     return {
