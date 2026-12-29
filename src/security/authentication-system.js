@@ -32,6 +32,7 @@ import { SQLiteMfaStore } from "./mfa-store.js";
 import { BalaBaseMfaService } from "./mfa-service.js";
 import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
 import { BalaBaseRefreshTokenService } from "./refresh-token-service.js";
+import { SQLiteSecurityAuditStore } from "./security-audit-store.js";
 
 import {
   BalaBaseProjectAuthorization
@@ -128,6 +129,7 @@ export class BalaBaseAuthenticationSystem {
     this.mfa = null;
     this.refreshTokenStore = null;
     this.refreshTokens = null;
+    this.securityAudit = null;
 
     try {
       // Independent user storage.
@@ -269,14 +271,16 @@ export class BalaBaseAuthenticationSystem {
         (emailVerificationConnected === null ||
           emailVerificationConnected === true) &&
         (mfaConnected === null || mfaConnected === true) &&
-        refreshTokensConnected === true,
+        refreshTokensConnected === true &&
+        securityAuditConnected === true,
 
       users: usersConnected,
       sessions: sessionsConnected,
       projects: projectsConnected,
       emailVerification: emailVerificationConnected,
       mfa: mfaConnected,
-      refreshTokens: refreshTokensConnected
+      refreshTokens: refreshTokensConnected,
+      securityAudit: securityAuditConnected
     };
   }
 
