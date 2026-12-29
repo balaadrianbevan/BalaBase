@@ -14,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
 
 export const DEFAULT_FILE_STORAGE_QUOTA = Object.freeze({
   maxBytes: 100 * 1024 * 1024,
@@ -129,7 +130,14 @@ export class BalaBaseFileStorageQuota {
       ON file_upload_reservations(expires_at);
     `);
 
+    this.watermark = new SQLiteCommittedWriteWatermark(this.database);
     this.migrateReservationExpiry();
+  }
+
+  recordCommittedWrite() {
+    return this.watermark.recordCommittedWrite({
+      transactionId: randomUUID()
+    });
   }
 
   validateId(value, label) {
@@ -170,25 +178,38 @@ export class BalaBaseFileStorageQuota {
   }
 
   migrateReservationExpiry() {
-    const columns = this.database.prepare(
-      "PRAGMA table_info(file_upload_reservations)"
-    ).all();
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const columns = this.database.prepare(
+        "PRAGMA table_info(file_upload_reservations)"
+      ).all();
 
-    if (!columns.some(column => column.name === "expires_at")) {
-      this.database.exec(
-        "ALTER TABLE file_upload_reservations ADD COLUMN expires_at TEXT"
-      );
+      let changed = false;
+      if (!columns.some(column => column.name === "expires_at")) {
+        this.database.exec(
+          "ALTER TABLE file_upload_reservations ADD COLUMN expires_at TEXT"
+        );
+        changed = true;
+      }
+
+      const expiry = new Date(
+        Date.now() + this.reservationTTLms
+      ).toISOString();
+
+      const result = this.database.prepare(`
+        UPDATE file_upload_reservations
+        SET expires_at = ?
+        WHERE expires_at IS NULL
+      `).run(expiry);
+
+      changed = changed || Number(result.changes) > 0;
+      if (changed) this.recordCommittedWrite();
+      this.recordCommittedWrite();
+      this.database.exec("COMMIT");
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
     }
-
-    const expiry = new Date(
-      Date.now() + this.reservationTTLms
-    ).toISOString();
-
-    this.database.prepare(`
-      UPDATE file_upload_reservations
-      SET expires_at = ?
-      WHERE expires_at IS NULL
-    `).run(expiry);
   }
 
   ensureUsage(ownerId, projectId) {
@@ -283,6 +304,7 @@ export class BalaBaseFileStorageQuota {
           updated_at = excluded.updated_at
       `).run(ownerId, projectId, maxBytes, maxFiles, now);
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
       return this.getQuota(ownerId, projectId);
     } catch (error) {
@@ -392,6 +414,7 @@ export class BalaBaseFileStorageQuota {
           updated_at = excluded.updated_at
       `).run(ownerId, maxBytes, maxFiles, now);
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
       return this.getOwnerQuota(ownerId);
     } catch (error) {
@@ -539,6 +562,7 @@ export class BalaBaseFileStorageQuota {
         WHERE owner_id = ? AND project_id = ?
       `).run(size, createdAt, ownerId, projectId);
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
 
       return {
@@ -602,6 +626,7 @@ export class BalaBaseFileStorageQuota {
         `).run(reservation.id);
       }
 
+      if (expired.length > 0) this.recordCommittedWrite();
       this.database.exec("COMMIT");
 
       return {
@@ -671,6 +696,7 @@ export class BalaBaseFileStorageQuota {
         DELETE FROM file_upload_reservations WHERE id = ?
       `).run(reservationId);
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
 
       return {
@@ -734,6 +760,7 @@ export class BalaBaseFileStorageQuota {
         DELETE FROM file_upload_reservations WHERE id = ?
       `).run(reservationId);
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
       return { success: true };
     } catch (error) {
@@ -787,6 +814,7 @@ export class BalaBaseFileStorageQuota {
         projectId
       );
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
 
       return {
@@ -885,6 +913,7 @@ export class BalaBaseFileStorageQuota {
         projectId
       );
 
+      this.recordCommittedWrite();
       this.database.exec("COMMIT");
 
       return this.getUsage(ownerId, projectId);
