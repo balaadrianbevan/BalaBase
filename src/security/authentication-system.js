@@ -184,6 +184,10 @@ export class BalaBaseAuthenticationSystem {
         store: this.refreshTokenStore
       });
 
+      this.securityAudit = new SQLiteSecurityAuditStore(
+        options.securityAuditDatabase || "./data/balabase-security-audit.sqlite"
+      );
+
       // Registration service.
       this.registration =
         new BalaBaseRegistrationService(
@@ -262,6 +266,13 @@ export class BalaBaseAuthenticationSystem {
     const refreshTokensConnected = this.refreshTokenStore
       ? this.refreshTokenStore.checkConnection()
       : false;
+    const securityAuditConnected = this.securityAudit
+      ? this.securityAudit.checkConnection()
+      : false;
+    const mfaConnected = this.mfaStore ? this.mfaStore.checkConnection() : null;
+    const refreshTokensConnected = this.refreshTokenStore
+      ? this.refreshTokenStore.checkConnection()
+      : false;
 
     return {
       success:
@@ -324,6 +335,10 @@ export class BalaBaseAuthenticationSystem {
     if (this.refreshTokenStore) {
       try { this.refreshTokenStore.close(); } catch {}
       this.refreshTokenStore = null;
+    }
+    if (this.securityAudit) {
+      try { this.securityAudit.close(); } catch {}
+      this.securityAudit = null;
     }
 
     if (this.emailVerificationStore) {
