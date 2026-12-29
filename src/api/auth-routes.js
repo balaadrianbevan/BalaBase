@@ -571,7 +571,16 @@ export function createAuthenticationRoutes(
         // Invalidate the renewable credential first. If this fails, retain
         // the access session rather than leaving a refresh token that could
         // recreate a session after logout.
-        if (refreshToken && authenticationSystem.refreshTokens) {
+        if (refreshToken) {
+          if (
+            !authenticationSystem.refreshTokens ||
+            typeof authenticationSystem.refreshTokens.revoke !== "function"
+          ) {
+            return sendJSON(response, 503, {
+              success: false,
+              error: "Refresh-token revocation is unavailable."
+            });
+          }
           authenticationSystem.refreshTokens.revoke(refreshToken);
         }
         await authenticationSystem.logout.logout(token);
