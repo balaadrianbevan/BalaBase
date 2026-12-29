@@ -125,7 +125,9 @@ export class BalaBaseLoginService {
       const mfaCredential = this.mfaService.store.get(credentials.id);
       if (mfaCredential?.enabled) {
         if (typeof mfaCode !== "string" || !this.mfaService.verifySecondFactor(credentials.id, mfaCode)) {
-          throw new LoginError("An additional authentication factor is required.", "MFA_REQUIRED");
+          const error = new LoginError("An additional authentication factor is required.", "MFA_REQUIRED");
+          error.userId = credentials.id;
+          throw error;
         }
       }
     }
