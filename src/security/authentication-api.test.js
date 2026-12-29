@@ -109,14 +109,24 @@ async function runTests() {
         activeRefreshToken = "r".repeat(42) + "A";
         return { token: activeRefreshToken, expiresAt: new Date(Date.now() + 86400000).toISOString() };
       },
-      revoke(token) {
+      async revoke(token) {
+        await Promise.resolve();
         revocationOrder.push("refresh-token");
         if (token !== activeRefreshToken) return false;
         activeRefreshToken = null;
         return true;
       },
-      revokeForSession() { revocationOrder.push("refresh-tokens"); return 1; },
-      revokeAllForUser() { revocationOrder.push("all-refresh-tokens"); activeRefreshToken = null; return 1; }
+      async revokeForSession() {
+        await Promise.resolve();
+        revocationOrder.push("refresh-tokens");
+        return 1;
+      },
+      async revokeAllForUser() {
+        await Promise.resolve();
+        revocationOrder.push("all-refresh-tokens");
+        activeRefreshToken = null;
+        return 1;
+      }
     },
     renewSessionFromRefresh: async token => {
       assert.equal(token, activeRefreshToken);
