@@ -434,7 +434,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
         AND used_bytes>=$1 AND used_files>=1`,[Number(outcome.size),outcome.owner_id,outcome.project_id]);
       if(released.rowCount!==1) throw new FileStorageQuotaError("Committed quota usage cannot be safely released.","INVALID_USAGE_RELEASE");
       return {success:true,outcome:"committed",releasedBytes:Number(outcome.size),operationId};
-    },owner.rows[0].owner_id);
+    },owner.owner_id);
   }
   async releaseStorage(options,projectId,size) {
     let ownerId,operationId;
