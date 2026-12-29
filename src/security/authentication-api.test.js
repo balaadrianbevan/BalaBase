@@ -420,26 +420,6 @@ async function runTests() {
       assert.deepEqual(revocationOrder.slice(-2), ["refresh-tokens", "access-session"]);
     });
 
-    const originalRenewSession = authenticationSystem.renewSessionFromRefresh;
-    authenticationSystem.renewSessionFromRefresh = async () => {
-      const error = new Error("Refresh token replay detected.");
-      error.code = "REFRESH_TOKEN_REPLAY_DETECTED";
-      error.userId = user.id;
-      throw error;
-    };
-    const replayResponse = await request("/api/auth/refresh", {
-      method: "POST",
-      headers: {
-        Origin: "http://localhost:3000",
-        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
-      }
-    });
-    authenticationSystem.renewSessionFromRefresh = originalRenewSession;
-    test("Revoke every refresh-token family before all access sessions after replay", () => {
-      assert.equal(replayResponse.status, 401);
-      assert.deepEqual(revocationOrder.slice(-2), ["all-refresh-tokens", "all-access-sessions"]);
-    });
-
     const passwordChange = await request("/api/auth/password/change", {
       method: "POST",
       headers: {
@@ -509,6 +489,26 @@ async function runTests() {
 
     test("Reject the session after HTTP logout", () => {
       assert.equal(afterLogout.status, 401);
+    });
+
+    const originalRenewSession = authenticationSystem.renewSessionFromRefresh;
+    authenticationSystem.renewSessionFromRefresh = async () => {
+      const error = new Error("Refresh token replay detected.");
+      error.code = "REFRESH_TOKEN_REPLAY_DETECTED";
+      error.userId = user.id;
+      throw error;
+    };
+    const replayResponse = await request("/api/auth/refresh", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      }
+    });
+    authenticationSystem.renewSessionFromRefresh = originalRenewSession;
+    test("Revoke every refresh-token family before all access sessions after replay", () => {
+      assert.equal(replayResponse.status, 401);
+      assert.deepEqual(revocationOrder.slice(-2), ["all-refresh-tokens", "all-access-sessions"]);
     });
 
   } catch (error) {
