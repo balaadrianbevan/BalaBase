@@ -61,6 +61,26 @@ test("anchorLatest does not claim success when the local audit log is empty", as
   }
 });
 
+test("anchoring detects a completely empty local database when external history exists", async () => {
+  const env = setup();
+  try {
+    env.records.set(4, {
+      sequenceNumber: 4,
+      eventHash: "d".repeat(64)
+    });
+    await assert.rejects(
+      () => env.coordinator.anchorLatest(),
+      error => error instanceof SecurityAuditAnchorError &&
+        error.code === "LOCAL_AUDIT_BEHIND_EXTERNAL_ANCHOR"
+    );
+    assert.equal(env.records.size, 1);
+    assert.equal(env.appendCalls, 0);
+  } finally {
+    env.auditStore.close();
+    rmSync(env.directory, { recursive: true, force: true });
+  }
+});
+
 test("external immutable anchor persists and verifies a checkpoint", async () => {
   const env = setup();
   try {
