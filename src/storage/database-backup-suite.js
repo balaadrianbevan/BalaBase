@@ -172,7 +172,8 @@ function readStableLiveWatermarks(targetDefinitions, targetIds, backupWatermarks
 
 async function publishBackupSet({
   results, runtimes, targetDefinitions, objectStorage, startedAt,
-  requiredPlatformTargetIds, postgresFileStorageSnapshot = null
+  requiredPlatformTargetIds, postgresFileStorageSnapshot = null,
+  postgresFileStorageRpoEvidence = null
 }) {
   if (!objectStorage || typeof objectStorage.putObject !== "function" || typeof objectStorage.getObject !== "function") return null;
   if (!runtimes.has("file-metadata")) return null;
@@ -206,7 +207,7 @@ async function publishBackupSet({
   }
 
   let committedWriteRpo = null;
-  if (requiredPlatformTargetIds.length > 0) {
+  if (requiredPlatformTargetIds.length > 0 || postgresFileStorageSnapshot) {
     const backupWatermarks = {};
     for (const targetId of requiredPlatformTargetIds) {
       const target = targets.find(item => item.targetId === targetId);
@@ -225,9 +226,35 @@ async function publishBackupSet({
         historyCompleteFromSequence: target.recoveryWatermark.historyCompleteFromSequence ?? null
       };
     }
-    const liveWatermarks = readStableLiveWatermarks(
-      targetDefinitions, requiredPlatformTargetIds, backupWatermarks
-    );
+    const liveWatermarks = requiredPlatformTargetIds.length > 0
+      ? readStableLiveWatermarks(targetDefinitions, requiredPlatformTargetIds, backupWatermarks)
+      : {};
+    const rpoTargetIds = [...requiredPlatformTargetIds];
+    if (postgresFileStorageSnapshot) {
+      const backupWatermark = postgresFileStorageSnapshot.recoveryWatermark;
+      const live = postgresFileStorageRpoEvidence;
+      if (!backupWatermark || !live ||
+          !Number.isSafeInteger(backupWatermark.sequence) ||
+          !Number.isSafeInteger(live.liveSequence)) {
+        throw new Error("PostgreSQL file storage RPO evidence is incomplete.");
+      }
+      backupWatermarks["postgres-file-storage"] = {
+        ...backupWatermark,
+        backupCreatedAt: postgresFileStorageSnapshot.createdAt
+      };
+      liveWatermarks["postgres-file-storage"] = {
+        sequence: live.liveSequence,
+        committedAt: live.firstWrite?.committedAt ?? backupWatermark.committedAt,
+        historyVersion: 1,
+        historyCompleteFromSequence: live.historyCompleteFromSequence,
+        eventCount: live.eventCount,
+        firstUnbackedWrite: {
+          complete: live.complete,
+          firstWrite: live.firstWrite
+        }
+      };
+      rpoTargetIds.push("postgres-file-storage");
+    }
     const backupSetCreatedAt = new Date().toISOString();
     committedWriteRpo = measurePlatformCommittedWriteRpo({
       backupTargets: backupWatermarks,
@@ -235,7 +262,7 @@ async function publishBackupSet({
       backupSetCreatedAt,
       measuredAt: backupSetCreatedAt,
       targetMinutes: 15,
-      requiredTargets: requiredPlatformTargetIds
+      requiredTargets: rpoTargetIds
     });
   }
 
@@ -509,6 +536,7 @@ export function createDatabaseBackupSuite(options = {}) {
       }
       let backupSet = null;
       let postgresFileStorageSnapshot = null;
+      let postgresFileStorageRpoEvidence = null;
       if (Object.keys(errors).length === 0 && postgresFileStorageBackupService) {
         try {
           const snapshot = await postgresFileStorageBackupService.createSnapshot();
@@ -530,10 +558,15 @@ export function createDatabaseBackupSuite(options = {}) {
               retrievedBytes.length !== snapshot.sizeBytes) {
             throw new Error("PostgreSQL file storage snapshot read-after-write verification failed.");
           }
+          postgresFileStorageRpoEvidence =
+            await postgresFileStorageBackupService.readFirstCommittedWriteAfter(
+              snapshot.recoveryWatermark.sequence
+            );
           postgresFileStorageSnapshot = Object.freeze({
             snapshotId: snapshot.snapshotId, sourceSchema: snapshot.sourceSchema,
             createdAt: snapshot.createdAt, key: uploaded.key, sha256: snapshot.sha256,
-            sizeBytes: snapshot.sizeBytes, verified: true
+            sizeBytes: snapshot.sizeBytes, verified: true,
+            recoveryWatermark: snapshot.recoveryWatermark
           });
         } catch (error) {
           errors["postgres-file-storage"] = error instanceof Error ? error.message : "PostgreSQL file storage backup failed.";
@@ -543,7 +576,8 @@ export function createDatabaseBackupSuite(options = {}) {
         try {
           backupSet = await publishBackupSet({
             results, runtimes, targetDefinitions, objectStorage: options.objectStorage,
-            startedAt, requiredPlatformTargetIds, postgresFileStorageSnapshot
+            startedAt, requiredPlatformTargetIds, postgresFileStorageSnapshot,
+            postgresFileStorageRpoEvidence
           });
           latestBackupSet = backupSet;
           lastBackupSetError = null;
