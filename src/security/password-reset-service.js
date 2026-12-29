@@ -69,6 +69,13 @@ export class BalaBasePasswordResetService {
       );
     }
 
+    if (!refreshTokenManager || typeof refreshTokenManager.revokeAllForUser !== "function") {
+      throw new PasswordResetServiceError(
+        "Refresh-token revocation is required for password recovery.",
+        "INVALID_REFRESH_TOKEN_MANAGER"
+      );
+    }
+
     if (
       !delivery ||
       typeof delivery.sendPasswordReset !== "function"
@@ -82,9 +89,6 @@ export class BalaBasePasswordResetService {
     this.userStore = userStore;
     this.resetManager = resetManager;
     this.sessionManager = sessionManager;
-    if (refreshTokenManager && typeof refreshTokenManager.revokeAllForUser !== "function") {
-      throw new PasswordResetServiceError("Invalid refresh-token manager.", "INVALID_REFRESH_TOKEN_MANAGER");
-    }
     this.refreshTokenManager = refreshTokenManager;
     this.delivery = delivery;
   }
@@ -216,9 +220,7 @@ export class BalaBasePasswordResetService {
     // credential. If any revocation fails, do not change the password;
     // this avoids leaving a changed password with still-valid sessions.
     await this.sessionManager.revokeAllSessions(reset.userId);
-    if (this.refreshTokenManager) {
-      await this.refreshTokenManager.revokeAllForUser(reset.userId);
-    }
+    await this.refreshTokenManager.revokeAllForUser(reset.userId);
 
     await this.userStore.updatePasswordHash(reset.userId, passwordHash);
 
