@@ -66,11 +66,16 @@ function validateWatermark(value, label) {
   } else {
     parseWatermarkTimestamp(value.committedAt, label + ".committedAt");
   }
-  if (value.historyVersion !== 1 ||
-      !Number.isSafeInteger(value.historyCompleteFromSequence) ||
-      value.historyCompleteFromSequence < 0 ||
-      value.historyCompleteFromSequence > value.sequence) {
-    throw new TypeError(label + " does not contain complete committed-write history metadata.");
+  const legacyBackupWithoutHistory =
+    label.startsWith("backup ") &&
+    value.historyVersion === 0 &&
+    value.historyCompleteFromSequence === null;
+  if (!legacyBackupWithoutHistory &&
+      (value.historyVersion !== 1 ||
+       !Number.isSafeInteger(value.historyCompleteFromSequence) ||
+       value.historyCompleteFromSequence < 0 ||
+       value.historyCompleteFromSequence > value.sequence)) {
+    throw new TypeError(label + " does not contain valid committed-write history metadata.");
   }
   return value;
 }
