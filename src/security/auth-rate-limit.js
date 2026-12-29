@@ -29,6 +29,7 @@ export const AUTH_RATE_LIMITS = Object.freeze({
   }),
   passwordResetRequest: Object.freeze({ path: "/api/auth/password-reset/request", method: "POST", windowMs: 60_000, maxRequests: 3 }),
   passwordResetConfirm: Object.freeze({ path: "/api/auth/password-reset/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  passwordChange: Object.freeze({ path: "/api/auth/password/change", method: "POST", windowMs: 60_000, maxRequests: 5 }),
   verificationRequest: Object.freeze({ path: "/api/auth/verification/request", method: "POST", windowMs: 60_000, maxRequests: 3 }),
   verificationConfirm: Object.freeze({ path: "/api/auth/verification/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
   mfaEnrollment: Object.freeze({ path: "/api/auth/mfa/enrollment", method: "POST", windowMs: 60_000, maxRequests: 3 }),
