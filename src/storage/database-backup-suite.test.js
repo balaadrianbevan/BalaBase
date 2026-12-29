@@ -135,7 +135,7 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     metadata.exec("COMMIT");
     const liveRpo = suite.getStatus().committedWriteRpo;
     assert.equal(liveRpo.measured, true);
-    assert.equal(liveRpo.lostCommittedWrites, 1);
+    assert.equal(liveRpo.sumOfPerStoreSequenceGaps, 1);
     assert.equal(liveRpo.worstTargetId, "file-metadata");
     assert.ok(liveRpo.worstCaseRpoMinutes >= 0);
     assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
