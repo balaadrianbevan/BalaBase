@@ -66,8 +66,11 @@ export class BalaBaseCredentialManagementService {
 
     // Invalidate every existing authentication path before changing the
     // credential. A revocation failure must leave the old password intact.
-    await this.sessionManager.revokeAllSessions(userId);
+    // Revoke long-lived refresh credentials first. If the session store
+    // is unavailable, remaining access sessions are short-lived (15 minutes)
+    // and cannot be extended with the already-revoked refresh families.
     await this.refreshTokenManager.revokeAllForUser(userId);
+    await this.sessionManager.revokeAllSessions(userId);
     await this.userStore.updatePasswordHash(userId, passwordHash);
     return { success: true, userId, message: "Password changed. Sign in again on your devices." };
   }
