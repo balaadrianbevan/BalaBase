@@ -73,7 +73,7 @@ function validateWatermark(value, label) {
  * Computes a conservative platform-wide committed-write RPO bound.
  *
  * Sequences are independent per database; this deliberately aggregates the
- * seven stores rather than pretending they share one global sequence.
+ * required registered stores rather than pretending they share one global sequence.
  */
 export function measurePlatformCommittedWriteRpo({
   backupTargets,
