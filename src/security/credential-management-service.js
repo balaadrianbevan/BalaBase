@@ -13,7 +13,7 @@ export class CredentialManagementError extends Error {
 }
 
 export class BalaBaseCredentialManagementService {
-  constructor({ userStore, sessionManager, refreshTokenManager = null, mfaService = null } = {}) {
+  constructor({ userStore, sessionManager, refreshTokenManager = null, resetManager = null, mfaService = null } = {}) {
     if (!userStore || typeof userStore.getUserById !== "function" ||
         typeof userStore.getCredentialByEmail !== "function" ||
         typeof userStore.updatePasswordHash !== "function") {
@@ -27,7 +27,11 @@ export class BalaBaseCredentialManagementService {
     }
     this.userStore = userStore;
     this.sessionManager = sessionManager;
+    if (resetManager && typeof resetManager.invalidateUserTokens !== "function") {
+      throw new CredentialManagementError("A valid password-reset invalidation service is required.", "INVALID_RESET_MANAGER");
+    }
     this.refreshTokenManager = refreshTokenManager;
+    this.resetManager = resetManager;
     this.mfaService = mfaService;
   }
 
@@ -71,6 +75,7 @@ export class BalaBaseCredentialManagementService {
     // and cannot be extended with the already-revoked refresh families.
     await this.refreshTokenManager.revokeAllForUser(userId);
     await this.sessionManager.revokeAllSessions(userId);
+    await this.resetManager?.invalidateUserTokens(userId);
     await this.userStore.updatePasswordHash(userId, passwordHash);
     return { success: true, userId, message: "Password changed. Sign in again on your devices." };
   }
