@@ -182,7 +182,11 @@ export class SQLiteSessionStore extends SessionStore {
       tokenHash,
       session.userId,
       new Date(createdAt).toISOString(),
-      new Date(expiresAt).toISOString()
+      new Date(expiresAt).toISOString(),
+      typeof session.sessionId === "string" ? session.sessionId : randomUUID(),
+      typeof session.deviceName === "string" ? session.deviceName.slice(0, 80) : null,
+      typeof session.userAgent === "string" ? session.userAgent.slice(0, 512) : null,
+      new Date(createdAt).toISOString()
     );
 
     return true;
