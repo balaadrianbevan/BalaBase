@@ -336,6 +336,30 @@ async function runTests() {
       assert.deepEqual(event.details, { method: "password" });
     });
 
+    const originalAuditRecord = authenticationSystem.securityAudit.record;
+    authenticationSystem.securityAudit.record = () => {
+      throw new Error("simulated audit database outage");
+    };
+    const auditFailedLogin = await request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000"
+      },
+      body: JSON.stringify({
+        email: user.email,
+        password: "BalaBase-Test-2026!"
+      })
+    });
+    authenticationSystem.securityAudit.record = originalAuditRecord;
+    const auditFailureCookies = auditFailedLogin.headers.get("set-cookie") || "";
+    test("Do not issue a usable session when successful-login audit persistence fails", () => {
+      assert.equal(auditFailedLogin.status, 500);
+      assert.equal(activeToken, null);
+      assert.equal(activeRefreshToken, null);
+      assert.match(auditFailureCookies, /Max-Age=0/);
+    });
+
     // Login
     const login = await request(
       "/api/auth/login",
