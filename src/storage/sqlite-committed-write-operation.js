@@ -12,8 +12,7 @@
 import { randomUUID } from "node:crypto";
 
 export function runSQLiteCommittedWrite(database, watermark, operation, options = {}) {
-  if (!database || typeof database.exec !== "function" ||
-      typeof database.isTransaction !== "boolean") {
+  if (!database || typeof database.exec !== "function") {
     throw new TypeError("A valid SQLite database is required.");
   }
   if (!watermark || typeof watermark.recordCommittedWrite !== "function") {
@@ -22,10 +21,6 @@ export function runSQLiteCommittedWrite(database, watermark, operation, options 
   if (typeof operation !== "function") {
     throw new TypeError("A write operation is required.");
   }
-  if (database.isTransaction) {
-    throw new Error("Nested committed-write transactions are not supported.");
-  }
-
   const transactionId = options.transactionId ?? randomUUID();
   if (typeof transactionId !== "string" || !transactionId.trim() ||
       transactionId.length > 128) {
@@ -33,6 +28,7 @@ export function runSQLiteCommittedWrite(database, watermark, operation, options 
   }
 
   database.exec("BEGIN IMMEDIATE");
+  let transactionOpen = true;
   try {
     const outcome = operation();
     const wrapped = outcome !== null && typeof outcome === "object" &&
@@ -43,13 +39,15 @@ export function runSQLiteCommittedWrite(database, watermark, operation, options 
     }
     if (changed) watermark.recordCommittedWrite({ transactionId });
     database.exec("COMMIT");
+    transactionOpen = false;
     return wrapped && Object.prototype.hasOwnProperty.call(outcome, "value")
       ? outcome.value
       : outcome;
   } catch (error) {
-    if (database.isTransaction) {
+    if (transactionOpen) {
       try {
         database.exec("ROLLBACK");
+        transactionOpen = false;
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
