@@ -72,8 +72,15 @@ export class BalaBaseSecurityAuditAnchor {
 
     if (!existing) {
       // The provider must implement this as create-only/conditional storage:
-      // an existing sequence must never be overwritten.
-      await this.anchorStore.appendImmutableAnchor(checkpoint);
+      // an existing sequence must never be overwritten. Concurrent anchor
+      // workers may race to create the same checkpoint; resolve that race by
+      // reading back the winner and accepting only an identical value.
+      try {
+        await this.anchorStore.appendImmutableAnchor(checkpoint);
+      } catch (error) {
+        const concurrentWinner = await this.anchorStore.getImmutableAnchor(checkpoint.sequenceNumber);
+        if (!sameCheckpoint(concurrentWinner, checkpoint)) throw error;
+      }
     }
 
     const persisted = await this.anchorStore.getImmutableAnchor(checkpoint.sequenceNumber);
