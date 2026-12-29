@@ -51,6 +51,29 @@ function readLiveWatermark(adapter, targetId) {
   };
 }
 
+function readStableLiveWatermarks(targetDefinitions, targetIds) {
+  const readAll = () => Object.fromEntries(targetIds.map(targetId => {
+    const definition = targetDefinitions.get(targetId);
+    if (!definition) {
+      throw new Error("A required live backup target is not registered: " + targetId + ".");
+    }
+    return [targetId, readLiveWatermark(definition.adapter, targetId)];
+  }));
+
+  let previous = readAll();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = readAll();
+    const stable = targetIds.every(targetId =>
+      previous[targetId].sequence === current[targetId].sequence &&
+      previous[targetId].lastTransactionId === current[targetId].lastTransactionId
+    );
+    if (stable) return current;
+    previous = current;
+  }
+
+  throw new Error("Live platform writes continued during the watermark snapshot; RPO is not measurable yet.");
+}
+
 async function publishBackupSet({
   results, runtimes, targetDefinitions, objectStorage, startedAt,
   requiredPlatformTargetIds, postgresFileStorageSnapshot = null
@@ -89,7 +112,6 @@ async function publishBackupSet({
   let committedWriteRpo = null;
   if (requiredPlatformTargetIds.length > 0) {
     const backupWatermarks = {};
-    const liveWatermarks = {};
     for (const targetId of requiredPlatformTargetIds) {
       const target = targets.find(item => item.targetId === targetId);
       if (!target?.recoveryWatermark || target.recoveryWatermark.version !== 1) {
@@ -104,8 +126,8 @@ async function publishBackupSet({
         committedAt: target.recoveryWatermark.committedAt,
         backupCreatedAt: target.createdAt
       };
-      liveWatermarks[targetId] = readLiveWatermark(definition.adapter, targetId);
     }
+    const liveWatermarks = readStableLiveWatermarks(targetDefinitions, requiredPlatformTargetIds);
     const backupSetCreatedAt = new Date().toISOString();
     committedWriteRpo = measurePlatformCommittedWriteRpo({
       backupTargets: backupWatermarks,
@@ -335,7 +357,6 @@ export function createDatabaseBackupSuite(options = {}) {
     }
     try {
       const backupWatermarks = {};
-      const liveWatermarks = {};
       for (const targetId of requiredPlatformTargetIds) {
         const target = latestBackupSet.targets.find(item => item.targetId === targetId);
         const definition = targetDefinitions.get(targetId);
@@ -347,8 +368,8 @@ export function createDatabaseBackupSuite(options = {}) {
           committedAt: target.recoveryWatermark.committedAt,
           backupCreatedAt: target.createdAt
         };
-        liveWatermarks[targetId] = readLiveWatermark(definition.adapter, targetId);
       }
+      const liveWatermarks = readStableLiveWatermarks(targetDefinitions, requiredPlatformTargetIds);
       return measurePlatformCommittedWriteRpo({
         backupTargets: backupWatermarks,
         liveTargets: liveWatermarks,
