@@ -68,6 +68,7 @@ test("Apply explicit rate limits to all new security-sensitive auth endpoints", 
   for (const [route, method] of [
     ["/api/auth/password-reset/request", "POST"],
     ["/api/auth/password-reset/confirm", "POST"],
+    ["/api/auth/password/change", "POST"],
     ["/api/auth/verification/request", "POST"],
     ["/api/auth/verification/confirm", "POST"],
     ["/api/auth/mfa/enrollment", "POST"],
