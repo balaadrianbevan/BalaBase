@@ -276,7 +276,7 @@ export function createAuthenticationRoutes(
         "/api/auth/mfa/disable": ["POST"],
         "/api/auth/password-reset/request": ["POST"],
         "/api/auth/password-reset/confirm": ["POST"],
-        "/api/auth/sessions": ["GET"]
+        "/api/auth/sessions": ["GET"],\n        "/api/auth/security-events": ["GET"]
       };
       if (sessionItemMatch) allowedMethods[route] = ["DELETE"];
 
@@ -575,6 +575,18 @@ export function createAuthenticationRoutes(
           success: revoked,
           message: revoked ? "Session revoked." : "Session not found."
         });
+      }
+
+      // CURRENT USER SECURITY EVENT HISTORY
+      if (route === "/api/auth/security-events") {
+        const token = getCookie(request, getCookieName(secureCookies));
+        const session = token ? await authenticationSystem.sessionManager.validateSession(token) : null;
+        if (!session) return sendJSON(response, 401, { success: false, error: "Authentication required." });
+        if (!authenticationSystem.securityAudit) {
+          return sendJSON(response, 503, { success: false, error: "Security audit history is unavailable." });
+        }
+        const events = authenticationSystem.securityAudit.listForUser(session.userId, 50);
+        return sendJSON(response, 200, { success: true, events });
       }
 
       // CURRENT USER
