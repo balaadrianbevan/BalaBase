@@ -43,9 +43,9 @@ test("file metadata backup reads every table in one read-only repeatable-read tr
   assert.equal(snapshot.success, true);
   assert.equal(snapshot.consistency, "repeatable_read_read_only");
   assert.equal(snapshot.snapshot.consistency, "repeatable_read_read_only");
-  assert.equal(snapshot.snapshot.tables.length, 10);
+  assert.equal(snapshot.snapshot.tables.length, 11);
   assert.equal(fake.clientQueries[0], "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 10);
+  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 11);
   assert.equal(fake.clientQueries.at(-1), "COMMIT");
   assert.equal(fake.releaseCount, 1);
   assert.equal(fake.poolQueries.some(sql => sql.startsWith("SELECT")), false,
