@@ -32,6 +32,7 @@ import {
 import {
   BalaBaseAuthRateLimit
 } from "../security/auth-rate-limit.js";
+import { SQLiteBalaBaseRateLimiter } from "../security/sqlite-rate-limiter.js";
 
 import {
   BalaBaseFileStorageRateLimit
@@ -254,8 +255,16 @@ const migrationRecoveryAuditStore =
 
 // RATE LIMITING
 
+const persistentAuthenticationRateLimiter =
+  new SQLiteBalaBaseRateLimiter({
+    databasePath: process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
+      "./data/balabase-rate-limits.sqlite"
+  });
+
 const authenticationRateLimit =
-  new BalaBaseAuthRateLimit();
+  new BalaBaseAuthRateLimit({
+    limiter: persistentAuthenticationRateLimiter
+  });
 
 const fileStorageRateLimit =
   new BalaBaseFileStorageRateLimit();
@@ -775,6 +784,11 @@ async function shutdown(signal) {
       [
         "Authentication",
         () => authenticationSystem.close()
+      ],
+
+      [
+        "Authentication rate limits",
+        () => persistentAuthenticationRateLimiter.close()
       ],
 
       [
