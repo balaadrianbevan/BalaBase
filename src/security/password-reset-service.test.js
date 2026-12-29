@@ -395,7 +395,7 @@ try {
     await environment.service.requestPasswordReset("test@example.com");
     const token = environment.deliveredMessages[0].token;
     const account = environment.users.get("user-001");
-    environment.userStore.updatePasswordHash = async () => {
+    environment.service.userStore.updatePasswordHash = async () => {
       throw new Error("Simulated credential-store failure");
     };
     await assert.rejects(
