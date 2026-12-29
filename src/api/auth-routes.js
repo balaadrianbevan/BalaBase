@@ -368,6 +368,19 @@ export function createAuthenticationRoutes(
           });
         } catch (error) {
           if (error.code === "REFRESH_TOKEN_REPLAY_DETECTED" && error.userId) {
+            // Revoke every refresh family before deleting access sessions.
+            // Otherwise a different still-valid family could mint a new session
+            // immediately after replay response handling.
+            if (
+              !authenticationSystem.refreshTokens ||
+              typeof authenticationSystem.refreshTokens.revokeAllForUser !== "function"
+            ) {
+              return sendJSON(response, 503, {
+                success: false,
+                error: "Account credential revocation is unavailable."
+              });
+            }
+            authenticationSystem.refreshTokens.revokeAllForUser(error.userId);
             await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(error.userId);
             authenticationSystem.securityAudit?.record({
               eventType: "auth.refresh.replay_detected",
