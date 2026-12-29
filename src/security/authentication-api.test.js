@@ -107,21 +107,23 @@ async function runTests() {
         activeRefreshToken = "r".repeat(42) + "A";
         return { token: activeRefreshToken, expiresAt: new Date(Date.now() + 86400000).toISOString() };
       },
-      rotate(token) {
-        assert.equal(token, activeRefreshToken);
-        activeRefreshToken = "r".repeat(42) + String.fromCharCode(66 + (++refreshSequence % 20));
-        return { token: activeRefreshToken, userId: user.id };
-      },
       revoke(token) {
         if (token !== activeRefreshToken) return false;
         activeRefreshToken = null;
         return true;
-      }
+      },
+      revokeForSession() { return 1; },
+      revokeAllForUser() { activeRefreshToken = null; return 1; }
     },
-    createSessionFromRefresh: async userId => {
-      assert.equal(userId, user.id);
+    renewSessionFromRefresh: async token => {
+      assert.equal(token, activeRefreshToken);
+      activeRefreshToken = "r".repeat(42) + String.fromCharCode(66 + (++refreshSequence % 20));
       activeToken = "refreshed-session-token-123456789";
-      return { token: activeToken, expiresAt: new Date(Date.now() + 60000).toISOString() };
+      return {
+        userId: user.id,
+        refreshToken: activeRefreshToken,
+        session: { token: activeToken, sessionId: "123e4567-e89b-42d3-a456-426614174000", expiresAt: new Date(Date.now() + 60000).toISOString() }
+      };
     },
     sessionAdministration: {
       async listSessionsForUser() { return []; },
