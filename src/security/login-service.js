@@ -23,7 +23,7 @@ export class LoginError extends Error {
 }
 
 export class BalaBaseLoginService {
-  constructor(userStore, sessionManager) {
+  constructor(userStore, sessionManager, options = {}) {
     if (
       !userStore ||
       typeof userStore.getCredentialByEmail !== "function"
@@ -46,6 +46,7 @@ export class BalaBaseLoginService {
 
     this.userStore = userStore;
     this.sessionManager = sessionManager;
+    this.requireVerifiedEmail = options.requireVerifiedEmail === true;
   }
 
   validateEmail(email) {
@@ -94,6 +95,13 @@ export class BalaBaseLoginService {
     if (
       !passwordMatches ||
       credentials.status !== "active"
+    ) {
+      throw new LoginError();
+    }
+
+    if (
+      this.requireVerifiedEmail &&
+      !credentials.email_verified_at
     ) {
       throw new LoginError();
     }
