@@ -225,9 +225,11 @@ export class BalaBasePasswordResetService {
     await this.refreshTokenManager.revokeAllForUser(reset.userId);
     await this.sessionManager.revokeAllSessions(reset.userId);
 
-    await this.userStore.updatePasswordHash(reset.userId, passwordHash);
-
+    // Invalidate every outstanding recovery challenge before committing the
+    // new password. If invalidation fails, retain the old credential.
     await this.resetManager.invalidateUserTokens(reset.userId);
+
+    await this.userStore.updatePasswordHash(reset.userId, passwordHash);
 
     return {
       success: true,
