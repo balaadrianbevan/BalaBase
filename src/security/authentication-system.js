@@ -270,8 +270,7 @@ export class BalaBaseAuthenticationSystem {
           resetManager,
           sessionManager: rawSessionManager,
           refreshTokenManager: this.refreshTokens,
-          delivery: options.passwordResetDelivery,
-          refreshTokenManager: this.refreshTokens
+          delivery: options.passwordResetDelivery
         });
       }
 
