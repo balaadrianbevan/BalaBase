@@ -100,3 +100,41 @@ test("supports dynamically registered migration and shard databases", () => {
   assert.equal(result.lostCommittedWrites, 0);
   assert.equal(result.rpoTargetMet, true);
 });
+
+
+test("uses each database snapshot time when the backup watermark is zero", () => {
+  const backupTargets = {};
+  const liveTargets = {};
+  for (const targetId of PLATFORM_RECOVERY_TARGETS) {
+    backupTargets[targetId] = {
+      sequence: 0,
+      committedAt: null,
+      backupCreatedAt: "2026-12-29T00:00:00.000Z"
+    };
+    liveTargets[targetId] = {
+      sequence: 1,
+      committedAt: "2026-12-29T00:12:00.000Z"
+    };
+  }
+  const measured = measurePlatformCommittedWriteRpo({
+    backupTargets,
+    liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:10:00.000Z",
+    measuredAt: "2026-12-29T00:13:00.000Z"
+  });
+  assert.equal(measured.worstCaseRpoMinutes, 12);
+  assert.equal(measured.rpoTargetMet, true);
+
+  liveTargets["file-quotas"] = {
+    sequence: 2,
+    committedAt: "2026-12-29T00:21:00.000Z"
+  };
+  const breached = measurePlatformCommittedWriteRpo({
+    backupTargets,
+    liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:10:00.000Z",
+    measuredAt: "2026-12-29T00:22:00.000Z"
+  });
+  assert.equal(breached.rpoTargetMet, false);
+  assert.equal(breached.worstTargetId, "file-quotas");
+});
