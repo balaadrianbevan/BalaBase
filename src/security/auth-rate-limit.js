@@ -182,7 +182,12 @@ export class BalaBaseAuthRateLimit {
     }
 
     return async (request, response) => {
-      const result = await this.checkAsync(request);
+      let result;
+      try {
+        result = await this.checkAsync(request);
+      } catch {
+        result = { limited: true, status: 503, message: "Request protection is temporarily unavailable." };
+      }
 
       if (result.limited) {
         response.writeHead(result.status, {
