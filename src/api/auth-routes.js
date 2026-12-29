@@ -135,7 +135,7 @@ function setRefreshCookie(response, token, secureCookies) {
 
 function clearRefreshCookie(response, secureCookies) {
   appendCookie(response, [
-    `${refreshCookieName(secureCookies)}=`, "Path=/api/auth/refresh", "HttpOnly", "SameSite=Strict",
+    `${refreshCookieName(secureCookies)}=`, "Path=/api/auth", "HttpOnly", "SameSite=Strict",
     "Max-Age=0", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
@@ -507,7 +507,7 @@ export function createAuthenticationRoutes(
           });
         }
         if (sessionCollectionRoute) {
-          const sessions = await authenticationSystem.sessionManager.listSessionsForUser(currentSession.userId);
+          const sessions = await authenticationSystem.sessionAdministration.listSessionsForUser(currentSession.userId);
           return sendJSON(response, 200, {
             success: true,
             sessions: sessions.map(session => ({
@@ -520,7 +520,7 @@ export function createAuthenticationRoutes(
             }))
           });
         }
-        const revoked = await authenticationSystem.sessionManager.revokeSessionById(
+        const revoked = await authenticationSystem.sessionAdministration.revokeSessionById(
           currentSession.userId,
           sessionItemMatch[1]
         );
