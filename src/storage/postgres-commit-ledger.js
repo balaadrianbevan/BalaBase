@@ -190,12 +190,15 @@ export async function runPostgresWriteTransaction({
       RETURNING committed_sequence, committed_at
     `, [transactionId]);
 
-    if (watermark.rowCount !== 1) {
-      const error = new Error("The platform committed-write watermark could not be advanced.");
+    const event = watermark.rows?.[0];
+    if (watermark.rowCount !== 1 || !event ||
+        !Number.isSafeInteger(Number(event.committed_sequence)) ||
+        Number(event.committed_sequence) < 1 ||
+        !Number.isFinite(Date.parse(event.committed_at))) {
+      const error = new Error("The platform committed-write watermark could not be advanced with a valid event.");
       error.code = "COMMITTED_WRITE_WATERMARK_FAILED";
       throw error;
     }
-    const event = watermark.rows[0];
     await client.query(`
       INSERT INTO ${schema}."balabase_recovery_write_events"
         (committed_sequence, transaction_id, committed_at)
