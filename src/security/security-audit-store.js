@@ -78,7 +78,7 @@ export class SQLiteSecurityAuditStore {
         let sequenceNumber = 0;
         for (const row of legacyRows) {
           sequenceNumber += 1;
-          const eventHash = hashEvent({ sequenceNumber, previousHash, ...row });
+          const eventHash = hashEvent({ sequenceNumber, previousHash, eventId: row.event_id, eventType: row.event_type, userId: row.user_id, occurredAt: row.occurred_at, requestId: row.request_id, detailsJson: row.details_json });
           update.run(sequenceNumber, previousHash, eventHash, row.event_id);
           previousHash = eventHash;
         }
