@@ -230,6 +230,7 @@ export class BalaBaseAuthenticationSystem {
           userStore: this.userStore,
           resetManager,
           sessionManager: rawSessionManager,
+          refreshTokenManager: this.refreshTokens,
           delivery: options.passwordResetDelivery
         });
       }
