@@ -1,5 +1,5 @@
 export class SecurityAuditAnchorRuntime {
-  constructor({ coordinator, auditStore, intervalMs = 300000, logger = null } = {}) {
+  constructor({ coordinator, auditStore, intervalMs = 60000, logger = null } = {}) {
     if (!coordinator || typeof coordinator.anchorLatest !== "function" ||
         typeof coordinator.verifyAnchoredHistory !== "function") {
       throw new TypeError("A valid security audit anchor coordinator is required.");
