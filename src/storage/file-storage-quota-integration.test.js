@@ -219,7 +219,7 @@ test("preserves other file storage methods", () => {
   );
 });
 
-test("upload rollback cancels the reservation before queueing deletion without a quota release", async () => {
+test("upload rollback queues reservation-aware deletion without releasing quota early", async () => {
   const fixture = createFixture();
   fixture.quota.commitUpload = async id => {
     fixture.calls.push(["commitUpload", id]);
@@ -240,8 +240,18 @@ test("upload rollback cancels the reservation before queueing deletion without a
     error => error.code === "UPLOAD_FINALIZATION_FAILED"
   );
 
-  const cancelIndex = fixture.calls.findIndex(call => call[0] === "cancelUpload");
   const deleteIndex = fixture.calls.findIndex(call => call[0] === "deleteFile");
-  assert.ok(cancelIndex >= 0 && deleteIndex > cancelIndex);
-  assert.deepEqual(fixture.calls[deleteIndex][1], { releaseQuota: false });
+  assert.ok(deleteIndex >= 0);
+  assert.deepEqual(fixture.calls[deleteIndex][1], {
+    reservationId: "reservation-1",
+    releaseQuota: false
+  });
+  assert.equal(
+    fixture.calls.some(call => call[0] === "cancelUpload"),
+    false
+  );
+  assert.equal(
+    fixture.calls.some(call => call[0] === "releaseStorage"),
+    false
+  );
 });
