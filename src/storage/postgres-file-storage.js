@@ -348,7 +348,12 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
   async cancelUpload(reservationId) {
     reservationId=validId(reservationId,"reservation ID");await this.ensureSchema();
     const f=(await this.pool.query(`SELECT owner_id FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId])).rows[0];
-    if(!f) throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
+    if(!f) {
+      const prior=(await this.pool.query(`SELECT outcome FROM ${this.schema}."file_upload_reservation_outcomes" WHERE reservation_id=$1`,[reservationId])).rows[0];
+      if(prior?.outcome==="cancelled"||prior?.outcome==="expired") return {success:true,alreadyResolved:true,outcome:prior.outcome};
+      if(prior?.outcome==="committed") throw new FileStorageQuotaError("Upload reservation was already committed.","RESERVATION_ALREADY_COMMITTED");
+      throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
+    }
     return this.transaction(async c=>{
       const r=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservations" WHERE id=$1 FOR UPDATE`,[reservationId])).rows[0];
       if(!r) throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
