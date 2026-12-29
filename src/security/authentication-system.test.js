@@ -175,6 +175,27 @@ async function runIntegrationTests() {
       assert.equal(usableRefreshTokens, 0);
     });
 
+    const fourthLogin = await system.login.login({ email, password });
+    const lookupFailureRefresh = system.refreshTokens.issue(
+      registration.user.id,
+      fourthLogin.session.sessionId
+    );
+    const originalGetUserById = system.userStore.getUserById.bind(system.userStore);
+    system.userStore.getUserById = () => {
+      throw new Error("simulated user-store outage");
+    };
+    await assert.rejects(
+      () => system.renewSessionFromRefresh(lookupFailureRefresh.token),
+      /simulated user-store outage/
+    );
+    system.userStore.getUserById = originalGetUserById;
+    const lookupFailureUsableTokens = system.refreshTokenStore.db.prepare(
+      "SELECT COUNT(*) AS count FROM refresh_tokens WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL"
+    ).get(registration.user.id).count;
+    test("Revoke a rotated refresh token when the user-store lookup fails", () => {
+      assert.equal(lookupFailureUsableTokens, 0);
+    });
+
     system.close();
     system = new BalaBaseAuthenticationSystem({
       userDatabase: path.join(directory, "verified-users.sqlite"),
