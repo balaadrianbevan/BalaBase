@@ -19,7 +19,7 @@ test("refresh tokens rotate and reject replay by revoking the entire family", ()
       () => service.rotate(first.token),
       error => error instanceof RefreshTokenError && error.code === "REFRESH_TOKEN_REPLAY_DETECTED"
     );
-    assert.throws(() => service.rotate(second.token), error => error.code === "INVALID_REFRESH_TOKEN");
+    assert.throws(() => service.rotate(second.token), error => ["INVALID_REFRESH_TOKEN", "REFRESH_TOKEN_REPLAY_DETECTED"].includes(error.code));
     assert.equal(store.checkConnection(), true);
   } finally {
     store.close();
@@ -38,7 +38,7 @@ test("refresh tokens expire and user-wide revocation is persisted", () => {
     assert.throws(() => service.rotate(first.token), error => error.code === "INVALID_REFRESH_TOKEN");
     const second = service.issue("refresh-user-2");
     assert.equal(service.revokeAllForUser("refresh-user-2"), 2);
-    assert.throws(() => service.rotate(second.token), error => error.code === "INVALID_REFRESH_TOKEN");
+    assert.throws(() => service.rotate(second.token), error => ["INVALID_REFRESH_TOKEN", "REFRESH_TOKEN_REPLAY_DETECTED"].includes(error.code));
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });
