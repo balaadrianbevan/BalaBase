@@ -639,6 +639,7 @@ export function createAuthenticationRoutes(
       if (routeForAudit === "/api/auth/login" && !loginSucceeded) {
         authenticationSystem.securityAudit?.record({
           eventType: "auth.login.failed",
+          userId: error.userId || null,
           details: { method: "password" }
         });
       }
