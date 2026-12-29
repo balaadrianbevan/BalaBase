@@ -6,7 +6,7 @@ on:
     branches:
       - fix/phase1-normalize-nested-module-paths
       - fix/phase1-measured-recovery-slo
-      - fix/stage5-postgres-watermark-backup
+      - fix/stage5-postgres-watermark-backup-v2
 
 permissions:
   contents: read
