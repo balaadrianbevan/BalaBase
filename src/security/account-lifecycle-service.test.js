@@ -31,6 +31,13 @@ function createEnvironment(status = "active", overrides = {}) {
       return 1;
     }
   };
+  const resetManager = {
+    async invalidateUserTokens(id) {
+      order.push("reset-tokens");
+      if (overrides.resetError) throw overrides.resetError;
+      assert.equal(id, user.id);
+    }
+  };
   const securityAudit = {
     record(event) {
       order.push("audit");
@@ -46,6 +53,7 @@ function createEnvironment(status = "active", overrides = {}) {
       userStore,
       refreshTokenManager,
       sessionAdministration,
+      resetManager,
       securityAudit
     })
   };
@@ -56,7 +64,7 @@ test("disable account blocks authentication before revoking all credentials", as
   const result = await env.service.disableAccount(env.user.id);
   assert.equal(result.status, "disabled");
   assert.equal(env.user.status, "disabled");
-  assert.deepEqual(env.order, ["status:disabled", "refresh", "sessions", "audit"]);
+  assert.deepEqual(env.order, ["status:disabled", "refresh", "sessions", "reset-tokens", "audit"]);
   assert.equal(env.events[0].eventType, "auth.account.disabled");
 });
 
@@ -72,7 +80,7 @@ test("reactivation revokes all old credentials before enabling the account", asy
   const result = await env.service.enableAccount(env.user.id);
   assert.equal(result.status, "active");
   assert.equal(env.user.status, "active");
-  assert.deepEqual(env.order, ["refresh", "sessions", "status:active", "audit"]);
+  assert.deepEqual(env.order, ["refresh", "sessions", "reset-tokens", "status:active", "audit"]);
   assert.equal(env.events[0].eventType, "auth.account.enabled");
 });
 
@@ -87,7 +95,14 @@ test("reactivation rolls back to disabled if its audit event cannot be persisted
   const env = createEnvironment("disabled", { auditError: new Error("audit store unavailable") });
   await assert.rejects(() => env.service.enableAccount(env.user.id), /audit store unavailable/);
   assert.equal(env.user.status, "disabled");
-  assert.deepEqual(env.order, ["refresh", "sessions", "status:active", "audit", "status:disabled"]);
+  assert.deepEqual(env.order, ["refresh", "sessions", "reset-tokens", "status:active", "audit", "status:disabled"]);
+});
+
+test("account remains disabled when reset-token invalidation fails", async () => {
+  const env = createEnvironment("disabled", { resetError: new Error("reset store unavailable") });
+  await assert.rejects(() => env.service.enableAccount(env.user.id), /reset store unavailable/);
+  assert.equal(env.user.status, "disabled");
+  assert.deepEqual(env.order, ["refresh", "sessions", "reset-tokens"]);
 });
 
 test("reject account lifecycle operations for unknown users", async () => {
