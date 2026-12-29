@@ -33,6 +33,7 @@ export class BalaBasePasswordResetService {
     userStore,
     resetManager,
     sessionManager,
+    refreshTokenManager = null,
     delivery
   } = {}) {
     if (
@@ -81,6 +82,10 @@ export class BalaBasePasswordResetService {
     this.userStore = userStore;
     this.resetManager = resetManager;
     this.sessionManager = sessionManager;
+    if (refreshTokenManager && typeof refreshTokenManager.revokeAllForUser !== "function") {
+      throw new PasswordResetServiceError("Invalid refresh-token manager.", "INVALID_REFRESH_TOKEN_MANAGER");
+    }
+    this.refreshTokenManager = refreshTokenManager;
     this.delivery = delivery;
   }
 
@@ -215,6 +220,9 @@ export class BalaBasePasswordResetService {
     await this.sessionManager.revokeAllSessions(
       reset.userId
     );
+    if (this.refreshTokenManager) {
+      this.refreshTokenManager.revokeAllForUser(reset.userId);
+    }
 
     await this.resetManager.invalidateUserTokens(
       reset.userId
