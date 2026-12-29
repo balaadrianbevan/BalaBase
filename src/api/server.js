@@ -235,7 +235,7 @@ const authenticationSystem =
   });
 
 const auditAnchorIntervalMs = process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS === undefined
-  ? 300000
+  ? 60000
   : Number(process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS);
 if (securityAuditAnchorStore &&
     (!Number.isSafeInteger(auditAnchorIntervalMs) ||
