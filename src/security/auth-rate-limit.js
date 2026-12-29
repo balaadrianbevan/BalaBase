@@ -65,8 +65,11 @@ export class BalaBaseAuthRateLimit {
     }
 
     if (typeof path === "string" && path.startsWith("/api/auth/")) {
+      const rateLimitPath = path.startsWith("/api/auth/sessions/")
+        ? "/api/auth/sessions/:id"
+        : path;
       return Object.freeze({
-        path,
+        path: rateLimitPath,
         method,
         windowMs: 60_000,
         maxRequests: 30
