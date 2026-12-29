@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -141,7 +141,7 @@ test("file-storage migration is dry-run first, applies atomically, verifies rows
     try {
       assert.equal(source.prepare("SELECT COUNT(*) AS n FROM stored_files").get().n, 1);
     } finally { source.close(); }
-    assert.equal(requireFileExists(join(storagePath, storedName)), true);
+    assert.equal(existsSync(join(storagePath, storedName)), true);
   });
 function requireFileExists(path) {
   try { return Boolean((awaitableStat(path))); } catch { return false; }
