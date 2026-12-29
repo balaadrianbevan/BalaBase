@@ -60,9 +60,14 @@ export class BalaBaseCredentialManagementService {
       }
     }
     const passwordHash = await hashPassword(newPassword);
-    await this.userStore.updatePasswordHash(userId, passwordHash);
+
+    // Invalidate every existing authentication path before changing the
+    // credential. A revocation failure must leave the old password intact.
     await this.sessionManager.revokeAllSessions(userId);
-    if (this.refreshTokenManager) this.refreshTokenManager.revokeAllForUser(userId);
+    if (this.refreshTokenManager) {
+      await this.refreshTokenManager.revokeAllForUser(userId);
+    }
+    await this.userStore.updatePasswordHash(userId, passwordHash);
     return { success: true, userId, message: "Password changed. Sign in again on your devices." };
   }
 }
