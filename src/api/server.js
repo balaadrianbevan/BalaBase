@@ -195,7 +195,11 @@ if (migrationConfigurationRequested) {
 
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
-    projectDatabase: PROJECTS_PATH
+    projectDatabase: PROJECTS_PATH,
+    mfaEncryptionKey: process.env.BALABASE_MFA_ENCRYPTION_KEY,
+    mfaDatabase: process.env.BALABASE_MFA_DATABASE_PATH,
+    refreshTokenDatabase: process.env.BALABASE_REFRESH_TOKEN_DATABASE_PATH,
+    requireVerifiedEmail: process.env.BALABASE_REQUIRE_VERIFIED_EMAIL === "true"
   });
 
 /*
