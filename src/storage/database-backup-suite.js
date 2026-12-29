@@ -9,6 +9,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createDatabaseBackupRuntime } from "./database-backup-runtime.js";
+import { measurePlatformCommittedWriteRpo, PLATFORM_RECOVERY_TARGETS } from "./recovery-slo.js";
 
 const TARGET_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const DEFAULT_REQUIRED_TABLES = Object.freeze({
@@ -22,7 +23,38 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
-async function publishBackupSet({ results, runtimes, targetDefinitions, objectStorage, startedAt, postgresFileStorageSnapshot = null }) {
+function readLiveWatermark(adapter, targetId) {
+  const database = adapter?.database;
+  if (!database || typeof database.prepare !== "function") {
+    throw new Error("The live database adapter is unavailable for " + targetId + ".");
+  }
+  const table = database.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+  ).get("balabase_recovery_watermark");
+  if (!table) {
+    throw new Error("The live database is missing its committed-write watermark: " + targetId + ".");
+  }
+  const row = database.prepare(
+    "SELECT committed_sequence, last_transaction_id, committed_at FROM balabase_recovery_watermark WHERE singleton_id = 1"
+  ).get();
+  const sequence = Number(row?.committed_sequence);
+  if (!row || !Number.isSafeInteger(sequence) || sequence < 0 ||
+      (sequence === 0 && (row.last_transaction_id !== null || row.committed_at !== null)) ||
+      (sequence > 0 && (!row.last_transaction_id || !row.committed_at ||
+        !Number.isFinite(Date.parse(row.committed_at))))) {
+    throw new Error("The live committed-write watermark is invalid: " + targetId + ".");
+  }
+  return {
+    sequence,
+    lastTransactionId: row.last_transaction_id ?? null,
+    committedAt: row.committed_at ?? null
+  };
+}
+
+async function publishBackupSet({
+  results, runtimes, targetDefinitions, objectStorage, startedAt,
+  requiredPlatformTargetIds, postgresFileStorageSnapshot = null
+}) {
   if (!objectStorage || typeof objectStorage.putObject !== "function" || typeof objectStorage.getObject !== "function") return null;
   if (!runtimes.has("file-metadata")) return null;
 
@@ -52,6 +84,37 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
   const coreTarget = targets.find(target => target.targetId === "core");
   if (!coreTarget?.recoveryWatermark || coreTarget.recoveryWatermark.version !== 1) {
     throw new Error("The core backup is missing its committed-write recovery watermark.");
+  }
+
+  const backupSetCreatedAt = new Date().toISOString();
+  let committedWriteRpo = null;
+  if (requiredPlatformTargetIds.length > 0) {
+    const backupWatermarks = {};
+    const liveWatermarks = {};
+    for (const targetId of requiredPlatformTargetIds) {
+      const target = targets.find(item => item.targetId === targetId);
+      if (!target?.recoveryWatermark || target.recoveryWatermark.version !== 1) {
+        throw new Error("A required platform backup is missing its committed-write watermark: " + targetId + ".");
+      }
+      const definition = targetDefinitions.get(targetId);
+      if (!definition) {
+        throw new Error("A required platform backup target is not registered: " + targetId + ".");
+      }
+      backupWatermarks[targetId] = {
+        sequence: target.recoveryWatermark.sequence,
+        committedAt: target.recoveryWatermark.committedAt,
+        backupCreatedAt: target.createdAt
+      };
+      liveWatermarks[targetId] = readLiveWatermark(definition.adapter, targetId);
+    }
+    committedWriteRpo = measurePlatformCommittedWriteRpo({
+      backupTargets: backupWatermarks,
+      liveTargets: liveWatermarks,
+      backupSetCreatedAt,
+      measuredAt: backupSetCreatedAt,
+      targetMinutes: 15,
+      requiredTargets: requiredPlatformTargetIds
+    });
   }
 
   const metadataResult = results["file-metadata"];
@@ -123,7 +186,7 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
   }
 
   const backupSetId = randomUUID();
-  const completedAt = new Date().toISOString();
+  const completedAt = backupSetCreatedAt;
   const manifest = {
     version: 1,
     backupSetId,
@@ -135,6 +198,7 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
       completedAt
     },
     targets,
+    ...(committedWriteRpo ? { committedWriteRpo } : {}),
     fileSnapshot: {
       snapshotId: fileManifest.snapshotId,
       manifestKey: remoteSnapshot.manifestKey,
@@ -175,6 +239,8 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
     consistency: manifest.consistency,
     fileSnapshot: manifest.fileSnapshot,
     postgresFileStorageSnapshot: manifest.postgresFileStorageSnapshot ?? null,
+    committedWriteRpo: manifest.committedWriteRpo ?? null,
+    targets: manifest.targets,
     verified: true
   });
 }
@@ -188,6 +254,12 @@ export function createDatabaseBackupSuite(options = {}) {
   }
 
   const environment = options.environment ?? process.env;
+  const requiredPlatformTargetIds = options.requiredPlatformTargetIds ?? [];
+  if (!Array.isArray(requiredPlatformTargetIds) ||
+      new Set(requiredPlatformTargetIds).size !== requiredPlatformTargetIds.length ||
+      requiredPlatformTargetIds.some(id => !PLATFORM_RECOVERY_TARGETS.includes(id))) {
+    throw new TypeError("Required platform recovery targets must be a unique supported array.");
+  }
   const postgresFileStorageBackupService = options.postgresFileStorageBackupService ?? null;
   if (postgresFileStorageBackupService !== null &&
       (typeof postgresFileStorageBackupService.createSnapshot !== "function" ||
@@ -218,7 +290,11 @@ export function createDatabaseBackupSuite(options = {}) {
     }
 
     const requiredTables = target.requiredTables ?? DEFAULT_REQUIRED_TABLES[target.id] ?? [];
-    targetDefinitions.set(target.id, Object.freeze({ id: target.id, requiredTables: Object.freeze([...requiredTables]) }));
+    targetDefinitions.set(target.id, Object.freeze({
+      id: target.id,
+      adapter: target.adapter,
+      requiredTables: Object.freeze([...requiredTables])
+    }));
     const runtime = createDatabaseBackupRuntime({
       adapter: target.adapter,
       sourcePath: target.sourcePath,
@@ -235,12 +311,55 @@ export function createDatabaseBackupSuite(options = {}) {
     runtimes.set(target.id, runtime);
   }
 
+  for (const targetId of requiredPlatformTargetIds) {
+    if (!targetDefinitions.has(targetId)) {
+      throw new TypeError("Required platform recovery target is not registered: " + targetId + ".");
+    }
+  }
+
   let closed = false;
   let running = false;
   let timer = null;
   let latestBackupSet = null;
   let lastBackupSetError = null;
   const idleWaiters = [];
+
+  function getCurrentCommittedWriteRpo() {
+    if (!latestBackupSet?.verified || !Array.isArray(latestBackupSet.targets) ||
+        requiredPlatformTargetIds.length === 0) {
+      return Object.freeze({ measured: false, reason: "No verified platform-wide watermark backup set is available." });
+    }
+    try {
+      const backupWatermarks = {};
+      const liveWatermarks = {};
+      for (const targetId of requiredPlatformTargetIds) {
+        const target = latestBackupSet.targets.find(item => item.targetId === targetId);
+        const definition = targetDefinitions.get(targetId);
+        if (!target?.recoveryWatermark || !definition) {
+          throw new Error("Missing backup watermark or live database: " + targetId + ".");
+        }
+        backupWatermarks[targetId] = {
+          sequence: target.recoveryWatermark.sequence,
+          committedAt: target.recoveryWatermark.committedAt,
+          backupCreatedAt: target.createdAt
+        };
+        liveWatermarks[targetId] = readLiveWatermark(definition.adapter, targetId);
+      }
+      return measurePlatformCommittedWriteRpo({
+        backupTargets: backupWatermarks,
+        liveTargets: liveWatermarks,
+        backupSetCreatedAt: latestBackupSet.createdAt,
+        measuredAt: new Date().toISOString(),
+        targetMinutes: 15,
+        requiredTargets: requiredPlatformTargetIds
+      });
+    } catch (error) {
+      return Object.freeze({
+        measured: false,
+        reason: error instanceof Error ? error.message : "Committed-write RPO measurement failed."
+      });
+    }
+  }
 
   async function waitForIdle() {
     if (!running) return;
@@ -295,7 +414,7 @@ export function createDatabaseBackupSuite(options = {}) {
         try {
           backupSet = await publishBackupSet({
             results, runtimes, targetDefinitions, objectStorage: options.objectStorage,
-            startedAt, postgresFileStorageSnapshot
+            startedAt, requiredPlatformTargetIds, postgresFileStorageSnapshot
           });
           latestBackupSet = backupSet;
           lastBackupSetError = null;
@@ -391,6 +510,7 @@ export function createDatabaseBackupSuite(options = {}) {
         remoteStorageVerified: everyDatabaseVerified && latestBackupSet?.verified === true,
         remoteStorageProvider: remote ? "tigris" : "local",
         latestBackupSet,
+        committedWriteRpo: getCurrentCommittedWriteRpo(),
         postgresFileStorageSnapshot: latestBackupSet?.postgresFileStorageSnapshot ?? null,
         lastBackupSetError,
         remoteRetentionEnabled: remoteRetentionEnabledCount > 0,
