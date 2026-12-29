@@ -35,10 +35,16 @@ export function createTrustedProxyBlockList(cidrs = []) {
   return blockList;
 }
 
+function isTrustedProxy(address, trustedProxies) {
+  const family = isIP(address);
+  if (!family) return false;
+  return trustedProxies.check(address, family === 4 ? "ipv4" : "ipv6");
+}
+
 export function resolveClientAddress(request, trustedProxies = new BlockList()) {
   const remoteAddress = request?.socket?.remoteAddress;
   if (typeof remoteAddress !== "string" || !isIP(remoteAddress)) return null;
-  if (!trustedProxies.check(remoteAddress)) return remoteAddress;
+  if (!isTrustedProxy(remoteAddress, trustedProxies)) return remoteAddress;
 
   const forwardedHeader = request.headers?.["x-forwarded-for"];
   if (typeof forwardedHeader !== "string" ||
@@ -55,7 +61,7 @@ export function resolveClientAddress(request, trustedProxies = new BlockList()) 
   const chain = [...forwarded, remoteAddress];
   for (let index = chain.length - 1; index >= 0; index -= 1) {
     const address = chain[index];
-    if (trustedProxies.check(address)) continue;
+    if (isTrustedProxy(address, trustedProxies)) continue;
     return address;
   }
   return remoteAddress;
