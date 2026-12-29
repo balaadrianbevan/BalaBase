@@ -308,8 +308,10 @@ async function runTests() {
 
     check("All registered SQLite backup schedulers are visible", () => {
       assert.equal(body.backups.enabled, true);
-      assert.equal(body.backups.scheduledCount, 7);
-      assert.equal(body.backups.targetCount, 7);
+      // File metadata and quota intentionally share one SQLite database so
+      // their writes/deletes can commit atomically; they require one scheduler.
+      assert.equal(body.backups.scheduledCount, 6);
+      assert.equal(body.backups.targetCount, 6);
       assert.equal(body.backups.scope, "registered_sqlite_databases");
       assert.equal(body.backups.consistency, "sequential-coordinated-not-atomic");
       assert.equal(body.backups.fileContentsIncluded, true);
@@ -319,7 +321,7 @@ async function runTests() {
       );
       assert.equal(body.backups.fileSnapshot.success, true);
       assert.equal(body.backups.persistentStorageConfigured, false);
-      for (const id of ["core", "users", "sessions", "projects", "file-metadata", "file-quotas", "migration-audit"]) {
+      for (const id of ["core", "users", "sessions", "projects", "file-metadata", "migration-audit"]) {
         assert.equal(body.backups.targets[id].scheduled, true);
       }
     });
