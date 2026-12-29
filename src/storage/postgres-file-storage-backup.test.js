@@ -29,16 +29,16 @@ function createPool({ failOnSelect = false, failRollback = false } = {}) {
   };
 }
 
-test("file metadata backup reads every table in one read-only repeatable-read transaction", async () => {
+test("platform identity, project, file metadata and quota backup reads every table in one read-only repeatable-read transaction", async () => {
   const fake = createPool();
   const service = new PostgresFileStorageBackupService({ pool: fake.pool });
   const snapshot = await service.createSnapshot();
   assert.equal(snapshot.success, true);
   assert.equal(snapshot.consistency, "repeatable_read_read_only");
   assert.equal(snapshot.snapshot.consistency, "repeatable_read_read_only");
-  assert.equal(snapshot.snapshot.tables.length, 9);
+  assert.equal(snapshot.snapshot.tables.length, 13);
   assert.equal(fake.clientQueries[0], "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 9);
+  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 13);
   assert.equal(fake.clientQueries.at(-1), "COMMIT");
   assert.equal(fake.releaseCount, 1);
   assert.equal(fake.poolQueries.some(sql => sql.startsWith("SELECT")), false,
