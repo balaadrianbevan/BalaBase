@@ -139,6 +139,16 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(await readWatermark(),watermarkBeforeCancel+1,
       "quota cancellation must advance the ledger atomically");
     assert.equal((await quota.getUsage("owner-a","project-a")).reservedBytes,0);
+    assert.equal((await quota.commitUpload(reservations[0].reservationId)).alreadyCommitted,true,
+      "retry after ambiguous commit resolves from the durable outcome ledger");
+    await assert.rejects(()=>quota.cancelUpload(reservations[0].reservationId),
+      error=>error.code==="RESERVATION_ALREADY_COMMITTED");
+    const rollbackId=randomUUID();
+    const rollback=await quota.rollbackUpload({reservationId:reservations[0].reservationId,operationId:rollbackId});
+    assert.equal(rollback.outcome,"committed");
+    const rollbackRetry=await quota.rollbackUpload({reservationId:reservations[0].reservationId,operationId:rollbackId});
+    assert.equal(rollbackRetry.alreadyReleased,true);
+    assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,0);
 
     const expiryQuota=new PostgresFileStorageQuota({
       pool,schemaName,defaultMaxBytes:100,defaultMaxFiles:2,
@@ -148,6 +158,10 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     await new Promise(resolve=>setTimeout(resolve,150));
     const cleaned=await expiryQuota.cleanupExpiredReservations();
     assert.ok(cleaned.cleanedReservations>=1);
+    assert.equal((await pool.query(
+      `SELECT outcome FROM "${schemaName}"."file_upload_reservation_outcomes" WHERE reservation_id=$1`,
+      [expiring.reservationId]
+    )).rows[0].outcome,"expired");
     await assert.rejects(()=>expiryQuota.commitUpload(expiring.reservationId),
       error=>error.code==="RESERVATION_NOT_FOUND");
 
@@ -174,7 +188,8 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,7);
+    assert.equal(snapshot.snapshot.tables.length,8);
+    assert.ok(snapshot.snapshot.tables.some(table=>table.name==="file_upload_reservation_outcomes"));
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
     assert.equal(uploadedSnapshot.verified,true);
     const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;
