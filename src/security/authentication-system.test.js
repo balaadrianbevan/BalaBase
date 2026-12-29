@@ -63,6 +63,16 @@ async function runIntegrationTests() {
       assert.equal(connection.success, true);
     });
 
+    test("Security audit storage is connected and append-only events are readable", () => {
+      assert.equal(connection.securityAudit, true);
+      system.securityAudit.record({
+        eventType: "auth.login.succeeded",
+        userId: "audit-integration-user",
+        details: { method: "password" }
+      });
+      assert.equal(system.securityAudit.listForUser("audit-integration-user").length, 1);
+    });
+
     const email = "integration@balabase.test";
     const password = "BalaBase-Test-2026!";
 
