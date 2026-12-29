@@ -69,6 +69,7 @@ test("authentication system preserves legacy user, session, and refresh records 
   try {
     const existingSession = await system.sessionManager.validateSession(rawSessionToken);
     assert.equal(existingSession.userId, user.id);
+    assert.match(existingSession.sessionId, /^[0-9a-f-]{36}$/i);
 
     const rotated = system.refreshTokens.rotate(rawRefreshToken);
     assert.equal(rotated.userId, user.id);
