@@ -175,8 +175,10 @@ export class BalaBaseAuthenticationSystem {
         const rotated = this.refreshTokens.rotate(refreshToken);
         const user = this.userStore.getUserById(rotated.userId);
         if (!user || user.status !== "active") {
-          this.refreshTokens.revoke(rotated.token);
-          throw new Error("Account is unavailable.");
+          this.refreshTokens.revokeAllForUser(rotated.userId);
+          const error = new Error("The refresh token is invalid or expired.");
+          error.code = "INVALID_REFRESH_TOKEN";
+          throw error;
         }
         if (rotated.sessionId) {
           await rawSessionManager.revokeSessionById(rotated.userId, rotated.sessionId);
