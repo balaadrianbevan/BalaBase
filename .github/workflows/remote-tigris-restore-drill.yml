@@ -62,6 +62,7 @@ jobs:
         env:
           BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID: ${{ secrets.BALABASE_RESTORE_TIGRIS_ACCESS_KEY_ID }}
           BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY: ${{ secrets.BALABASE_RESTORE_TIGRIS_SECRET_ACCESS_KEY }}
+          BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY: ${{ secrets.BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY }}
           BALABASE_RESTORE_TEST_POSTGRES_URL: postgres://balabase:balabase_restore_test@localhost:5432/balabase_restore_test
         run: node scripts/remote-tigris-restore-drill.js
 
