@@ -80,7 +80,9 @@ test("Apply explicit rate limits to all new security-sensitive auth endpoints", 
     assert.ok(protection.getPolicy(route, method), `Missing policy for ${method} ${route}`);
   }
   assert.ok(protection.getPolicy("/api/auth/me", "GET"));
-  assert.ok(protection.getPolicy("/api/auth/sessions/session-identifier-123456", "DELETE"));
+  const firstDevicePolicy = protection.getPolicy("/api/auth/sessions/session-identifier-123456", "DELETE");
+  const secondDevicePolicy = protection.getPolicy("/api/auth/sessions/another-session-identifier-123", "DELETE");
+  assert.equal(firstDevicePolicy.path, secondDevicePolicy.path);
 });
 
 test("Ignore unrelated endpoints", () => {
