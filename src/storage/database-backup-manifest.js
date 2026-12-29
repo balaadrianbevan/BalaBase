@@ -107,6 +107,25 @@ function readRecoveryWatermark(backupPath) {
         historyState.history_version !== 1) {
       throw new Error("Backup contains invalid committed-write event history metadata.");
     }
+    const expectedEventCount =
+      row.committed_sequence - historyState.complete_from_sequence;
+    const eventCoverage = database.prepare(`
+      SELECT COUNT(*) AS event_count,
+             MIN(committed_sequence) AS first_sequence,
+             MAX(committed_sequence) AS last_sequence
+      FROM balabase_recovery_write_events
+      WHERE committed_sequence > ?
+        AND committed_sequence <= ?
+    `).get(
+      historyState.complete_from_sequence,
+      row.committed_sequence
+    );
+    if (Number(eventCoverage.event_count) !== expectedEventCount ||
+        (expectedEventCount > 0 &&
+          (Number(eventCoverage.first_sequence) !== historyState.complete_from_sequence + 1 ||
+           Number(eventCoverage.last_sequence) !== row.committed_sequence))) {
+      throw new Error("Backup contains incomplete committed-write event history.");
+    }
     return Object.freeze({
       version: 1,
       sequence: row.committed_sequence,
