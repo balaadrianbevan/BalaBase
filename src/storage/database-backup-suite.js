@@ -17,7 +17,15 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
   users: ["users"],
   sessions: ["sessions"],
   projects: ["projects", "project_members"],
-  "file-metadata": ["stored_files"],
+  "file-metadata": [
+    "stored_files",
+    "project_file_quotas",
+    "project_file_usage",
+    "owner_file_quotas",
+    "file_upload_reservations",
+    "file_storage_operations",
+    "file_object_cleanup_outbox"
+  ],
   "file-quotas": ["project_file_quotas", "project_file_usage", "owner_file_quotas", "file_upload_reservations"],
   "migration-audit": ["database_shard_migration_recovery_audit"]
 });
