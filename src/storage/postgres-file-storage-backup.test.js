@@ -36,9 +36,15 @@ test("platform identity, project, file metadata and quota backup reads every tab
   assert.equal(snapshot.success, true);
   assert.equal(snapshot.consistency, "repeatable_read_read_only");
   assert.equal(snapshot.snapshot.consistency, "repeatable_read_read_only");
-  assert.equal(snapshot.snapshot.tables.length, 13);
+  assert.equal(snapshot.snapshot.tables.length, 16);
+  assert.deepEqual(snapshot.snapshot.tables.map(table => table.name), [
+    "database_collections", "database_records", "users", "sessions", "projects", "project_members",
+    "stored_files", "project_file_quotas", "project_file_usage", "owner_file_quotas",
+    "file_upload_reservations", "file_upload_reservation_outcomes", "file_operation_outbox",
+    "file_quota_releases", "database_shard_migration_recovery_audit", "balabase_recovery_watermark"
+  ]);
   assert.equal(fake.clientQueries[0], "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 13);
+  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 16);
   assert.equal(fake.clientQueries.at(-1), "COMMIT");
   assert.equal(fake.releaseCount, 1);
   assert.equal(fake.poolQueries.some(sql => sql.startsWith("SELECT")), false,

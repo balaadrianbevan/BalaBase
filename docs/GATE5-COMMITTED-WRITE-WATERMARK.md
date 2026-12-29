@@ -60,3 +60,19 @@ The Database Tests workflow now includes `fix/remote-only-file-content-storage` 
 The PostgreSQL file metadata/quota snapshot now includes the shared `balabase_recovery_watermark` row in the same read-only REPEATABLE READ transaction as its file metadata, quota, reservation-outcome and outbox tables. The isolated schema restore checks that the initial target watermark is empty, restores the captured sequence/transaction/timestamp, and verifies the restored values before reporting success. This closes the specific gap where file-store data could be restored without its associated commit checkpoint.
 
 This is not yet platform-wide RPO proof. The live server still needs to demonstrate that all production writes—including remote file-byte operations—use the same active transactional ledger, and a drill must compare a source-side watermark captured at recovery start with the restored watermark. The present change preserves the watermark in the PostgreSQL file-store snapshot; it does not by itself establish source-side loss or a production RPO.
+
+
+## Expanded PostgreSQL snapshot coverage
+
+The PostgreSQL snapshot service now includes core collection and record data plus
+the migration-recovery audit table in the same read-only REPEATABLE READ transaction
+as identity, project, file metadata, quota, outbox, and the committed-write watermark.
+The isolated restore initializer creates the corresponding core and audit schemas
+before restoring the captured rows. The focused contract test asserts all 16 table
+reads use one checked-out client and one transaction.
+
+This is implementation-level snapshot coverage, not proof that the live server's
+SQLite-backed authentication, project, or migration-audit stores have been switched
+to PostgreSQL. The runtime activation guard remains required until those actual
+write paths are connected to the same PostgreSQL pool and the full backup composition
+and isolated restore are verified end to end.

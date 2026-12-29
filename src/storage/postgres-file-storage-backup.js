@@ -6,11 +6,15 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { encryptBackupArtifact } from "./backup-artifact-encryption.js";
+import { PostgresStorageAdapter } from "./postgres-adapter.js";
+import { PostgresDatabaseShardMigrationRecoveryAuditStore } from "./postgres-migration-recovery-audit-store.js";
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
 import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
 import { PostgresUserStore, PostgresSessionStore, PostgresProjectStore } from "../security/postgres-platform-stores.js";
 
 const TABLES = Object.freeze({
+  database_collections: ["id","user_id","project_id","name","description","fields_json","schema_version","database_version","created_at","updated_at"],
+  database_records: ["id","collection_id","user_id","project_id","data_json","created_at","updated_at"],
   users: ["id","email","normalized_email","password_hash","status","email_verified_at","created_at","updated_at"],
   sessions: ["token_hash","user_id","created_at","expires_at"],
   projects: ["id","name","owner_user_id","created_at","updated_at"],
@@ -23,6 +27,7 @@ const TABLES = Object.freeze({
   file_upload_reservation_outcomes: ["reservation_id","owner_id","project_id","size","outcome","resolved_at"],
   file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","release_quota","reservation_id","status","attempts","available_at","lease_until","lease_token","last_error","created_at","completed_at"],
   file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"],
+  database_shard_migration_recovery_audit: ["id","actor_user_id","project_id","resource_id","event_type","permission","decision","outcome","error_code","metadata_json","created_at"],
   balabase_recovery_watermark: ["singleton_id","committed_sequence","last_transaction_id","committed_at"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -67,13 +72,15 @@ export class PostgresFileStorageBackupService {
   }
   get schema(){return identifier(this.schemaName);}
   async ensureSchema(){
-    // Initialize shared identity/project tables before dependent session/file tables.
+    // Initialize every PostgreSQL platform store before the consistent read transaction.
+    await new PostgresStorageAdapter({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     await new PostgresUserStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     await new PostgresSessionStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     await new PostgresProjectStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:this.schemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:this.schemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
+    await new PostgresDatabaseShardMigrationRecoveryAuditStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     await ensurePostgresCommitLedger({pool:this.pool,schemaName:this.schemaName});
   }
   async createSnapshot({snapshotId=randomUUID()}={}) {
@@ -163,12 +170,14 @@ export class PostgresFileStorageBackupService {
       throw new Error("PostgreSQL file storage snapshot source schema does not match the configured provider.");
     const target=identifier(targetSchemaName);
     await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${target}`);
+    await new PostgresStorageAdapter({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     await new PostgresUserStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     await new PostgresSessionStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     await new PostgresProjectStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:targetSchemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:targetSchemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
+    await new PostgresDatabaseShardMigrationRecoveryAuditStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     await ensurePostgresCommitLedger({pool:this.pool,schemaName:targetSchemaName});
     const client=await this.pool.connect();
     let began=false,releaseError;
