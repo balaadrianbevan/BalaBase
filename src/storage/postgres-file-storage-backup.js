@@ -1,14 +1,19 @@
 /*
  * BALABASE POSTGRESQL FILE STORAGE BACKUP AND RESTORE
- * Snapshots and restores the PostgreSQL file metadata/quota tables.
+ * Snapshots and restores PostgreSQL identity, project, file metadata and quota tables.
  * Restore is isolated to a new schema and never overwrites a source schema.
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, randomUUID } from "node:crypto";
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
 import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
+import { PostgresUserStore, PostgresSessionStore, PostgresProjectStore } from "../security/postgres-platform-stores.js";
 
 const TABLES = Object.freeze({
+  users: ["id","email","normalized_email","password_hash","status","email_verified_at","created_at","updated_at"],
+  sessions: ["token_hash","user_id","created_at","expires_at"],
+  projects: ["id","name","owner_user_id","created_at","updated_at"],
+  project_members: ["project_id","user_id","role","created_at"],
   stored_files: ["id","owner_id","project_id","original_name","stored_name","content_type","size","created_at"],
   project_file_quotas: ["owner_id","project_id","max_bytes","max_files","updated_at"],
   project_file_usage: ["owner_id","project_id","used_bytes","used_files","reserved_bytes","reserved_files","updated_at"],
@@ -61,6 +66,10 @@ export class PostgresFileStorageBackupService {
   }
   get schema(){return identifier(this.schemaName);}
   async ensureSchema(){
+    // Initialize shared identity/project tables before dependent session/file tables.
+    await new PostgresUserStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
+    await new PostgresSessionStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
+    await new PostgresProjectStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:this.schemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:this.schemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
@@ -148,6 +157,9 @@ export class PostgresFileStorageBackupService {
       throw new Error("PostgreSQL file storage snapshot source schema does not match the configured provider.");
     const target=identifier(targetSchemaName);
     await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${target}`);
+    await new PostgresUserStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
+    await new PostgresSessionStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
+    await new PostgresProjectStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:targetSchemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:targetSchemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
