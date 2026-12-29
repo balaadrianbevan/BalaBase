@@ -172,6 +172,10 @@ export class PostgresFileStorageBackupService {
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:targetSchemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:targetSchemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
+    await ensurePostgresCommitLedger({
+      pool: this.pool,
+      schemaName: targetSchemaName
+    });
     const client=await this.pool.connect();
     let began=false,releaseError;
     try{
