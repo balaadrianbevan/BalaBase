@@ -84,6 +84,13 @@ export class PostgresFileStorageBackupService {
           FROM ${this.schema}.${identifier(name)} ORDER BY ${identifier(columns[0])},${identifier(columns[1]||columns[0])}`);
         tables.push({name,columns:[...columns],rows:result.rows.map(normalizeRow)});
       }
+      const watermarkRows=tables.find(table=>table.name==="balabase_recovery_watermark")?.rows??[];
+      const watermark=watermarkRows[0];
+      const sequence=Number(watermark?.committed_sequence);
+      if(watermarkRows.length!==1||watermark.singleton_id!==1||!Number.isSafeInteger(sequence)||sequence<0||
+        (sequence===0&&(watermark.last_transaction_id!==null||watermark.committed_at!==null))||
+        (sequence>0&&(typeof watermark.last_transaction_id!=="string"||!watermark.last_transaction_id||!Number.isFinite(Date.parse(watermark.committed_at)))))
+        throw new Error("PostgreSQL backup is missing a valid shared committed-write watermark.");
       const snapshot={
         version:1,snapshotId,sourceSchema:this.schemaName,
         consistency:"repeatable_read_read_only",
@@ -150,16 +157,24 @@ export class PostgresFileStorageBackupService {
     try{
       await client.query("BEGIN");began=true;
       for(const name of Object.keys(TABLES)){
-        const count=(await client.query(`SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`)).rows[0].count;
-        if(Number(count)!==0) throw new Error("Restore target schema is not empty: "+name);
+        const count=Number((await client.query(`SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`)).rows[0].count);
+        if(name==="balabase_recovery_watermark"){
+          const initial=(await client.query(`SELECT committed_sequence,last_transaction_id,committed_at FROM ${target}."balabase_recovery_watermark" WHERE singleton_id=1`)).rows[0];
+          if(count!==1||String(initial?.committed_sequence)!=="0"||initial?.last_transaction_id!==null||initial?.committed_at!==null)
+            throw new Error("Restore target committed-write watermark is not in its empty initial state.");
+        } else if(count!==0) throw new Error("Restore target schema is not empty: "+name);
       }
       for(const {name,rows} of snapshot.tables){
         const columns=TABLES[name];
         for(const row of rows){
           const values=columns.map(column=>row[column]??null);
-          const placeholders=values.map((_,index)=>"$"+(index+1)).join(",");
-          await client.query(`INSERT INTO ${target}.${identifier(name)}
-            (${columns.map(identifier).join(",")}) VALUES(${placeholders})`,values);
+          if(name==="balabase_recovery_watermark"){
+            await client.query(`UPDATE ${target}."balabase_recovery_watermark" SET committed_sequence=$1,last_transaction_id=$2,committed_at=$3 WHERE singleton_id=$4`,[row.committed_sequence,row.last_transaction_id,row.committed_at,row.singleton_id]);
+          } else {
+            const placeholders=values.map((_,index)=>"$"+(index+1)).join(",");
+            await client.query(`INSERT INTO ${target}.${identifier(name)}
+              (${columns.map(identifier).join(",")}) VALUES(${placeholders})`,values);
+          }
         }
       }
       const expectedWatermark=snapshot.tables.find(table=>table.name==="balabase_recovery_watermark").rows[0];
