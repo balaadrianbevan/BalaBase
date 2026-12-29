@@ -28,6 +28,10 @@ import { BalaBaseLogoutService } from "./logout-service.js";
 import { SQLiteEmailVerificationStore } from "./email-verification-store.js";
 import { BalaBaseEmailVerificationManager } from "./email-verification-manager.js";
 import { BalaBaseEmailVerificationService } from "./email-verification-service.js";
+import { SQLiteMfaStore } from "./mfa-store.js";
+import { BalaBaseMfaService } from "./mfa-service.js";
+import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
+import { BalaBaseRefreshTokenService } from "./refresh-token-service.js";
 
 import {
   BalaBaseProjectAuthorization
@@ -119,7 +123,11 @@ export class BalaBaseAuthenticationSystem {
     this.login = null;
     this.logout = null;
     this.emailVerificationStore = null;
-    this.emailVerification = null;
+    this.emailVerification = null;\n    this.mfa = null;\n    this.refreshTokens = null;
+    this.mfaStore = null;
+    this.mfa = null;
+    this.refreshTokenStore = null;
+    this.refreshTokens = null;
 
     try {
       // Independent user storage.
@@ -154,6 +162,26 @@ export class BalaBaseAuthenticationSystem {
       this.securityContextAuthenticator =
         trustedSessionInterfaces.securityContextAuthenticator;
 
+      // MFA is enabled only when the host explicitly supplies
+      // a 32-byte encryption key. No key is generated implicitly.
+      if (options.mfaEncryptionKey) {
+        this.mfaStore = new SQLiteMfaStore(
+          options.mfaDatabase || "./data/balabase-mfa.sqlite"
+        );
+        this.mfa = new BalaBaseMfaService({
+          store: this.mfaStore,
+          encryptionKey: options.mfaEncryptionKey,
+          issuer: options.mfaIssuer || "BalaBase"
+        });
+      }
+
+      this.refreshTokenStore = new SQLiteRefreshTokenStore(
+        options.refreshTokenDatabase || "./data/balabase-refresh-tokens.sqlite"
+      );
+      this.refreshTokens = new BalaBaseRefreshTokenService({
+        store: this.refreshTokenStore
+      });
+
       // Registration service.
       this.registration =
         new BalaBaseRegistrationService(
@@ -168,7 +196,8 @@ export class BalaBaseAuthenticationSystem {
           rawSessionManager,
           {
             requireVerifiedEmail:
-              options.requireVerifiedEmail === true
+              options.requireVerifiedEmail === true,
+            mfaService: this.mfa
           }
         );
 
@@ -239,7 +268,7 @@ export class BalaBaseAuthenticationSystem {
       users: usersConnected,
       sessions: sessionsConnected,
       projects: projectsConnected,
-      emailVerification: emailVerificationConnected
+      emailVerification: emailVerificationConnected,\n      mfa: mfaConnected,\n      refreshTokens: refreshTokensConnected
     };
   }
 
@@ -276,7 +305,7 @@ export class BalaBaseAuthenticationSystem {
       this.sessionStore = null;
     }
 
-    if (this.emailVerificationStore) {
+    if (this.mfaStore) {\n      try { this.mfaStore.close(); } catch {}\n      this.mfaStore = null;\n    }\n    if (this.refreshTokenStore) {\n      try { this.refreshTokenStore.close(); } catch {}\n      this.refreshTokenStore = null;\n    }\n\n    if (this.emailVerificationStore) {
       try {
         this.emailVerificationStore.close();
       } catch {
