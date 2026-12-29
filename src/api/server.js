@@ -35,6 +35,8 @@ import {
 import { createAuthenticationRateLimiter } from "../security/authentication-rate-limiter-runtime.js";
 import { loadPostgreSQLRateLimitPool } from "./postgresql-rate-limit-pool.js";
 import { loadEmailDeliveryProvider } from "./email-delivery-provider.js";
+import { loadSecurityAuditAnchorProvider } from "./security-audit-anchor-provider.js";
+import { SecurityAuditAnchorRuntime } from "../security/security-audit-anchor-runtime.js";
 
 import {
   BalaBaseFileStorageRateLimit
@@ -199,6 +201,9 @@ if (migrationConfigurationRequested) {
 const emailDeliveryProvider = await loadEmailDeliveryProvider({
   modulePath: process.env.BALABASE_EMAIL_DELIVERY_MODULE
 });
+const securityAuditAnchorStore = await loadSecurityAuditAnchorProvider({
+  modulePath: process.env.BALABASE_SECURITY_AUDIT_ANCHOR_MODULE
+});
 const requireVerifiedEmail = process.env.BALABASE_REQUIRE_VERIFIED_EMAIL === "true";
 if (requireVerifiedEmail &&
     typeof emailDeliveryProvider?.sendEmailVerification !== "function") {
@@ -225,8 +230,28 @@ const authenticationSystem =
     securityNotificationDelivery:
       typeof emailDeliveryProvider?.sendSecurityNotification === "function"
         ? emailDeliveryProvider
-        : undefined
+        : undefined,
+    securityAuditAnchorStore: securityAuditAnchorStore || undefined
   });
+
+const auditAnchorIntervalMs = process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS === undefined
+  ? 300000
+  : Number(process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS);
+if (securityAuditAnchorStore &&
+    (!Number.isSafeInteger(auditAnchorIntervalMs) ||
+     auditAnchorIntervalMs < 60000 ||
+     auditAnchorIntervalMs > 86400000)) {
+  throw new Error("BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS must be between 60000 and 86400000.");
+}
+const securityAuditAnchorRuntime = securityAuditAnchorStore
+  ? new SecurityAuditAnchorRuntime({
+      coordinator: authenticationSystem.securityAuditAnchor,
+      auditStore: authenticationSystem.securityAudit,
+      intervalMs: auditAnchorIntervalMs,
+      logger: console
+    })
+  : null;
+securityAuditAnchorRuntime?.start();
 
 /*
  * DATABASE ENGINE
@@ -505,7 +530,8 @@ const server = createServer(
             authenticationStatus,
             databaseStatus,
             auditStatus,
-            migrationConnectionStatus
+            migrationConnectionStatus,
+            auditAnchorStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
@@ -513,6 +539,9 @@ const server = createServer(
 
             migrationServices
               ? migrationServices.checkConnection()
+              : Promise.resolve(null),
+            securityAuditAnchorRuntime
+              ? securityAuditAnchorRuntime.check()
               : Promise.resolve(null)
           ]);
 
@@ -540,7 +569,8 @@ const server = createServer(
             fileStatus.connected === true &&
             quotaStatus === true &&
             auditConnected &&
-            migrationConnected;
+            migrationConnected &&
+            (auditAnchorStatus === null || auditAnchorStatus.healthy === true);
 
           sendJSON(
             response,
@@ -560,6 +590,7 @@ const server = createServer(
                 mfa: authenticationStatus.mfa,
                 refreshTokens: authenticationStatus.refreshTokens,
                 securityAudit: authenticationStatus.securityAudit,
+                securityAuditAnchor: auditAnchorStatus,
 
                 projects:
                   authenticationStatus.projects.success,
@@ -816,8 +847,18 @@ async function shutdown(signal) {
       ],
 
       [
+        "Security audit anchor runtime",
+        () => securityAuditAnchorRuntime?.close()
+      ],
+
+      [
         "Authentication",
         () => authenticationSystem.close()
+      ],
+
+      [
+        "Security audit anchor provider",
+        () => securityAuditAnchorStore?.close?.()
       ],
 
       [
@@ -923,6 +964,12 @@ server.listen(PORT, HOST, () => {
     emailDeliveryProvider
       ? "Email delivery provider: Configured"
       : "Email delivery provider: Disabled"
+  );
+
+  console.log(
+    securityAuditAnchorStore
+      ? `External security audit anchoring: Active (every ${auditAnchorIntervalMs} ms)`
+      : "External security audit anchoring: Disabled"
   );
 
   console.log("Project API: Active");
