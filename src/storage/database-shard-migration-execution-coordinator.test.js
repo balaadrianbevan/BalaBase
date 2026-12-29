@@ -355,7 +355,6 @@ test("lists claims and completion receipts", () => {
   coordinator.close();
 });
 
-console.log(`\n${passed} execution coordinator tests passed.`);
 
 
 test("watermarks execution claim and completion transactions across restart", () => {
@@ -376,3 +375,5 @@ test("watermarks execution claim and completion transactions across restart", ()
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+console.log(`\n${passed} execution coordinator tests passed.`);
