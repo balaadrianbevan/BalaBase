@@ -1194,7 +1194,9 @@ export class BalaBaseFileStorageQuota {
   }
 
   close() {
-    if (this.database) {
+    // A caller-supplied connection is shared with file metadata storage.
+    // Only close connections created and owned by this quota instance.
+    if (this.database && this.ownsDatabase) {
       this.database.close();
       this.database = null;
     }
