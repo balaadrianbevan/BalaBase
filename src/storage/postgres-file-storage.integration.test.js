@@ -139,6 +139,8 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(await readWatermark(),watermarkBeforeCancel+1,
       "quota cancellation must advance the ledger atomically");
     assert.equal((await quota.getUsage("owner-a","project-a")).reservedBytes,0);
+    assert.equal((await quota.cancelUpload(reservations[1].reservationId)).alreadyResolved,true,
+      "repeated cancellation resolves from the durable outcome ledger");
     assert.equal((await quota.commitUpload(reservations[0].reservationId)).alreadyCommitted,true,
       "retry after ambiguous commit resolves from the durable outcome ledger");
     await assert.rejects(()=>quota.cancelUpload(reservations[0].reservationId),
@@ -149,6 +151,13 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     const rollbackRetry=await quota.rollbackUpload({reservationId:reservations[0].reservationId,operationId:rollbackId});
     assert.equal(rollbackRetry.alreadyReleased,true);
     assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,0);
+    const pending=await quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:10});
+    const pendingRollback=await quota.rollbackUpload({reservationId:pending.reservationId,operationId:randomUUID()});
+    assert.equal(pendingRollback.outcome,"cancelled",
+      "rollback of a still-reserved upload releases reserved quota without touching used quota");
+    const afterPendingRollback=await quota.getUsage("owner-a","project-a");
+    assert.equal(afterPendingRollback.reservedBytes,0);
+    assert.equal(afterPendingRollback.usedBytes,0);
 
     const expiryQuota=new PostgresFileStorageQuota({
       pool,schemaName,defaultMaxBytes:100,defaultMaxFiles:2,
