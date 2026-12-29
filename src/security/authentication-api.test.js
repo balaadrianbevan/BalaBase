@@ -65,6 +65,7 @@ async function runTests() {
         if (email !== user.email || password !== "BalaBase-Test-2026!") {
           const error = new Error("Invalid email or password.");
           error.code = "INVALID_CREDENTIALS";
+          error.userId = user.id;
           throw error;
         }
 
@@ -285,7 +286,7 @@ async function runTests() {
       assert.equal(failedLogin.status, 401);
       const event = auditEvents.find(item => item.eventType === "auth.login.failed");
       assert.ok(event);
-      assert.equal(event.userId, undefined);
+      assert.equal(event.userId, user.id);
       assert.deepEqual(event.details, { method: "password" });
     });
 
