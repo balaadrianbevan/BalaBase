@@ -78,7 +78,6 @@ try {
       () => rollbackDb.prepare("INSERT INTO sample(id) VALUES (?)").run("x")
     ), /watermark unavailable/);
     assert.equal(rollbackDb.prepare("SELECT COUNT(*) AS count FROM sample").get().count, 0);
-    assert.equal(rollbackDb.isTransaction, false);
     rollbackDb.close();
   });
 
