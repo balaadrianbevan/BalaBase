@@ -121,10 +121,19 @@ export class BalaBaseAuthRateLimit {
       };
     }
 
-    const result = this.limiter.consume(key, {
-      windowMs: policy.windowMs,
-      maxRequests: policy.maxRequests
-    });
+    let result;
+    try {
+      result = this.limiter.consume(key, {
+        windowMs: policy.windowMs,
+        maxRequests: policy.maxRequests
+      });
+    } catch {
+      return {
+        limited: true,
+        status: 503,
+        message: "Request protection is temporarily unavailable."
+      };
+    }
 
     if (!result.allowed) {
       return {
