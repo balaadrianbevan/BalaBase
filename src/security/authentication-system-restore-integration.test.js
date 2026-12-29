@@ -132,6 +132,39 @@ test("quiesced multi-store authentication snapshot restores sessions, tokens, ve
       });
       assert.equal(secondLogin.user.id, second.user.id);
 
+      const secondRefresh = restored.refreshTokens.issue(
+        second.user.id,
+        secondLogin.session.sessionId
+      );
+      await restored.passwordReset.requestPasswordReset(second.user.email);
+      const secondResetToken = deliveredReset.at(-1).token;
+
+      await restored.accountLifecycle.disableAccount(second.user.id);
+      assert.equal(await restored.sessionManager.validateSession(secondLogin.session.token), null);
+      assert.throws(
+        () => restored.refreshTokens.rotate(secondRefresh.token),
+        error => error.code === "INVALID_REFRESH_TOKEN"
+      );
+      await assert.rejects(
+        () => restored.passwordReset.completePasswordReset(
+          secondResetToken,
+          "Disabled-Account-Password-2026!"
+        ),
+        error => error.code === "INVALID_OR_EXPIRED_TOKEN"
+      );
+
+      await restored.accountLifecycle.enableAccount(second.user.id);
+      assert.equal(await restored.sessionManager.validateSession(secondLogin.session.token), null);
+      assert.throws(
+        () => restored.refreshTokens.rotate(secondRefresh.token),
+        error => error.code === "INVALID_REFRESH_TOKEN"
+      );
+      const reactivatedLogin = await restored.login.login({
+        email: second.user.email,
+        password: originalPassword
+      });
+      assert.equal(reactivatedLogin.user.id, second.user.id);
+
       await restored.passwordReset.completePasswordReset(
         resetToken,
         "Restored-Password-2026!"
