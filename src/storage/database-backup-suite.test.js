@@ -178,7 +178,8 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
   const postgresFileStorageBackupService = {
     async createSnapshot() {
       return { success: true, snapshotId: pgSnapshot.snapshotId, sourceSchema: pgSnapshot.sourceSchema,
-        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
+        consistency: pgSnapshot.consistency, createdAt: pgSnapshot.createdAt,
+        sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
     },
     async uploadSnapshot({ snapshot }) {
       const key = "postgres-file-storage/" + snapshot.snapshotId + ".enc.json";
