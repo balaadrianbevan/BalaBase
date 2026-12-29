@@ -7,7 +7,7 @@ export class AccountLifecycleError extends Error {
 }
 
 export class BalaBaseAccountLifecycleService {
-  constructor({ userStore, refreshTokenManager, sessionAdministration, securityAudit = null } = {}) {
+  constructor({ userStore, refreshTokenManager, sessionAdministration, resetManager = null, securityAudit = null } = {}) {
     if (!userStore || typeof userStore.getUserById !== "function" ||
         typeof userStore.updateStatus !== "function") {
       throw new AccountLifecycleError("A valid user store is required.", "INVALID_USER_STORE");
@@ -18,12 +18,16 @@ export class BalaBaseAccountLifecycleService {
     if (!sessionAdministration || typeof sessionAdministration.revokeAllSessionsForUser !== "function") {
       throw new AccountLifecycleError("Session revocation is required.", "INVALID_SESSION_ADMINISTRATION");
     }
+    if (resetManager && typeof resetManager.invalidateUserTokens !== "function") {
+      throw new AccountLifecycleError("A valid password-reset invalidation service is required.", "INVALID_RESET_MANAGER");
+    }
     if (securityAudit && typeof securityAudit.record !== "function") {
       throw new AccountLifecycleError("A valid security audit store is required.", "INVALID_SECURITY_AUDIT_STORE");
     }
     this.userStore = userStore;
     this.refreshTokenManager = refreshTokenManager;
     this.sessionAdministration = sessionAdministration;
+    this.resetManager = resetManager;
     this.securityAudit = securityAudit;
   }
 
@@ -41,6 +45,7 @@ export class BalaBaseAccountLifecycleService {
   async revokeAllCredentials(userId) {
     await this.refreshTokenManager.revokeAllForUser(userId);
     await this.sessionAdministration.revokeAllSessionsForUser(userId);
+    await this.resetManager?.invalidateUserTokens(userId);
   }
 
   async disableAccount(userId) {
