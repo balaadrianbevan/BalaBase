@@ -80,18 +80,18 @@ test("quiesced multi-store authentication snapshot restores sessions, tokens, ve
       userId: first.user.id
     });
 
-    const sourceStores = {
-      users: source.userStore.db,
-      sessions: source.sessionStore.db,
-      projects: source.projectStore.db,
-      refresh: source.refreshTokenStore.db,
-      audit: source.securityAudit.db,
-      reset: source.passwordResetStore.db,
-      verification: source.emailVerificationStore.db,
-      mfa: source.mfaStore.db
-    };
-    for (const [name, database] of Object.entries(sourceStores)) {
-      snapshotDatabase(database, path.join(snapshotDirectory, `${name}.sqlite`));
+    const sourceStores = [
+      [sourcePaths.userDatabase, source.userStore.db],
+      [sourcePaths.sessionDatabase, source.sessionStore.db],
+      [sourcePaths.projectDatabase, source.projectStore.db],
+      [sourcePaths.refreshTokenDatabase, source.refreshTokenStore.db],
+      [sourcePaths.securityAuditDatabase, source.securityAudit.db],
+      [sourcePaths.passwordResetDatabase, source.passwordResetStore.db],
+      [sourcePaths.emailVerificationDatabase, source.emailVerificationStore.db],
+      [sourcePaths.mfaDatabase, source.mfaStore.db]
+    ];
+    for (const [sourcePath, database] of sourceStores) {
+      snapshotDatabase(database, path.join(snapshotDirectory, path.basename(sourcePath)));
     }
 
     source.close();
