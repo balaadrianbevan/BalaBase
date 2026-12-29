@@ -605,10 +605,21 @@ export function createAuthenticationRoutes(
             }))
           });
         }
+        // Fail closed if refresh-token revocation is unavailable. Deleting
+        // only the access session could leave a refresh credential able to
+        // recreate it.
+        if (
+          !authenticationSystem.refreshTokens ||
+          typeof authenticationSystem.refreshTokens.revokeForSession !== "function"
+        ) {
+          return sendJSON(response, 503, {
+            success: false,
+            error: "Session credential revocation is unavailable."
+          });
+        }
         // Revoke refresh credentials before deleting the access session.
-        // If refresh-token revocation fails, keep the session intact; deleting
-        // it first could leave a still-valid refresh token able to recreate it.
-        authenticationSystem.refreshTokens?.revokeForSession(
+        // If this throws, the session remains intact.
+        authenticationSystem.refreshTokens.revokeForSession(
           currentSession.userId,
           sessionItemMatch[1]
         );
