@@ -92,6 +92,20 @@ test("audit anchor runtime fails health when persisted history is not externally
   }
 });
 
+test("audit anchor runtime fails readiness while new audit events remain unanchored", async () => {
+  const env = createRuntime();
+  try {
+    await env.runtime.runNow();
+    env.setCheckpoint({ sequenceNumber: 2, eventHash: "c".repeat(64) });
+    const health = await env.runtime.check();
+    assert.equal(health.valid, true);
+    assert.equal(health.unanchoredEvents, 1);
+    assert.equal(health.healthy, false);
+  } finally {
+    await env.runtime.close();
+  }
+});
+
 test("audit anchor runtime reports no-event state without degrading readiness", async () => {
   const env = createRuntime();
   env.setCheckpoint(null);
