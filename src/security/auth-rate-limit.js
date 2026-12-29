@@ -26,7 +26,17 @@ export const AUTH_RATE_LIMITS = Object.freeze({
     method: "POST",
     windowMs: 60_000,
     maxRequests: 3
-  })
+  }),
+  passwordResetRequest: Object.freeze({ path: "/api/auth/password-reset/request", method: "POST", windowMs: 60_000, maxRequests: 3 }),
+  passwordResetConfirm: Object.freeze({ path: "/api/auth/password-reset/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  verificationRequest: Object.freeze({ path: "/api/auth/verification/request", method: "POST", windowMs: 60_000, maxRequests: 3 }),
+  verificationConfirm: Object.freeze({ path: "/api/auth/verification/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  mfaEnrollment: Object.freeze({ path: "/api/auth/mfa/enrollment", method: "POST", windowMs: 60_000, maxRequests: 3 }),
+  mfaConfirm: Object.freeze({ path: "/api/auth/mfa/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  mfaDisable: Object.freeze({ path: "/api/auth/mfa/disable", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  refresh: Object.freeze({ path: "/api/auth/refresh", method: "POST", windowMs: 60_000, maxRequests: 30 }),
+  logout: Object.freeze({ path: "/api/auth/logout", method: "POST", windowMs: 60_000, maxRequests: 10 }),
+  sessionList: Object.freeze({ path: "/api/auth/sessions", method: "GET", windowMs: 60_000, maxRequests: 60 })
 });
 
 export class BalaBaseAuthRateLimit {
@@ -51,12 +61,16 @@ export class BalaBaseAuthRateLimit {
 
   getPolicy(path, method) {
     for (const policy of Object.values(this.policies)) {
-      if (
-        policy.path === path &&
-        policy.method === method
-      ) {
-        return policy;
-      }
+      if (policy.path === path && policy.method === method) return policy;
+    }
+
+    if (typeof path === "string" && path.startsWith("/api/auth/")) {
+      return Object.freeze({
+        path,
+        method,
+        windowMs: 60_000,
+        maxRequests: 30
+      });
     }
 
     return null;
