@@ -219,8 +219,11 @@ export class BalaBasePasswordResetService {
     // Revoke existing authentication state before committing the new
     // credential. If any revocation fails, do not change the password;
     // this avoids leaving a changed password with still-valid sessions.
-    await this.sessionManager.revokeAllSessions(reset.userId);
+    // Revoke long-lived refresh credentials first. If the session store
+    // is unavailable, remaining access sessions are short-lived (15 minutes)
+    // and cannot be extended with the already-revoked refresh families.
     await this.refreshTokenManager.revokeAllForUser(reset.userId);
+    await this.sessionManager.revokeAllSessions(reset.userId);
 
     await this.userStore.updatePasswordHash(reset.userId, passwordHash);
 
