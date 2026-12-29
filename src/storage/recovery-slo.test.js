@@ -56,7 +56,12 @@ test("measures platform-wide committed-write RPO across all seven stores", () =>
   assert.equal(result.targetCount, 7);
   assert.equal(result.lostCommittedWrites, 3);
   assert.equal(result.worstTargetId, "file-quotas");
-  assert.equal(result.worstCaseRpoMinutes, 12);
+  assert.equal(result.worstCaseRpoMinutes, 8);
+  assert.equal(result.trueCommittedWriteRpoMeasured, false);
+  assert.equal(
+    result.measurementKind,
+    "conservative_per_database_backup_age_upper_bound"
+  );
   assert.equal(result.rpoTargetMet, true);
 });
 
