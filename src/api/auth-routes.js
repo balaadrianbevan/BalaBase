@@ -333,6 +333,9 @@ export function createAuthenticationRoutes(
 
       // ROTATE THE HTTP-ONLY REFRESH TOKEN
       if (route === "/api/auth/refresh") {
+        if (!authenticationSystem.refreshTokens) {
+          return sendJSON(response, 503, { success: false, error: "Refresh-token service is unavailable." });
+        }
         const refreshToken = getCookie(request, refreshCookieName(secureCookies));
         if (!refreshToken) {
           clearRefreshCookie(response, secureCookies);
@@ -427,8 +430,10 @@ export function createAuthenticationRoutes(
           result.session.token,
           secureCookies
         );
-        const refresh = authenticationSystem.refreshTokens.issue(result.user.id);
-        setRefreshCookie(response, refresh.token, secureCookies);
+        if (authenticationSystem.refreshTokens) {
+          const refresh = authenticationSystem.refreshTokens.issue(result.user.id);
+          setRefreshCookie(response, refresh.token, secureCookies);
+        }
         authenticationSystem.securityAudit?.record({ eventType: "auth.login.succeeded", userId: result.user.id, details: { method: "password" } });
 
         return sendJSON(response, 200, {
@@ -457,7 +462,7 @@ export function createAuthenticationRoutes(
         await authenticationSystem.logout.logout(token);
         if (currentSession) authenticationSystem.securityAudit?.record({ eventType: "auth.logout.succeeded", userId: currentSession.userId });
         const refreshToken = getCookie(request, refreshCookieName(secureCookies));
-        if (refreshToken) authenticationSystem.refreshTokens.revoke(refreshToken);
+        if (refreshToken && authenticationSystem.refreshTokens) authenticationSystem.refreshTokens.revoke(refreshToken);
 
         clearSessionCookie(response, secureCookies);
         clearRefreshCookie(response, secureCookies);
