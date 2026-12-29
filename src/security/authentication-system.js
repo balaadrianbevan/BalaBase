@@ -71,33 +71,31 @@ function createTrustedSessionInterfaces(rawSessionManager) {
 
         const userId = getTrustedUserId(context);
 
-        if (!userId) {
-          return null;
-        }
-
+        if (!userId) return null;
         return Object.freeze({ userId });
       } catch (error) {
-        if (INVALID_SESSION_CODES.has(error.code)) {
-          return null;
-        }
-
-        // Verification failures must never grant access.
+        if (INVALID_SESSION_CODES.has(error.code)) return null;
         throw error;
       }
-    },
+    }
+  });
 
+  const sessionAdministration = Object.freeze({
     async listSessionsForUser(userId) {
       return rawSessionManager.listSessionsForUser(userId);
     },
-
     async revokeSessionById(userId, sessionId) {
       return rawSessionManager.revokeSessionById(userId, sessionId);
+    },
+    async createSessionForUser(userId, metadata = {}) {
+      return rawSessionManager.createSession(userId, metadata);
     }
   });
 
   return Object.freeze({
     securityContextAuthenticator,
-    sessionManager
+    sessionManager,
+    sessionAdministration
   });
 }
 
@@ -120,6 +118,7 @@ export class BalaBaseAuthenticationSystem {
     this.projectStore = null;
 
     this.sessionManager = null;
+    this.sessionAdministration = null;
     this.securityContextAuthenticator = null;
     this.projectAuthorization = null;
 
@@ -169,6 +168,8 @@ export class BalaBaseAuthenticationSystem {
 
       this.sessionManager =
         trustedSessionInterfaces.sessionManager;
+      this.sessionAdministration =
+        trustedSessionInterfaces.sessionAdministration;
 
       this.securityContextAuthenticator =
         trustedSessionInterfaces.securityContextAuthenticator;
@@ -235,7 +236,8 @@ export class BalaBaseAuthenticationSystem {
           resetManager,
           sessionManager: rawSessionManager,
           refreshTokenManager: this.refreshTokens,
-          delivery: options.passwordResetDelivery
+          delivery: options.passwordResetDelivery,
+          refreshTokenManager: this.refreshTokens
         });
       }
 
@@ -388,11 +390,13 @@ export class BalaBaseAuthenticationSystem {
 
     this.projectAuthorization = null;
     this.sessionManager = null;
+    this.sessionAdministration = null;
     this.securityContextAuthenticator = null;
     this.registration = null;
     this.login = null;
     this.logout = null;
     this.emailVerification = null;
+    this.passwordReset = null;
     this.mfa = null;
     this.refreshTokens = null;
   }
