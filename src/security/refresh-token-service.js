@@ -91,6 +91,17 @@ export class BalaBaseRefreshTokenService {
     return this.store.revokeToken(hashToken(token), new Date(this.clock()).toISOString());
   }
 
+  bindToSession(token, userId, sessionId) {
+    validateUserId(userId);
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      throw new TypeError("A valid refresh token is required.");
+    }
+    if (typeof this.store.bindTokenToSession !== "function") {
+      throw new TypeError("Refresh-token session binding is unavailable.");
+    }
+    return this.store.bindTokenToSession(hashToken(token), userId, sessionId);
+  }
+
   revokeForSession(userId, sessionId) {
     validateUserId(userId);
     if (typeof this.store.revokeForSession !== "function") {
