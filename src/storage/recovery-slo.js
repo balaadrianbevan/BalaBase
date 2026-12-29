@@ -35,3 +35,118 @@ export function measureRecoverySlo({
     productionRtoProven: false
   });
 }
+
+
+export const PLATFORM_RECOVERY_TARGETS = Object.freeze([
+  "core",
+  "users",
+  "sessions",
+  "projects",
+  "file-metadata",
+  "file-quotas",
+  "migration-audit"
+]);
+
+function parseWatermarkTimestamp(value, label) {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) {
+    throw new TypeError(label + " must be a valid timestamp.");
+  }
+  return Date.parse(value);
+}
+
+function validateWatermark(value, label) {
+  if (!value || typeof value !== "object" ||
+      !Number.isSafeInteger(value.sequence) || value.sequence < 0) {
+    throw new TypeError(label + " must contain a non-negative safe sequence.");
+  }
+  if (value.sequence === 0) {
+    if (value.committedAt !== null && value.committedAt !== undefined) {
+      throw new TypeError(label + " sequence zero cannot have a commit timestamp.");
+    }
+  } else {
+    parseWatermarkTimestamp(value.committedAt, label + ".committedAt");
+  }
+  return value;
+}
+
+/**
+ * Computes a conservative platform-wide committed-write RPO bound.
+ *
+ * Sequences are independent per database; this deliberately aggregates the
+ * seven stores rather than pretending they share one global sequence.
+ */
+export function measurePlatformCommittedWriteRpo({
+  backupTargets,
+  liveTargets,
+  backupSetCreatedAt,
+  measuredAt = new Date().toISOString(),
+  targetMinutes = 15
+} = {}) {
+  if (!backupTargets || typeof backupTargets !== "object" ||
+      !liveTargets || typeof liveTargets !== "object") {
+    throw new TypeError("Backup and live platform watermark maps are required.");
+  }
+  if (!Number.isFinite(targetMinutes) || targetMinutes <= 0) {
+    throw new RangeError("The RPO target must be a positive finite number.");
+  }
+  const backupSetAt = parseWatermarkTimestamp(backupSetCreatedAt, "backupSetCreatedAt");
+  const measuredAtMs = parseWatermarkTimestamp(measuredAt, "measuredAt");
+  if (backupSetAt > measuredAtMs) {
+    throw new RangeError("The backup set cannot be newer than the measurement.");
+  }
+
+  const targets = [];
+  for (const targetId of PLATFORM_RECOVERY_TARGETS) {
+    const backup = validateWatermark(backupTargets[targetId], "backup " + targetId);
+    const live = validateWatermark(liveTargets[targetId], "live " + targetId);
+    if (backup.sequence > live.sequence) {
+      throw new RangeError("Backup watermark is ahead of live source for " + targetId + ".");
+    }
+
+    const lostCommittedWrites = live.sequence - backup.sequence;
+    const baselineAt = backup.sequence > 0
+      ? parseWatermarkTimestamp(backup.committedAt, "backup " + targetId + ".committedAt")
+      : backupSetAt;
+    const liveAt = live.sequence > 0
+      ? parseWatermarkTimestamp(live.committedAt, "live " + targetId + ".committedAt")
+      : measuredAtMs;
+    if (liveAt > measuredAtMs || liveAt < baselineAt) {
+      throw new RangeError("Committed-write timestamps are inconsistent for " + targetId + ".");
+    }
+
+    const rpoMinutes = lostCommittedWrites === 0
+      ? 0
+      : Number(((liveAt - baselineAt) / 60000).toFixed(3));
+
+    targets.push(Object.freeze({
+      targetId,
+      backupSequence: backup.sequence,
+      liveSequence: live.sequence,
+      lostCommittedWrites,
+      backupBaselineAt: new Date(baselineAt).toISOString(),
+      latestLiveCommitAt: live.sequence > 0 ? new Date(liveAt).toISOString() : null,
+      rpoMinutes
+    }));
+  }
+
+  const worst = targets.reduce((current, item) =>
+    item.rpoMinutes > current.rpoMinutes ? item : current
+  , targets[0]);
+  const lostCommittedWrites = targets.reduce((sum, item) =>
+    sum + item.lostCommittedWrites, 0
+  );
+  const worstCaseRpoMinutes = worst.rpoMinutes;
+
+  return Object.freeze({
+    measured: true,
+    measurementKind: "per_database_committed_write_timestamp_upper_bound",
+    measuredAt: new Date(measuredAtMs).toISOString(),
+    targetMinutes,
+    targetCount: targets.length,
+    lostCommittedWrites,
+    worstTargetId: worst.targetId,
+    worstCaseRpoMinutes,
+    rpoTargetMet: worstCaseRpoMinutes <= targetMinutes,
+    targets: Object.freeze(targets)
+  });
+}
