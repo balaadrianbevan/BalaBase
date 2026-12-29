@@ -31,19 +31,33 @@ test("security audit accepts allowlisted events and verifies its hash chain", ()
       eventType: "auth.email_verified",
       userId: "audit-user"
     });
+    const fourth = store.record({
+      eventType: "auth.account.disabled",
+      userId: "audit-user",
+      details: { reason: "operator_disabled" }
+    });
+    const fifth = store.record({
+      eventType: "auth.account.enabled",
+      userId: "audit-user",
+      details: { reason: "operator_enabled" }
+    });
     assert.equal(first.sequenceNumber, 1);
     assert.equal(second.sequenceNumber, 2);
     assert.equal(third.sequenceNumber, 3);
+    assert.equal(fourth.sequenceNumber, 4);
+    assert.equal(fifth.sequenceNumber, 5);
     assert.deepEqual(store.verifyIntegrity(), {
       valid: true,
-      checkedEvents: 3,
+      checkedEvents: 5,
       firstInvalidSequence: null
     });
     const events = store.listForUser("audit-user");
-    assert.equal(events.length, 3);
-    assert.equal(events[0].eventType, "auth.email_verified");
-    assert.equal(events[1].eventType, "auth.password_changed");
-    assert.equal(events[2].eventType, "auth.login.succeeded");
+    assert.equal(events.length, 5);
+    assert.equal(events[0].eventType, "auth.account.enabled");
+    assert.equal(events[1].eventType, "auth.account.disabled");
+    assert.equal(events[2].eventType, "auth.email_verified");
+    assert.equal(events[3].eventType, "auth.password_changed");
+    assert.equal(events[4].eventType, "auth.login.succeeded");
     assert.throws(() => store.record({
       eventType: "auth.login.succeeded",
       userId: "audit-user",
@@ -59,10 +73,10 @@ test("security audit accepts allowlisted events and verifies its hash chain", ()
   try {
     assert.deepEqual(reopened.verifyIntegrity(), {
       valid: true,
-      checkedEvents: 3,
+      checkedEvents: 5,
       firstInvalidSequence: null
     });
-    assert.equal(reopened.record({ eventType: "auth.logout.succeeded", userId: "audit-user" }).sequenceNumber, 4);
+    assert.equal(reopened.record({ eventType: "auth.logout.succeeded", userId: "audit-user" }).sequenceNumber, 6);
   } finally {
     reopened.close();
     rmSync(directory, { recursive: true, force: true });
