@@ -477,11 +477,11 @@ export class BalaBaseFileStorageQuota {
       maxFiles: quota.maxFiles,
       availableBytes: Math.max(
         0,
-        quota.maxBytes - row.used_bytes - row.reserved_bytes
+        quota.maxBytes - usage.used_bytes - usage.reserved_bytes
       ),
       availableFiles: Math.max(
         0,
-        quota.maxFiles - row.used_files - row.reserved_files
+        quota.maxFiles - usage.used_files - usage.reserved_files
       )
     };
   }
