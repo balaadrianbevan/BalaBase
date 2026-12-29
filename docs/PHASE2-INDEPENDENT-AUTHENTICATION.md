@@ -55,7 +55,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - Refresh-token hash persistence, atomic rotation, replay detection, family-wide revocation, and HTTP-only refresh-cookie routes are integrated. Browser clients must call `POST /api/auth/refresh` with the refresh cookie; refresh token values are never returned in JSON.
 - Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency. Refresh-token families are bound to the stable device-session ID across rotation, and targeted device revocation invalidates the associated refresh family; cross-process race testing remains outstanding.
 - Password-reset routes are enabled only when the host supplies a trusted `passwordResetDelivery` adapter to the authentication system. Completion consumes one-time reset tokens, changes the password, revokes sessions and refresh-token families. The production server currently has no delivery adapter configured.
-- Security notifications, cross-process device/refresh concurrency tests, migration/restore compatibility evidence, and independent security review.
+- Security notifications now have an optional host-supplied delivery adapter and are emitted for password reset/change, MFA enrollment/disablement, session revocation, and refresh replay. Production delivery remains unconfigured until the host supplies a trusted provider. Cross-process device/refresh concurrency tests, migration/restore compatibility evidence, and independent security review remain outstanding.
 - Account enumeration, timing, rate-limit, CSRF/origin, and concurrent-request behavior.
 - Cross-store migration, schema upgrades, backup/restore compatibility, and operational documentation.
 
@@ -69,6 +69,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - `POST /api/auth/password-reset/request` and `/confirm` — available only when a trusted reset-delivery adapter is injected.
 - Existing `/api/auth/sessions` routes list sessions and revoke a session owned by the authenticated user. Device metadata is persisted and each refresh-token family is bound to its device session.
 - `GET /api/auth/security-events` returns the authenticated account's recent security audit history only.
+- Security notifications use an optional `securityNotificationDelivery.sendSecurityNotification({ email, eventType, occurredAt })` adapter. Only allowlisted event names and minimal account-event metadata are sent; provider failures do not undo the security action.
 
 ## Engineering rules
 
