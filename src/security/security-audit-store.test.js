@@ -27,17 +27,23 @@ test("security audit accepts allowlisted events and verifies its hash chain", ()
       requestId: "request-2",
       details: { reason: "user_requested" }
     });
+    const third = store.record({
+      eventType: "auth.email_verified",
+      userId: "audit-user"
+    });
     assert.equal(first.sequenceNumber, 1);
     assert.equal(second.sequenceNumber, 2);
+    assert.equal(third.sequenceNumber, 3);
     assert.deepEqual(store.verifyIntegrity(), {
       valid: true,
-      checkedEvents: 2,
+      checkedEvents: 3,
       firstInvalidSequence: null
     });
     const events = store.listForUser("audit-user");
-    assert.equal(events.length, 2);
-    assert.equal(events[0].eventType, "auth.password_changed");
-    assert.equal(events[1].eventType, "auth.login.succeeded");
+    assert.equal(events.length, 3);
+    assert.equal(events[0].eventType, "auth.email_verified");
+    assert.equal(events[1].eventType, "auth.password_changed");
+    assert.equal(events[2].eventType, "auth.login.succeeded");
     assert.throws(() => store.record({
       eventType: "auth.login.succeeded",
       userId: "audit-user",
@@ -53,10 +59,10 @@ test("security audit accepts allowlisted events and verifies its hash chain", ()
   try {
     assert.deepEqual(reopened.verifyIntegrity(), {
       valid: true,
-      checkedEvents: 2,
+      checkedEvents: 3,
       firstInvalidSequence: null
     });
-    assert.equal(reopened.record({ eventType: "auth.logout.succeeded", userId: "audit-user" }).sequenceNumber, 3);
+    assert.equal(reopened.record({ eventType: "auth.logout.succeeded", userId: "audit-user" }).sequenceNumber, 4);
   } finally {
     reopened.close();
     rmSync(directory, { recursive: true, force: true });
