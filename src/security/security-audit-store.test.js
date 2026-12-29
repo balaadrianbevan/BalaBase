@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { DatabaseSync } from "node:sqlite";
 import { SQLiteSecurityAuditStore } from "./security-audit-store.js";
 
@@ -131,6 +132,50 @@ test("security audit upgrades existing records without losing history", () => {
     assert.equal(store.listForUser("legacy-user")[0].eventId, "legacy-event");
   } finally {
     store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+
+function runAuditWorker(databasePath, workerId, count) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./security-audit-concurrency-worker.js", import.meta.url), {
+      workerData: { databasePath, workerId, count, userId: "concurrent-audit-user" }
+    });
+    worker.once("message", result => {
+      if (result.success) resolve(result);
+      else reject(new Error(result.error || "Audit worker failed."));
+    });
+    worker.once("error", reject);
+    worker.once("exit", code => {
+      if (code !== 0) reject(new Error(`Audit worker exited with code ${code}.`));
+    });
+  });
+}
+
+test("security audit hash chain remains valid across concurrent worker processes", async () => {
+  const directory = temporaryDirectory();
+  const databasePath = path.join(directory, "concurrent-audit.sqlite");
+  const initialized = new SQLiteSecurityAuditStore(databasePath);
+  initialized.close();
+  try {
+    const results = await Promise.all([
+      runAuditWorker(databasePath, "worker-a", 20),
+      runAuditWorker(databasePath, "worker-b", 20)
+    ]);
+    assert.equal(results.reduce((total, result) => total + result.count, 0), 40);
+    const store = new SQLiteSecurityAuditStore(databasePath);
+    try {
+      assert.deepEqual(store.verifyIntegrity(), {
+        valid: true,
+        checkedEvents: 40,
+        firstInvalidSequence: null
+      });
+      assert.equal(store.listForUser("concurrent-audit-user", 100).length, 40);
+    } finally {
+      store.close();
+    }
+  } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
