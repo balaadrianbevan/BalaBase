@@ -259,7 +259,9 @@ export function createDatabaseBackupSuite(options = {}) {
   const requiredPlatformTargetIds = options.requiredPlatformTargetIds ?? [];
   if (!Array.isArray(requiredPlatformTargetIds) ||
       new Set(requiredPlatformTargetIds).size !== requiredPlatformTargetIds.length ||
-      requiredPlatformTargetIds.some(id => !PLATFORM_RECOVERY_TARGETS.includes(id))) {
+      requiredPlatformTargetIds.some(id =>
+        typeof id !== "string" || !TARGET_ID_PATTERN.test(id)
+      )) {
     throw new TypeError("Required platform recovery targets must be a unique supported array.");
   }
   const postgresFileStorageBackupService = options.postgresFileStorageBackupService ?? null;
