@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 import { SessionStore } from "./session-store.js";
 
@@ -71,8 +72,32 @@ export class SQLiteSessionStore extends SessionStore {
         token_hash TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
         created_at TEXT NOT NULL,
-        expires_at TEXT NOT NULL
+        expires_at TEXT NOT NULL,
+        session_id TEXT,
+        device_name TEXT,
+        user_agent TEXT,
+        last_seen_at TEXT
       );
+    `);
+
+    const columns = new Set(
+      this.db.prepare("PRAGMA table_info(sessions)").all().map(column => column.name)
+    );
+    for (const [name, definition] of [
+      ["session_id", "TEXT"],
+      ["device_name", "TEXT"],
+      ["user_agent", "TEXT"],
+      ["last_seen_at", "TEXT"]
+    ]) {
+      if (!columns.has(name)) {
+        this.db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${definition}`);
+      }
+    }
+
+    this.db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_session_id
+      ON sessions(session_id)
+      WHERE session_id IS NOT NULL;
     `);
 
     this.db.exec(`
@@ -98,13 +123,17 @@ export class SQLiteSessionStore extends SessionStore {
         token_hash,
         user_id,
         created_at,
-        expires_at
+        expires_at,
+        session_id,
+        device_name,
+        user_agent,
+        last_seen_at
       )
-      VALUES (?, ?, ?, ?);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?);
     `);
 
     this.getStatement = this.db.prepare(`
-      SELECT user_id, created_at, expires_at
+      SELECT user_id, created_at, expires_at, session_id, device_name, user_agent, last_seen_at
       FROM sessions
       WHERE token_hash = ?;
     `);
@@ -177,6 +206,10 @@ export class SQLiteSessionStore extends SessionStore {
       userId: row.user_id,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
+      sessionId: row.session_id,
+      deviceName: row.device_name,
+      userAgent: row.user_agent,
+      lastSeenAt: row.last_seen_at,
       revoked: false
     };
   }
@@ -195,6 +228,34 @@ export class SQLiteSessionStore extends SessionStore {
     this.deleteUserStatement.run(userId);
 
     return true;
+  }
+
+  async listForUser(userId) {
+    validateUserId(userId);
+    const rows = this.db.prepare(`
+      SELECT session_id, created_at, expires_at, device_name, user_agent, last_seen_at
+      FROM sessions
+      WHERE user_id = ? AND expires_at > ?
+      ORDER BY created_at DESC
+    `).all(userId, new Date().toISOString());
+    return rows.map(row => ({
+      sessionId: row.session_id,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      deviceName: row.device_name,
+      userAgent: row.user_agent,
+      lastSeenAt: row.last_seen_at
+    }));
+  }
+
+  async deleteBySessionId(userId, sessionId) {
+    validateUserId(userId);
+    if (typeof sessionId !== "string" || !sessionId.trim()) {
+      throw new TypeError("A session ID is required.");
+    }
+    return this.db.prepare(
+      "DELETE FROM sessions WHERE user_id = ? AND session_id = ?"
+    ).run(userId, sessionId).changes > 0;
   }
 
   async checkConnection() {
