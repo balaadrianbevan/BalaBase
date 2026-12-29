@@ -286,6 +286,9 @@ async function runIntegrationTests() {
     system = new BalaBaseAuthenticationSystem({
       userDatabase: path.join(directory, "verified-users.sqlite"),
       sessionDatabase: path.join(directory, "verified-sessions.sqlite"),
+      projectDatabase: path.join(directory, "verified-projects.sqlite"),
+      refreshTokenDatabase: path.join(directory, "verified-refresh-tokens.sqlite"),
+      securityAuditDatabase: path.join(directory, "verified-security-audit.sqlite"),
       emailVerificationDatabase: path.join(directory, "verification.sqlite"),
       emailVerificationDelivery: {
         async sendEmailVerification() {
