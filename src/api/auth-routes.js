@@ -345,7 +345,16 @@ export function createAuthenticationRoutes(
 
         const body = await readJSON(request);
         const result = await authenticationSystem.emailVerification.verifyEmail(body.token);
-        return sendJSON(response, 200, result);
+        if (!result.alreadyVerified) {
+          authenticationSystem.securityAudit?.record({
+            eventType: "auth.email_verified",
+            userId: result.userId
+          });
+        }
+        return sendJSON(response, 200, {
+          success: result.success,
+          alreadyVerified: result.alreadyVerified
+        });
       }
 
       // ROTATE THE HTTP-ONLY REFRESH TOKEN
