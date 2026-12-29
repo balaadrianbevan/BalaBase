@@ -156,6 +156,7 @@ function errorStatus(error) {
 
     case "INVALID_EMAIL":
     case "INVALID_PASSWORD":
+    case "INVALID_OR_EXPIRED_VERIFICATION":
       return 400;
 
     case "INVALID_CREDENTIALS":
@@ -205,7 +206,9 @@ export function createAuthenticationRoutes(
         "/api/auth/register",
         "/api/auth/login",
         "/api/auth/logout",
-        "/api/auth/me"
+        "/api/auth/me",
+        "/api/auth/verification/request",
+        "/api/auth/verification/confirm"
       ];
 
       if (!knownRoutes.includes(route)) {
@@ -220,7 +223,9 @@ export function createAuthenticationRoutes(
         "/api/auth/register": ["POST"],
         "/api/auth/login": ["POST"],
         "/api/auth/logout": ["POST"],
-        "/api/auth/me": ["GET"]
+        "/api/auth/me": ["GET"],
+        "/api/auth/verification/request": ["POST"],
+        "/api/auth/verification/confirm": ["POST"]
       };
 
       if (!allowedMethods[route].includes(method)) {
@@ -253,6 +258,36 @@ export function createAuthenticationRoutes(
             error: "Request origin not allowed."
           });
         }
+      }
+
+      // EMAIL VERIFICATION REQUEST
+      if (route === "/api/auth/verification/request") {
+        if (!authenticationSystem.emailVerification) {
+          return sendJSON(response, 503, {
+            success: false,
+            error: "Email verification delivery is not configured.",
+            code: "EMAIL_VERIFICATION_UNAVAILABLE"
+          });
+        }
+
+        const body = await readJSON(request);
+        const result = await authenticationSystem.emailVerification.requestVerification(body.email);
+        return sendJSON(response, 200, result);
+      }
+
+      // EMAIL VERIFICATION CONFIRMATION
+      if (route === "/api/auth/verification/confirm") {
+        if (!authenticationSystem.emailVerification) {
+          return sendJSON(response, 503, {
+            success: false,
+            error: "Email verification delivery is not configured.",
+            code: "EMAIL_VERIFICATION_UNAVAILABLE"
+          });
+        }
+
+        const body = await readJSON(request);
+        const result = await authenticationSystem.emailVerification.verifyEmail(body.token);
+        return sendJSON(response, 200, result);
       }
 
       // REGISTER
