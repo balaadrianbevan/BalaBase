@@ -105,14 +105,13 @@ try {
   if (login.response.status === 401) {
     const registration = await jsonRequest("/api/auth/register", "POST", { email, password });
 
-    if (registration.response.status === 201 && registration.body?.success === true) {
-      console.log("PASS: dedicated BalaBase API test identity provisioned");
-    } else if (registration.response.status !== 409) {
-      expectStatus(registration, 201, "BalaBase API test-account registration");
-    }
+    expectStatus(registration, 202, "BalaBase API test-account registration request");
+    assert(registration.body?.success === true, "Registration response did not confirm acceptance.");
+    console.log("PASS: generic BalaBase API registration response accepted");
 
-    // If registration returned 409, the API identity already exists;
-    // retry login so an incorrect password still fails closed.
+    // The generic registration response intentionally does not disclose
+    // whether the identity was new or already existed. Retry login in either
+    // case so an incorrect password still fails closed.
     login = await jsonRequest("/api/auth/login", "POST", { email, password });
   }
 
