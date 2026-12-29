@@ -65,8 +65,7 @@ function readLiveWatermark(adapter, targetId, backupSequence) {
   const completeFrom = Number(historyState?.complete_from_sequence);
   if (!historyState || !Number.isSafeInteger(completeFrom) ||
       completeFrom < 0 || completeFrom > sequence ||
-      historyState.history_version !== 1 ||
-      backupSequence < completeFrom) {
+      historyState.history_version !== 1) {
     throw new Error("Live committed-write history does not cover the backup sequence: " + targetId + ".");
   }
 
@@ -92,15 +91,15 @@ function readLiveWatermark(adapter, targetId, backupSequence) {
     WHERE committed_sequence > ?
   `).get(backupSequence);
   const eventCount = Number(coverage.event_count);
-  if (eventCount !== expectedEventCount ||
-      (expectedEventCount > 0 &&
-        (Number(coverage.first_sequence) !== backupSequence + 1 ||
-         Number(coverage.last_sequence) !== sequence))) {
-    throw new Error("Live committed-write event history has a sequence gap: " + targetId + ".");
-  }
+  const eventHistoryComplete =
+    backupSequence >= completeFrom &&
+    eventCount === expectedEventCount &&
+    (expectedEventCount === 0 ||
+      (Number(coverage.first_sequence) === backupSequence + 1 &&
+       Number(coverage.last_sequence) === sequence));
 
-  let firstUnbackedWrite = null;
-  if (expectedEventCount > 0) {
+  let firstWrite = null;
+  if (eventHistoryComplete && expectedEventCount > 0) {
     const first = database.prepare(`
       SELECT committed_sequence, transaction_id, committed_at
       FROM balabase_recovery_write_events
@@ -111,7 +110,7 @@ function readLiveWatermark(adapter, targetId, backupSequence) {
         !Number.isFinite(Date.parse(first.committed_at))) {
       throw new Error("The first unbacked committed-write event is invalid: " + targetId + ".");
     }
-    firstUnbackedWrite = {
+    firstWrite = {
       sequence: Number(first.committed_sequence),
       transactionId: first.transaction_id,
       committedAt: first.committed_at
@@ -125,7 +124,10 @@ function readLiveWatermark(adapter, targetId, backupSequence) {
     historyVersion: historyState.history_version,
     historyCompleteFromSequence: completeFrom,
     eventCount,
-    firstUnbackedWrite
+    firstUnbackedWrite: {
+      complete: eventHistoryComplete,
+      firstWrite
+    }
   };
 }
 
@@ -149,9 +151,10 @@ function readStableLiveWatermarks(targetDefinitions, targetIds, backupWatermarks
         left.lastTransactionId === right.lastTransactionId &&
         left.historyCompleteFromSequence === right.historyCompleteFromSequence &&
         left.eventCount === right.eventCount &&
-        left.firstUnbackedWrite?.sequence === right.firstUnbackedWrite?.sequence &&
-        left.firstUnbackedWrite?.transactionId === right.firstUnbackedWrite?.transactionId &&
-        left.firstUnbackedWrite?.committedAt === right.firstUnbackedWrite?.committedAt;
+        left.firstUnbackedWrite?.complete === right.firstUnbackedWrite?.complete &&
+        left.firstUnbackedWrite?.firstWrite?.sequence === right.firstUnbackedWrite?.firstWrite?.sequence &&
+        left.firstUnbackedWrite?.firstWrite?.transactionId === right.firstUnbackedWrite?.firstWrite?.transactionId &&
+        left.firstUnbackedWrite?.firstWrite?.committedAt === right.firstUnbackedWrite?.firstWrite?.committedAt;
     });
     if (stable) return current;
     previous = current;
