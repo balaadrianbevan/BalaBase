@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PostgresFileStorageBackupService } from "./postgres-file-storage-backup.js";
+import { PostgresFileStorageBackupService, validatePostgresFileStorageSnapshot } from "./postgres-file-storage-backup.js";
+import { POSTGRES_PLATFORM_SNAPSHOT_TABLES } from "./postgres-platform-snapshot-contract.js";
 
 function createPool({ failOnSelect = false, failRollback = false } = {}) {
   const poolQueries = [];
@@ -68,4 +69,38 @@ test("rollback failure is surfaced as an aggregate error and passed to pool rele
     error instanceof AggregateError && error.errors.length === 2);
   assert.equal(fake.releaseCount, 1);
   assert.match(fake.releaseError.message, /rollback failed/);
+});
+
+test("restore snapshot validator rejects missing row columns before any database writes", () => {
+  const snapshot = {
+    version: 1, snapshotId: "snapshot-contract-test-0002", sourceSchema: "balabase",
+    consistency: "repeatable_read_read_only", createdAt: "2026-12-29T00:00:00.000Z",
+    tables: Object.entries(POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+      name, columns: [...columns],
+      rows: name === "balabase_recovery_watermark"
+        ? [{ singleton_id: 1, committed_sequence: "0", last_transaction_id: null, committed_at: null }]
+        : []
+    }))
+  };
+  snapshot.tables.find(table => table.name === "users").rows.push({ id: "u1" });
+  const { createHash } = await import("node:crypto");
+  const bytes = Buffer.from(JSON.stringify(snapshot));
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  assert.throws(() => validatePostgresFileStorageSnapshot(snapshot, sha256), /row columns are incomplete/i);
+});
+
+test("restore snapshot validator rejects a non-repeatable-read snapshot", () => {
+  const snapshot = {
+    version: 1, snapshotId: "snapshot-contract-test-0003", sourceSchema: "balabase",
+    consistency: "best_effort", createdAt: "2026-12-29T00:00:00.000Z",
+    tables: Object.entries(POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+      name, columns: [...columns],
+      rows: name === "balabase_recovery_watermark"
+        ? [{ singleton_id: 1, committed_sequence: "0", last_transaction_id: null, committed_at: null }]
+        : []
+    }))
+  };
+  const { createHash } = await import("node:crypto");
+  const sha256 = createHash("sha256").update(Buffer.from(JSON.stringify(snapshot))).digest("hex");
+  assert.throws(() => validatePostgresFileStorageSnapshot(snapshot, sha256), /metadata is invalid/i);
 });
