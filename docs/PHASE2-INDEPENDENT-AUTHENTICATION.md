@@ -11,7 +11,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 ## Scope
 
 1. Registration and account lifecycle
-   - Normalize and uniquely identify accounts.
+   - Normalize and uniquely identify accounts. The HTTP registration endpoint returns the same generic status/body for new and already-registered addresses; password hashing occurs before the duplicate lookup so the dominant work does not reveal account existence.
    - Verify email ownership using expiring, single-use, hashed challenges.
    - Expose verification persistence in authentication and server health checks.
    - Support an explicit `requireVerifiedEmail` login policy; compatibility default remains disabled until delivery is configured.
@@ -23,7 +23,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 3. Sessions and tokens
    - Define explicit session/device lifecycle and revocation.
    - Rotating, hashed refresh tokens have persistent storage, atomic rotation, replay/family revocation, HTTP-only cookie delivery, and a refresh endpoint that creates a replacement 15-minute opaque server-side access session. Access credentials are 15-minute opaque server-side sessions; validation also caps the effective lifetime of legacy persisted sessions at 15 minutes, refresh credentials rotate for a 30-day family. This is a proprietary session protocol, not standards-based OAuth/OIDC.
-   - Keep raw secrets out of persistent storage and logs. Trusted session validation now checks the current account status on every authentication, rejects disabled/missing accounts, and fails closed with HTTP-level verification failure if the user store is unavailable.
+   - Keep raw secrets out of persistent storage and logs. Login performs the same scrypt verification work for unknown addresses using a fixed dummy hash, reducing the obvious account-existence timing signal. Trusted session validation now checks the current account status on every authentication, rejects disabled/missing accounts, and fails closed with HTTP-level verification failure if the user store is unavailable.
 4. Multi-factor authentication
    - TOTP enrollment, confirmation, verification, recovery codes, and disablement are integrated into authenticated HTTP routes. Enrollment activation is single-winner at the storage layer, preventing concurrent confirmations from replacing a previously issued recovery-code set. MFA-enabled accounts must provide a valid TOTP or unused recovery code during password login. Secrets use AES-256-GCM and require explicit `BALABASE_MFA_ENCRYPTION_KEY` (64 hexadecimal characters); without it, MFA remains unavailable.
    - Encrypt TOTP secrets at rest using an externally supplied key; never invent or silently generate a production key.
@@ -94,6 +94,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 
 ## Implemented HTTP additions
 
+- `POST /api/auth/register` — returns a generic HTTP 202 response without exposing whether an email address was already registered.
 - `POST /api/auth/mfa/enrollment` — authenticated TOTP enrollment start.
 - `POST /api/auth/mfa/confirm` — authenticated enrollment confirmation; recovery codes are returned once.
 - `POST /api/auth/mfa/disable` — requires an existing second factor.
