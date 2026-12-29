@@ -81,7 +81,12 @@ export class BalaBaseRefreshTokenService {
     };
   }
 
-  revoke(token) {\n    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;\n    return this.store.revokeToken(hashToken(token), new Date(this.clock()).toISOString());\n  }\n\n  revokeAllForUser(userId) {
+  revoke(token) {
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    return this.store.revokeToken(hashToken(token), new Date(this.clock()).toISOString());
+  }
+
+  revokeAllForUser(userId) {
     validateUserId(userId);
     return this.store.revokeAllForUser(userId, new Date(this.clock()).toISOString());
   }
