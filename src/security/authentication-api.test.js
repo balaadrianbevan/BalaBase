@@ -174,7 +174,7 @@ async function runTests() {
       },
       async verifyEmail(token) {
         assert.equal(token, "opaque-verification-token");
-        return { success: true, alreadyVerified: false };
+        return { success: true, alreadyVerified: false, userId: user.id };
       }
     }
   };
@@ -315,8 +315,11 @@ async function runTests() {
       }
     );
 
-    test("Confirm email verification through HTTP", () => {
+    test("Confirm email verification through HTTP and record the verified account", () => {
       assert.equal(verificationConfirm.status, 200);
+      assert.ok(auditEvents.some(event =>
+        event.eventType === "auth.email_verified" && event.userId === user.id
+      ));
     });
 
     // Failed login must be audited without recording the submitted email or password.
