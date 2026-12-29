@@ -400,6 +400,13 @@ export function createAuthenticationRoutes(
             clearSessionCookie(response, secureCookies);
             clearRefreshCookie(response, secureCookies);
           }
+          if (
+            error.code === "INVALID_REFRESH_TOKEN" ||
+            error.code === "REFRESH_TOKEN_REPLAY_DETECTED"
+          ) {
+            clearSessionCookie(response, secureCookies);
+            clearRefreshCookie(response, secureCookies);
+          }
           throw error;
         }
         try {
