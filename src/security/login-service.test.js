@@ -132,6 +132,36 @@ async function runTests() {
       assert.ok(result.session.expiresAt);
     });
 
+    await test("MFA-enabled accounts require a valid second factor before session creation", async () => {
+      const mfaService = {
+        store: { get() { return { enabled: true }; } },
+        verifySecondFactor(_userId, code) { return code === "654321"; }
+      };
+      const mfaLogin = new BalaBaseLoginService(userStore, sessionManager, { mfaService });
+      await assert.rejects(
+        mfaLogin.login({ email: "login@example.com", password }),
+        error => error instanceof LoginError && error.code === "MFA_REQUIRED"
+      );
+      const result = await mfaLogin.login({
+        email: "login@example.com",
+        password,
+        mfaCode: "654321"
+      });
+      assert.equal(result.success, true);
+    });
+
+    await test("Session device metadata is persisted and listed", async () => {
+      const result = await login.login({
+        email: "login@example.com",
+        password,
+        sessionMetadata: { deviceName: "Test Android", userAgent: "BalaBase test agent" }
+      });
+      const sessions = await sessionManager.listSessionsForUser(user.id);
+      const matching = sessions.find(session => session.sessionId === result.session.sessionId);
+      assert.equal(matching.deviceName, "Test Android");
+      assert.equal(matching.userAgent, "BalaBase test agent");
+    });
+
     await test("Session token validates", async () => {
       const result = await login.login({
         email: "login@example.com",
