@@ -217,6 +217,8 @@ export function createAuthenticationRoutes(
   const allowedOrigin = options.allowedOrigin;
 
   return async function authenticationHandler(request, response) {
+    let routeForAudit = null;
+    let loginSucceeded = false;
     try {
       const requestURL = new URL(
         request.url,
@@ -224,6 +226,7 @@ export function createAuthenticationRoutes(
       );
 
       const route = requestURL.pathname;
+      routeForAudit = route;
       const method = request.method;
 
       response.setHeader("X-Content-Type-Options", "nosniff");
@@ -458,6 +461,7 @@ export function createAuthenticationRoutes(
             sessionMetadata: { deviceName: body.deviceName, userAgent: request.headers["user-agent"] }
           });
 
+        loginSucceeded = true;
         setSessionCookie(
           response,
           result.session.token,
@@ -602,6 +606,12 @@ export function createAuthenticationRoutes(
       }
 
     } catch (error) {
+      if (routeForAudit === "/api/auth/login" && !loginSucceeded) {
+        authenticationSystem.securityAudit?.record({
+          eventType: "auth.login.failed",
+          details: { method: "password" }
+        });
+      }
       const status = errorStatus(error);
 
       const message =
