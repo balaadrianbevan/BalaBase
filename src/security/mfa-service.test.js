@@ -75,14 +75,16 @@ test("MFA remains enabled when authentication-session revocation fails during di
     const userId = "mfa-revocation-failure-user";
     const enrollment = service.beginEnrollment(userId);
     const timestamp = 1_800_000_000_000;
-    const code = generateTotpCode(enrollment.secret, timestamp);
-    service.confirmEnrollment(userId, code, timestamp);
+    const enrollmentCode = generateTotpCode(enrollment.secret, timestamp);
+    service.confirmEnrollment(userId, enrollmentCode, timestamp);
+    const disableTimestamp = timestamp + 30_000;
+    const disableCode = generateTotpCode(enrollment.secret, disableTimestamp);
 
     await assert.rejects(
-      service.disableWithRevocation(userId, code, {
+      service.disableWithRevocation(userId, disableCode, {
         revokeRefreshTokens: async () => {},
         revokeSessions: async () => { throw new Error("session store unavailable"); }
-      }, timestamp),
+      }, disableTimestamp),
       /session store unavailable/
     );
 
@@ -99,14 +101,16 @@ test("MFA is disabled only after refresh tokens and sessions are both revoked", 
     const userId = "mfa-revocation-order-user";
     const enrollment = service.beginEnrollment(userId);
     const timestamp = 1_800_000_000_000;
-    const code = generateTotpCode(enrollment.secret, timestamp);
-    service.confirmEnrollment(userId, code, timestamp);
+    const enrollmentCode = generateTotpCode(enrollment.secret, timestamp);
+    service.confirmEnrollment(userId, enrollmentCode, timestamp);
+    const disableTimestamp = timestamp + 30_000;
+    const disableCode = generateTotpCode(enrollment.secret, disableTimestamp);
     const order = [];
 
-    const result = await service.disableWithRevocation(userId, code, {
+    const result = await service.disableWithRevocation(userId, disableCode, {
       revokeRefreshTokens: async () => { order.push("refresh"); },
       revokeSessions: async () => { order.push("sessions"); }
-    }, timestamp);
+    }, disableTimestamp);
 
     assert.deepEqual(order, ["refresh", "sessions"]);
     assert.equal(result.success, true);
