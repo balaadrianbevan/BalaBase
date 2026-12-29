@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { measurePlatformCommittedWriteRpo, PLATFORM_RECOVERY_TARGETS } from "./recovery-slo.js";
 import { measureRecoverySlo } from "./recovery-slo.js";
 
 test("measures backup-age proxy and elapsed restore-to-health time", () => {
@@ -31,4 +32,50 @@ test("rejects invalid and impossible timestamps", () => {
   assert.throws(() => measureRecoverySlo({ backupCreatedAt: "bad", drillStartedAt: "2026-12-28", serviceHealthyAt: "2026-12-28" }), /valid timestamp/);
   assert.throws(() => measureRecoverySlo({ backupCreatedAt: "2026-12-29", drillStartedAt: "2026-12-28", serviceHealthyAt: "2026-12-30" }), /later than drill start/);
   assert.throws(() => measureRecoverySlo({ backupCreatedAt: "2026-12-27", drillStartedAt: "2026-12-28", serviceHealthyAt: "2026-12-27" }), /earlier than drill start/);
+});
+
+
+test("measures platform-wide committed-write RPO across all seven stores", () => {
+  const backupTargets = {};
+  const liveTargets = {};
+  for (const targetId of PLATFORM_RECOVERY_TARGETS) {
+    backupTargets[targetId] = { sequence: 10, committedAt: "2026-12-29T00:00:00.000Z" };
+    liveTargets[targetId] = { sequence: 10, committedAt: "2026-12-29T00:00:00.000Z" };
+  }
+  liveTargets["file-quotas"] = {
+    sequence: 13,
+    committedAt: "2026-12-29T00:12:00.000Z"
+  };
+  const result = measurePlatformCommittedWriteRpo({
+    backupTargets,
+    liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:05:00.000Z",
+    measuredAt: "2026-12-29T00:13:00.000Z"
+  });
+  assert.equal(result.measured, true);
+  assert.equal(result.targetCount, 7);
+  assert.equal(result.lostCommittedWrites, 3);
+  assert.equal(result.worstTargetId, "file-quotas");
+  assert.equal(result.worstCaseRpoMinutes, 12);
+  assert.equal(result.rpoTargetMet, true);
+});
+
+test("fails closed for missing stores, regressed sequences, and invalid timestamps", () => {
+  const backupTargets = {};
+  const liveTargets = {};
+  for (const targetId of PLATFORM_RECOVERY_TARGETS) {
+    backupTargets[targetId] = { sequence: 0, committedAt: null };
+    liveTargets[targetId] = { sequence: 0, committedAt: null };
+  }
+  assert.throws(() => measurePlatformCommittedWriteRpo({
+    backupTargets: { core: backupTargets.core },
+    liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:00:00.000Z"
+  }), /backup users/);
+  liveTargets.core = { sequence: 0, committedAt: null };
+  backupTargets.core = { sequence: 1, committedAt: "2026-12-29T00:00:00.000Z" };
+  assert.throws(() => measurePlatformCommittedWriteRpo({
+    backupTargets, liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:00:00.000Z"
+  }), /ahead of live source/);
 });
