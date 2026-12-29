@@ -38,8 +38,8 @@ test("MFA enrollment activation is single-winner and cannot replace recovery cod
   try {
     const userId = "mfa-activation-race-user";
     store.savePending(userId, encryptTotpSecret(generateTotpSecret(), "55".repeat(32)));
-    const firstRecoveryHash = hashRecoveryCode("FIRST-RECOVERY-CODE-0000000001");
-    const secondRecoveryHash = hashRecoveryCode("SECOND-RECOVERY-CODE-0000000002");
+    const firstRecoveryHash = hashRecoveryCode("A".repeat(32));
+    const secondRecoveryHash = hashRecoveryCode("B".repeat(32));
     assert.equal(store.activate(userId, [firstRecoveryHash], 1234), true);
     assert.throws(
       () => store.activate(userId, [secondRecoveryHash], 1234),
