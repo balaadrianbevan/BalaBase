@@ -63,6 +63,26 @@ test("Recognize login endpoint", () => {
   assert.equal(policy.maxRequests, 5);
 });
 
+test("Apply explicit rate limits to all new security-sensitive auth endpoints", () => {
+  const protection = new BalaBaseAuthRateLimit();
+  for (const [route, method] of [
+    ["/api/auth/password-reset/request", "POST"],
+    ["/api/auth/password-reset/confirm", "POST"],
+    ["/api/auth/verification/request", "POST"],
+    ["/api/auth/verification/confirm", "POST"],
+    ["/api/auth/mfa/enrollment", "POST"],
+    ["/api/auth/mfa/confirm", "POST"],
+    ["/api/auth/mfa/disable", "POST"],
+    ["/api/auth/refresh", "POST"],
+    ["/api/auth/logout", "POST"],
+    ["/api/auth/sessions", "GET"]
+  ]) {
+    assert.ok(protection.getPolicy(route, method), `Missing policy for ${method} ${route}`);
+  }
+  assert.ok(protection.getPolicy("/api/auth/me", "GET"));
+  assert.ok(protection.getPolicy("/api/auth/sessions/session-identifier-123456", "DELETE"));
+});
+
 test("Ignore unrelated endpoints", () => {
   const protection = new BalaBaseAuthRateLimit();
 
