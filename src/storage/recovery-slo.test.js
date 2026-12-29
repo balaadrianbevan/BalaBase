@@ -79,3 +79,24 @@ test("fails closed for missing stores, regressed sequences, and invalid timestam
     backupSetCreatedAt: "2026-12-29T00:00:00.000Z"
   }), /ahead of live source/);
 });
+
+
+test("supports dynamically registered migration and shard databases", () => {
+  const targetIds = [...PLATFORM_RECOVERY_TARGETS, "migration-history", "migration-execution", "shard-1"];
+  const backupTargets = {};
+  const liveTargets = {};
+  for (const targetId of targetIds) {
+    backupTargets[targetId] = { sequence: 4, committedAt: "2026-12-29T00:00:00.000Z" };
+    liveTargets[targetId] = { sequence: 4, committedAt: "2026-12-29T00:00:00.000Z" };
+  }
+  const result = measurePlatformCommittedWriteRpo({
+    backupTargets,
+    liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:01:00.000Z",
+    measuredAt: "2026-12-29T00:02:00.000Z",
+    requiredTargets: targetIds
+  });
+  assert.equal(result.targetCount, targetIds.length);
+  assert.equal(result.lostCommittedWrites, 0);
+  assert.equal(result.rpoTargetMet, true);
+});
