@@ -22,15 +22,15 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
    - Revoke affected sessions after credential changes and recovery.
 3. Sessions and tokens
    - Define explicit session/device lifecycle and revocation.
-   - Rotating, hashed refresh tokens now have persistent storage, atomic rotation, replay/family revocation, HTTP-only cookie delivery, and a refresh endpoint. The current access-session model remains opaque server-side sessions rather than JWT access tokens.
+   - Rotating, hashed refresh tokens have persistent storage, atomic rotation, replay/family revocation, HTTP-only cookie delivery, and a refresh endpoint that creates a replacement opaque server-side session. The system does not yet implement short-lived access tokens or a standards-based OAuth/OIDC token protocol.
    - Keep raw secrets out of persistent storage and logs.
 4. Multi-factor authentication
    - TOTP enrollment, confirmation, verification, recovery codes, and disablement are integrated into authenticated HTTP routes. MFA-enabled accounts must provide a valid TOTP or unused recovery code during password login. Secrets use AES-256-GCM and require explicit `BALABASE_MFA_ENCRYPTION_KEY` (64 hexadecimal characters); without it, MFA remains unavailable.
    - Encrypt TOTP secrets at rest using an externally supplied key; never invent or silently generate a production key.
-   - Require recent primary authentication for sensitive MFA operations.
+   - Recent-primary-authentication enforcement for sensitive MFA operations remains outstanding; authenticated-session-only enrollment/disablement is not yet sufficient for production acceptance.
 5. Account recovery and protection
    - Add single-use, expiring recovery challenges.
-   - Existing authentication rate limiting remains active; a persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields.
+   - Existing authentication rate limiting remains active; a persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields. Failed-login and session-revocation audit coverage remains outstanding.
    - Notify users of sensitive account changes through a pluggable delivery interface.
 6. API and operations
    - Version authentication endpoints and validate all inputs.
@@ -53,13 +53,22 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - Enable and validate verified-email enforcement in production after delivery is configured.
 - MFA crypto, encrypted-secret persistence, authenticated enrollment/disable routes, login enforcement, recovery-code consumption, and replay-counter protection are implemented. Host must securely provision `BALABASE_MFA_ENCRYPTION_KEY` before enabling MFA.
 - Refresh-token hash persistence, atomic rotation, replay detection, family-wide revocation, and HTTP-only refresh-cookie routes are integrated. Browser clients must call `POST /api/auth/refresh` with the refresh cookie; refresh token values are never returned in JSON.
-- Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency.
+- Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency. Refresh-token families are not yet bound to individual device-session IDs, so targeted device revocation does not yet prove refresh-family revocation.
 - Password-reset routes are enabled only when the host supplies a trusted `passwordResetDelivery` adapter to the authentication system. Completion consumes one-time reset tokens, changes the password, revokes sessions and refresh-token families. The production server currently has no delivery adapter configured.
-- Credential-change session invalidation and security notifications.
+- Recent-primary-authentication checks for MFA management, refresh-family/device binding, failed-login/session-revocation audit coverage, and security notifications.
 - Account enumeration, timing, rate-limit, CSRF/origin, and concurrent-request behavior.
 - Cross-store migration, schema upgrades, backup/restore compatibility, and operational documentation.
 
-## Implemented HTTP additions\n\n- `POST /api/auth/mfa/enrollment` — authenticated TOTP enrollment start.\n- `POST /api/auth/mfa/confirm` — authenticated enrollment confirmation; recovery codes are returned once.\n- `POST /api/auth/mfa/disable` — requires an existing second factor.\n- `POST /api/auth/refresh` — rotates the HTTP-only refresh cookie.\n- `POST /api/auth/password-reset/request` and `/confirm` — available only when a trusted reset-delivery adapter is injected.\n- Existing `/api/auth/sessions` routes list sessions and revoke a session owned by the authenticated user. Device metadata is persisted.\n\n## Engineering rules
+## Implemented HTTP additions
+
+- `POST /api/auth/mfa/enrollment` — authenticated TOTP enrollment start.
+- `POST /api/auth/mfa/confirm` — authenticated enrollment confirmation; recovery codes are returned once.
+- `POST /api/auth/mfa/disable` — requires an existing second factor.
+- `POST /api/auth/refresh` — rotates the HTTP-only refresh cookie.
+- `POST /api/auth/password-reset/request` and `/confirm` — available only when a trusted reset-delivery adapter is injected.
+- Existing `/api/auth/sessions` routes list sessions and revoke a session owned by the authenticated user. Device metadata is persisted.
+
+## Engineering rules
 
 - Inspect existing source and tests before every change; edit existing files rather than duplicating them.
 - Work across more than 100 relevant source, test, workflow, and documentation files per major step where the actual dependency graph requires it. Do not pad the change set with unrelated or cosmetic edits merely to reach a count.
