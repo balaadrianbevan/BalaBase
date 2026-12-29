@@ -12,6 +12,14 @@ function createPool({ failOnSelect = false, failRollback = false } = {}) {
       clientQueries.push(sql);
       if (failOnSelect && sql.startsWith("SELECT")) throw new Error("snapshot read failed");
       if (sql === "ROLLBACK" && failRollback) throw new Error("rollback failed");
+      if (sql.includes("balabase_recovery_watermark")) {
+        return { rows: [{ singleton_id: 1, committed_sequence: 0,
+          last_transaction_id: null, committed_at: null }] };
+      }
+      if (sql.includes("balabase_recovery_write_history_state")) {
+        return { rows: [{ singleton_id: 1, complete_from_sequence: 0,
+          history_version: 1 }] };
+      }
       if (sql.startsWith("SELECT")) return { rows: [] };
       return { rows: [], rowCount: 1 };
     },
@@ -35,9 +43,9 @@ test("file metadata backup reads every table in one read-only repeatable-read tr
   assert.equal(snapshot.success, true);
   assert.equal(snapshot.consistency, "repeatable_read_read_only");
   assert.equal(snapshot.snapshot.consistency, "repeatable_read_read_only");
-  assert.equal(snapshot.snapshot.tables.length, 7);
+  assert.equal(snapshot.snapshot.tables.length, 10);
   assert.equal(fake.clientQueries[0], "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 7);
+  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 10);
   assert.equal(fake.clientQueries.at(-1), "COMMIT");
   assert.equal(fake.releaseCount, 1);
   assert.equal(fake.poolQueries.some(sql => sql.startsWith("SELECT")), false,
