@@ -153,6 +153,28 @@ async function runIntegrationTests() {
       assert.equal(revokedDeviceTokens, 2);
     });
 
+    const thirdLogin = await system.login.login({ email, password });
+    const failureRefresh = system.refreshTokens.issue(
+      registration.user.id,
+      thirdLogin.session.sessionId
+    );
+    const originalDeleteBySessionId = system.sessionStore.deleteBySessionId.bind(system.sessionStore);
+    system.sessionStore.deleteBySessionId = async () => {
+      throw new Error("simulated session-store outage");
+    };
+    await assert.rejects(
+      () => system.renewSessionFromRefresh(failureRefresh.token),
+      /simulated session-store outage/
+    );
+    system.sessionStore.deleteBySessionId = originalDeleteBySessionId;
+    const usableRefreshTokens = system.refreshTokenStore.db.prepare(
+      "SELECT COUNT(*) AS count FROM refresh_tokens WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL"
+    ).get(registration.user.id).count;
+
+    test("Revoke the newly rotated refresh token when access-session renewal fails", () => {
+      assert.equal(usableRefreshTokens, 0);
+    });
+
     system.close();
     system = new BalaBaseAuthenticationSystem({
       userDatabase: path.join(directory, "verified-users.sqlite"),
