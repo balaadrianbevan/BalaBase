@@ -104,9 +104,14 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       const downloaded=await protectedFiles.download("file-owner","file-project",uploaded.id);
       assert.equal(downloaded.data.toString(),"PostgreSQL metadata");
       assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,19);
+      const watermarkBeforeAtomicDelete = await readWatermark();
       const deletion=await protectedFiles.deleteFile("file-owner","file-project",uploaded.id);
       assert.equal(deletion.success,true);
       assert.equal(deletion.cleanupQueued,true);
+      assert.equal(await readWatermark(),watermarkBeforeAtomicDelete+1,
+        "file metadata deletion and quota release must share one committed-write ledger event");
+      assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,0,
+        "quota must be released in the same transaction as metadata deletion");
       assert.equal(await protectedFiles.getFile("file-owner","file-project",uploaded.id),null);
       const cleanup=await worker.processBatch();
       assert.equal(cleanup.completed,1);
