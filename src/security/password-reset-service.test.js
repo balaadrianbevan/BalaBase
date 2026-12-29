@@ -54,6 +54,7 @@ function createEnvironment({
 
   const resetTokens = new Map();
   const sessionsRevoked = [];
+  const refreshTokensRevoked = [];
   const deliveredMessages = [];
 
   const userStore = {
@@ -127,6 +128,10 @@ function createEnvironment({
     }
   };
 
+  const refreshTokenManager = {
+    revokeAllForUser(userId) { refreshTokensRevoked.push(userId); return 1; }
+  };
+
   const delivery = {
     async sendPasswordReset(message) {
       if (deliveryFails) {
@@ -142,6 +147,7 @@ function createEnvironment({
     userStore,
     resetManager,
     sessionManager,
+    refreshTokenManager,
     delivery
   });
 
@@ -150,6 +156,7 @@ function createEnvironment({
     users,
     resetTokens,
     sessionsRevoked,
+    refreshTokensRevoked,
     deliveredMessages
   };
 }
@@ -319,6 +326,7 @@ try {
       .completePasswordReset(token, newPassword);
 
     assert.equal(result.success, true);
+    assert.equal(result.userId, "user-001");
 
     const account = environment.users.get("user-001");
 
@@ -350,6 +358,14 @@ try {
       environment.sessionsRevoked,
       ["user-001"]
     );
+  });
+
+  await test("Revoke all refresh-token families after password change", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    await environment.service.completePasswordReset(token, "A-New-Strong-Password-2026");
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
   });
 
   await test("Reject reuse of a reset token", async () => {
