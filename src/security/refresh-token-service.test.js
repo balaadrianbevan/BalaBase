@@ -88,3 +88,64 @@ test("rotated refresh token can be rebound to its replacement access session", (
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("concurrent refresh rotations across independent SQLite connections allow one winner and revoke the family on replay", async () => {
+  const { Worker } = await import("node:worker_threads");
+  const { randomBytes } = await import("node:crypto");
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-concurrency-"));
+  const databasePath = path.join(directory, "refresh.sqlite");
+  const store = new SQLiteRefreshTokenStore(databasePath);
+  const now = new Date().toISOString();
+  const currentHash = randomBytes(32).toString("hex");
+  const familyId = "concurrent-refresh-family";
+  const userId = "concurrent-refresh-user";
+  const nextHashes = [
+    randomBytes(32).toString("hex"),
+    randomBytes(32).toString("hex")
+  ];
+  const workers = [];
+  try {
+    store.create({
+      tokenHash: currentHash,
+      familyId,
+      userId,
+      createdAt: now,
+      expiresAt: new Date(Date.now() + 60_000).toISOString()
+    });
+
+    const ready = [];
+    for (const nextHash of nextHashes) {
+      const worker = new Worker(
+        new URL("./refresh-token-concurrency-worker.js", import.meta.url),
+        { workerData: { databasePath, currentHash, nextHash } }
+      );
+      workers.push(worker);
+      ready.push(new Promise((resolve, reject) => {
+        worker.once("message", message => message.ready ? resolve() : reject(new Error("Worker did not become ready.")));
+        worker.once("error", reject);
+      }));
+    }
+    await Promise.all(ready);
+
+    const results = await Promise.all(workers.map(worker => new Promise((resolve, reject) => {
+      worker.once("message", message => resolve(message.result));
+      worker.once("error", reject);
+      worker.postMessage("rotate");
+    })));
+
+    assert.deepEqual(
+      results.map(result => result.status).sort(),
+      ["replay", "rotated"]
+    );
+    const rows = store.db.prepare(
+      "SELECT revoked_at FROM refresh_tokens WHERE family_id = ?"
+    ).all(familyId);
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every(row => typeof row.revoked_at === "string"));
+  } finally {
+    await Promise.all(workers.map(worker => worker.terminate().catch(() => {})));
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
