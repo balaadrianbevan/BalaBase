@@ -430,6 +430,29 @@ async function runTests() {
       assert.deepEqual(revocationOrder.slice(-2), ["refresh-tokens", "access-session"]);
     });
 
+    const originalDeviceRefreshRevoke = authenticationSystem.refreshTokens.revokeForSession;
+    const deviceFailureOrderStart = revocationOrder.length;
+    authenticationSystem.refreshTokens.revokeForSession = async () => {
+      await Promise.resolve();
+      revocationOrder.push("refresh-revocation-failed");
+      throw new Error("simulated refresh-store outage");
+    };
+    const deviceRevocationFailure = await request(
+      "/api/auth/sessions/123e4567-e89b-42d3-a456-426614174000",
+      {
+        method: "DELETE",
+        headers: {
+          Origin: "http://localhost:3000",
+          Cookie: cookie.split(";")[0]
+        }
+      }
+    );
+    authenticationSystem.refreshTokens.revokeForSession = originalDeviceRefreshRevoke;
+    test("Do not delete an access session when asynchronous device refresh revocation fails", () => {
+      assert.equal(deviceRevocationFailure.status, 500);
+      assert.deepEqual(revocationOrder.slice(deviceFailureOrderStart), ["refresh-revocation-failed"]);
+    });
+
     const passwordChange = await request("/api/auth/password/change", {
       method: "POST",
       headers: {
@@ -467,6 +490,28 @@ async function runTests() {
     test("Logout fails closed when refresh-token revocation is unavailable", () => {
       assert.equal(unavailableLogout.status, 503);
       assert.equal(revocationOrder.length, priorOrderLength);
+    });
+
+    const originalLogoutRefreshRevoke = authenticationSystem.refreshTokens.revoke;
+    const logoutFailureOrderStart = revocationOrder.length;
+    authenticationSystem.refreshTokens.revoke = async () => {
+      await Promise.resolve();
+      revocationOrder.push("refresh-revocation-failed");
+      throw new Error("simulated refresh-store outage");
+    };
+    const logoutRevocationFailure = await request("/api/auth/logout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      },
+      body: JSON.stringify({})
+    });
+    authenticationSystem.refreshTokens.revoke = originalLogoutRefreshRevoke;
+    test("Do not delete an access session when asynchronous logout refresh revocation fails", () => {
+      assert.equal(logoutRevocationFailure.status, 500);
+      assert.deepEqual(revocationOrder.slice(logoutFailureOrderStart), ["refresh-revocation-failed"]);
     });
 
     const logout = await request(
