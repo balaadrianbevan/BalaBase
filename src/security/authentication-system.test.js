@@ -196,6 +196,30 @@ async function runIntegrationTests() {
       assert.equal(lookupFailureUsableTokens, 0);
     });
 
+    const fifthLogin = await system.login.login({ email, password });
+    const inactiveRefresh = system.refreshTokens.issue(
+      registration.user.id,
+      fifthLogin.session.sessionId
+    );
+    const lookupActiveUser = system.userStore.getUserById.bind(system.userStore);
+    system.userStore.getUserById = () => ({
+      id: registration.user.id,
+      status: "disabled"
+    });
+    await assert.rejects(
+      () => system.renewSessionFromRefresh(inactiveRefresh.token),
+      error => error.code === "INVALID_REFRESH_TOKEN"
+    );
+    system.userStore.getUserById = lookupActiveUser;
+    const inactiveSession = await system.sessionManager.validateSession(fifthLogin.session.token);
+    const inactiveUsableTokens = system.refreshTokenStore.db.prepare(
+      "SELECT COUNT(*) AS count FROM refresh_tokens WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL"
+    ).get(registration.user.id).count;
+    test("Revoke all access and refresh credentials when the account is inactive", () => {
+      assert.equal(inactiveSession, null);
+      assert.equal(inactiveUsableTokens, 0);
+    });
+
     system.close();
     system = new BalaBaseAuthenticationSystem({
       userDatabase: path.join(directory, "verified-users.sqlite"),
