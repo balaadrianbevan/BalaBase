@@ -176,7 +176,9 @@ function errorStatus(error) {
 
     case "INVALID_EMAIL":
     case "INVALID_PASSWORD":
-    case "INVALID_OR_EXPIRED_VERIFICATION":\n    case "INVALID_OR_EXPIRED_RESET":\n    case "INVALID_NEW_PASSWORD":
+    case "INVALID_OR_EXPIRED_VERIFICATION":
+    case "INVALID_OR_EXPIRED_RESET":
+    case "INVALID_NEW_PASSWORD":
       return 400;
 
     case "MFA_REQUIRED":
