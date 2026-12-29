@@ -8,6 +8,13 @@ import { BalaBaseRegistrationService } from "./registration-service.js";
 import { BalaBaseCredentialManagementService } from "./credential-management-service.js";
 import { verifyPassword } from "./authentication.js";
 
+test("password change rejects missing refresh-token revocation service", () => {
+  assert.throws(() => new BalaBaseCredentialManagementService({
+    userStore: {},
+    sessionManager: { async revokeAllSessions() {} }
+  }), error => error.code === "INVALID_USER_STORE");
+});
+
 test("authenticated password change verifies old password and revokes all sessions and refresh tokens", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-credential-change-"));
   const users = new SQLiteUserStore(path.join(directory, "users.sqlite"));
