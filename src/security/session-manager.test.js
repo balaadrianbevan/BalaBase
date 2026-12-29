@@ -45,8 +45,12 @@ test("legacy session databases gain device columns without losing existing sessi
   try {
     const session = await store.get(tokenHash);
     assert.equal(session.userId, userId);
-    assert.equal(session.sessionId, null);
-    assert.equal((await store.listForUser(userId)).length, 1);
+    assert.match(session.sessionId, /^[0-9a-f-]{36}$/i);
+    const listed = await store.listForUser(userId);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].sessionId, session.sessionId);
+    assert.equal(await store.deleteBySessionId(userId, session.sessionId), true);
+    assert.equal((await store.listForUser(userId)).length, 0);
     const columns = new Set(store.db.prepare("PRAGMA table_info(sessions)").all().map(row => row.name));
     for (const name of ["session_id", "device_name", "user_agent", "last_seen_at"]) {
       assert.equal(columns.has(name), true);
