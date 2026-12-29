@@ -9,6 +9,14 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "./sqlite-committed-write-operation.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SQLiteUserStore } from "../security/sqlite-user-store.js";
+import { SQLiteSessionStore } from "../security/sqlite-session-store.js";
+import { SQLiteProjectStore } from "../security/sqlite-project-store.js";
+import { DatabaseShardMigrationRecoveryAuditStore } from "./database-shard-migration-recovery-audit-store.js";
 
 const database = new DatabaseSync(":memory:");
 let passed = 0;
@@ -60,6 +68,100 @@ try {
 
   await test("Reject an invalid database", async () => {
     assert.throws(() => new SQLiteCommittedWriteWatermark(null), /SQLite database/);
+  });
+
+  await test("Roll back application data when watermark recording fails", async () => {
+    const rollbackDb = new DatabaseSync(":memory:");
+    rollbackDb.exec("CREATE TABLE sample (id TEXT PRIMARY KEY)");
+    const brokenWatermark = { recordCommittedWrite() { throw new Error("watermark unavailable"); } };
+    assert.throws(() => runSQLiteCommittedWrite(rollbackDb, brokenWatermark,
+      () => rollbackDb.prepare("INSERT INTO sample(id) VALUES (?)").run("x")
+    ), /watermark unavailable/);
+    assert.equal(rollbackDb.prepare("SELECT COUNT(*) AS count FROM sample").get().count, 0);
+    assert.equal(rollbackDb.isTransaction, false);
+    rollbackDb.close();
+  });
+
+  await test("User-store mutations advance and persist the watermark", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "balabase-user-watermark-"));
+    const databasePath = join(directory, "users.sqlite");
+    let store = new SQLiteUserStore(databasePath);
+    const passwordHash = "balabase-scrypt-v1$" + "a".repeat(32) + "$" + "b".repeat(128);
+    const user = store.createUser({ email: "watermark@example.test", passwordHash });
+    assert.equal(store.watermark.read().sequence, 1);
+    store.updatePasswordHash(user.id, passwordHash);
+    assert.equal(store.watermark.read().sequence, 2);
+    store.updateStatus(user.id, "disabled");
+    assert.equal(store.watermark.read().sequence, 3);
+    store.verifyEmail(user.id);
+    assert.equal(store.watermark.read().sequence, 4);
+    store.close();
+    store = new SQLiteUserStore(databasePath);
+    assert.equal(store.watermark.read().sequence, 4);
+    assert.equal(store.deleteUser(user.id), true);
+    assert.equal(store.watermark.read().sequence, 5);
+    assert.equal(store.deleteUser(user.id), false);
+    assert.equal(store.watermark.read().sequence, 5);
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  await test("Session creation, revocation, and expired cleanup are watermarked", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "balabase-session-watermark-"));
+    const store = new SQLiteSessionStore(join(directory, "sessions.sqlite"));
+    const token1 = "a".repeat(64), now = Date.now();
+    await store.create(token1, { userId: "user-1", createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 60_000).toISOString() });
+    assert.equal(store.watermark.read().sequence, 1);
+    assert.ok(await store.get(token1));
+    assert.equal(store.watermark.read().sequence, 1);
+    assert.equal(await store.delete(token1), true);
+    assert.equal(store.watermark.read().sequence, 2);
+    const token2 = "b".repeat(64);
+    await store.create(token2, { userId: "user-1", createdAt: new Date(now - 120_000).toISOString(), expiresAt: new Date(now - 60_000).toISOString() });
+    assert.equal(store.watermark.read().sequence, 3);
+    assert.equal(await store.get(token2), null);
+    assert.equal(store.watermark.read().sequence, 4);
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  await test("Project and membership mutations are watermarked atomically", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "balabase-project-watermark-"));
+    const store = new SQLiteProjectStore(join(directory, "projects.sqlite"));
+    const project = store.createProject({ name: "Watermark Project", ownerUserId: "owner-1" });
+    assert.equal(store.watermark.read().sequence, 1);
+    store.updateProjectName(project.id, "owner-1", "Renamed Project");
+    assert.equal(store.watermark.read().sequence, 2);
+    store.addMember(project.id, "owner-1", "member-1", "viewer");
+    assert.equal(store.watermark.read().sequence, 3);
+    store.changeMemberRole(project.id, "owner-1", "member-1", "editor");
+    assert.equal(store.watermark.read().sequence, 4);
+    store.removeMember(project.id, "owner-1", "member-1");
+    assert.equal(store.watermark.read().sequence, 5);
+    store.deleteProject(project.id, "owner-1");
+    assert.equal(store.watermark.read().sequence, 6);
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  await test("Append-only recovery audit records share the watermark transaction", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "balabase-audit-watermark-"));
+    const databasePath = join(directory, "audit.sqlite");
+    let store = new DatabaseShardMigrationRecoveryAuditStore({ databasePath });
+    const record = store.write({
+      actorUserId: "actor-1", projectId: "project-1", resourceId: "resource-1",
+      eventType: "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+      permission: "database:recovery", decision: "AUTHORIZED",
+      outcome: "REQUESTED", metadata: { source: "watermark-test" }
+    });
+    assert.ok(record.id);
+    assert.equal(store.watermark.read().sequence, 1);
+    store.close();
+    store = new DatabaseShardMigrationRecoveryAuditStore({ databasePath });
+    assert.equal(store.watermark.read().sequence, 1);
+    assert.equal(store.countByProject("actor-1", "project-1"), 1);
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
   });
 } finally {
   database.close();
