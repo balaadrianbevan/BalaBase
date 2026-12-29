@@ -396,6 +396,43 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       return {success:true,ownerId:r.owner_id,projectId:r.project_id,size:n,outcome:"committed"};
     },found.owner_id);
   }
+  async deleteFileAndQueueCleanup({ownerId,projectId,fileId}={}) {
+    ownerId=validId(ownerId,"owner ID");
+    projectId=validId(projectId,"project ID");
+    fileId=validId(fileId,"file ID");
+    await this.ensureSchema();
+    const operationId=randomUUID();
+    return this.transaction(async client=>{
+      const file=(await client.query(`SELECT id,owner_id,project_id,stored_name,size
+        FROM ${this.schema}."stored_files"
+        WHERE id=$1 AND owner_id=$2 AND project_id=$3
+        FOR UPDATE`,[fileId,ownerId,projectId])).rows[0];
+      if(!file) return {success:false};
+      const size=Number(file.size);
+      if(!Number.isSafeInteger(size)||size<1) {
+        throw new FileStorageQuotaError("Stored file size is invalid.","INVALID_FILE_SIZE");
+      }
+      await this.ensureUsage(client,ownerId,projectId);
+      const usage=await client.query(`UPDATE ${this.schema}."project_file_usage"
+        SET used_bytes=used_bytes-$1,used_files=used_files-1,updated_at=NOW()
+        WHERE owner_id=$2 AND project_id=$3 AND used_bytes>=$1 AND used_files>=1`,
+      [size,ownerId,projectId]);
+      if(usage.rowCount!==1) {
+        throw new FileStorageQuotaError("File metadata and quota usage are inconsistent.","INVALID_USAGE_RELEASE");
+      }
+      const deleted=await client.query(`DELETE FROM ${this.schema}."stored_files"
+        WHERE id=$1 AND owner_id=$2 AND project_id=$3`,
+      [fileId,ownerId,projectId]);
+      if(deleted.rowCount!==1) {
+        throw new FileStorageQuotaError("File metadata changed during atomic deletion.","FILE_DELETE_CONFLICT");
+      }
+      await client.query(`INSERT INTO ${this.schema}."file_operation_outbox"
+        (id,operation_type,owner_id,project_id,file_id,stored_name,size,release_quota)
+        VALUES($1,'delete_file',$2,$3,$4,$5,$6,FALSE)`,
+      [operationId,ownerId,projectId,fileId,file.stored_name,size]);
+      return {success:true,operationId,cleanupQueued:true,size};
+    },ownerId);
+  }
   async cancelUpload(reservationId) {
     reservationId=validId(reservationId,"reservation ID");await this.ensureSchema();
     const f=(await this.pool.query(`SELECT owner_id FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId])).rows[0];
