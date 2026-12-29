@@ -197,8 +197,15 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,8);
+    assert.equal(snapshot.snapshot.tables.length,11);
     assert.ok(snapshot.snapshot.tables.some(table=>table.name==="file_upload_reservation_outcomes"));
+    const historyTable=snapshot.snapshot.tables.find(table=>table.name==="balabase_recovery_write_events");
+    const watermarkTable=snapshot.snapshot.tables.find(table=>table.name==="balabase_recovery_watermark");
+    const historyStateTable=snapshot.snapshot.tables.find(table=>table.name==="balabase_recovery_write_history_state");
+    assert.ok(historyTable.rows.length>0,"backup must retain committed-write event history");
+    assert.equal(Number(historyTable.rows.at(-1).committed_sequence),
+      Number(watermarkTable.rows[0].committed_sequence));
+    assert.equal(Number(historyStateTable.rows[0].history_version),1);
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
     assert.equal(uploadedSnapshot.verified,true);
     const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;
@@ -208,6 +215,12 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       });
       assert.equal(restored.success,true);
       assert.equal(restored.restoredTables.stored_files,1);
+      assert.equal(restored.restoredTables.balabase_recovery_write_events,historyTable.rows.length);
+      const restoredWatermark=(await pool.query(
+        `SELECT committed_sequence FROM "${targetSchema}"."balabase_recovery_watermark" WHERE singleton_id=1`
+      )).rows[0];
+      assert.equal(Number(restoredWatermark.committed_sequence),
+        Number(watermarkTable.rows[0].committed_sequence));
       const restoredFile=(await pool.query(
         `SELECT original_name FROM "${targetSchema}"."stored_files" WHERE owner_id=$1`,
         ["snapshot-owner"]
