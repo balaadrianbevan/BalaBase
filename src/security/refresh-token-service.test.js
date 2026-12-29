@@ -3,8 +3,51 @@ import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
 import { BalaBaseRefreshTokenService, RefreshTokenError } from "./refresh-token-service.js";
+
+test("legacy refresh-token databases gain session binding without losing token families", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-migration-"));
+  const databasePath = path.join(directory, "legacy-refresh.sqlite");
+  const rawToken = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(rawToken, "utf8").digest("hex");
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const legacy = new DatabaseSync(databasePath);
+  legacy.exec(`
+    CREATE TABLE refresh_tokens (
+      token_hash TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      revoked_at TEXT
+    );
+  `);
+  legacy.prepare(`
+    INSERT INTO refresh_tokens
+      (token_hash, family_id, user_id, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(tokenHash, "legacy-family", "legacy-refresh-user", now, expiresAt);
+  legacy.close();
+
+  const store = new SQLiteRefreshTokenStore(databasePath);
+  const service = new BalaBaseRefreshTokenService({ store });
+  try {
+    const rotated = service.rotate(rawToken);
+    assert.equal(rotated.userId, "legacy-refresh-user");
+    assert.equal(rotated.sessionId, null);
+    const columns = new Set(store.db.prepare("PRAGMA table_info(refresh_tokens)").all().map(row => row.name));
+    assert.equal(columns.has("session_id"), true);
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS count FROM refresh_tokens WHERE family_id = ?").get("legacy-family").count, 2);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("refresh tokens rotate and reject replay by revoking the entire family", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-"));
