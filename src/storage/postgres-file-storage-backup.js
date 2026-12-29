@@ -5,6 +5,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, randomUUID } from "node:crypto";
+import { encryptBackupArtifact } from "./backup-artifact-encryption.js";
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
 import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
 import { PostgresUserStore, PostgresSessionStore, PostgresProjectStore } from "../security/postgres-platform-stores.js";
@@ -55,14 +56,14 @@ function validateSnapshot(snapshot, expectedSha256) {
 }
 
 export class PostgresFileStorageBackupService {
-  constructor({pool,schemaName="balabase",objectStorage=null}={}) {
+  constructor({pool,schemaName="balabase",objectStorage=null,encryptionKey=process.env.BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY}={}) {
     if(!pool||typeof pool.query!=="function"||typeof pool.connect!=="function")
       throw new TypeError("A PostgreSQL pool is required.");
     if(!validSchema(schemaName)) throw new TypeError("Invalid PostgreSQL schema name.");
     if(objectStorage!==null&&(!objectStorage||typeof objectStorage.putObject!=="function"||
       typeof objectStorage.getObject!=="function"))
       throw new TypeError("A compatible object storage adapter is required.");
-    this.pool=pool;this.schemaName=schemaName;this.objectStorage=objectStorage;
+    this.pool=pool;this.schemaName=schemaName;this.objectStorage=objectStorage;this.encryptionKey=encryptionKey;
   }
   get schema(){return identifier(this.schemaName);}
   async ensureSchema(){
@@ -136,18 +137,23 @@ export class PostgresFileStorageBackupService {
     if(!this.objectStorage) throw new Error("Object storage is not configured.");
     if(!snapshot?.success||!Buffer.isBuffer(snapshot.bytes)||digest(snapshot.bytes)!==snapshot.sha256)
       throw new Error("A verified PostgreSQL file storage snapshot is required.");
-    const objectKey=key||`postgres-file-storage/${snapshot.snapshotId}.json`;
+    if(typeof this.encryptionKey!=="string"||!this.encryptionKey.trim())
+      throw new Error("BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY is required; plaintext PostgreSQL backups are disabled.");
+    const encryptedBytes=encryptBackupArtifact(snapshot.bytes,this.encryptionKey);
+    const encryptedSha256=digest(encryptedBytes);
+    const objectKey=key||`postgres-file-storage/${snapshot.snapshotId}.enc.json`;
     const uploaded=await this.objectStorage.putObject({
-      key:objectKey,body:snapshot.bytes,contentType:"application/json"
+      key:objectKey,body:encryptedBytes,contentType:"application/vnd.balabase.encrypted-backup+json"
     });
     const downloaded=await this.objectStorage.getObject({key:objectKey});
     const bytes=Buffer.from(downloaded.body);
     const sha256=digest(bytes);
-    if(sha256!==snapshot.sha256||downloaded.sha256!==sha256||
-      bytes.length!==snapshot.sizeBytes)
-      throw new Error("PostgreSQL file storage snapshot failed remote read-after-write verification.");
+    if(sha256!==encryptedSha256||downloaded.sha256!==sha256||
+      bytes.length!==encryptedBytes.length)
+      throw new Error("Encrypted PostgreSQL file storage snapshot failed remote read-after-write verification.");
     return {success:true,key:objectKey,sha256,sizeBytes:bytes.length,
-      etag:uploaded?.etag??null,verified:true};
+      plaintextSha256:snapshot.sha256,plaintextSizeBytes:snapshot.sizeBytes,
+      encrypted:true,etag:uploaded?.etag??null,verified:true};
   }
   async restoreSnapshot({snapshot,expectedSha256,targetSchemaName}={}) {
     if(!validSchema(targetSchemaName)||targetSchemaName===this.schemaName)
