@@ -415,9 +415,20 @@ export function createAuthenticationRoutes(
           return sendJSON(response, 200, result);
         }
         if (route === "/api/auth/mfa/disable") {
-          const result = authenticationSystem.mfa.disable(currentSession.userId, body.code);
-          authenticationSystem.refreshTokens?.revokeAllForUser(currentSession.userId);
-          await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(currentSession.userId);
+          const result = await authenticationSystem.mfa.disableWithRevocation(
+            currentSession.userId,
+            body.code,
+            {
+              revokeRefreshTokens: async userId => {
+                if (!authenticationSystem.refreshTokens) {
+                  throw new Error("Refresh-token revocation is unavailable.");
+                }
+                await authenticationSystem.refreshTokens.revokeAllForUser(userId);
+              },
+              revokeSessions: userId =>
+                authenticationSystem.sessionAdministration.revokeAllSessionsForUser(userId)
+            }
+          );
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.disabled", userId: currentSession.userId, details: { factor: "totp" } });
           await authenticationSystem.securityNotifications?.notify(currentSession.userId, "auth.mfa.disabled");
           clearSessionCookie(response, secureCookies);
