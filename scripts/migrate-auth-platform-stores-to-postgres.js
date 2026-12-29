@@ -82,17 +82,17 @@ export async function migrateAuthPlatformStores({
     for (const r of source.users) {
       await client.query(`INSERT INTO ${table("users")}(id,email,normalized_email,password_hash,status,email_verified_at,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(id) DO NOTHING`,[r.id,r.email,r.normalized_email,r.password_hash,r.status,r.email_verified_at,r.created_at,r.updated_at]);
       const t=(await client.query(`SELECT * FROM ${table("users")} WHERE id=$1`,[r.id])).rows[0];
-      verify(t&&t.email===r.email&&t.normalized_email===r.normalized_email&&t.password_hash===r.password_hash&&t.status===r.status&&sameTime(t.email_verified_at,r.email_verified_at)&&sameTime(t.created_at,r.created_at)&&sameTime(t.updated_at,r.updated_at),"users",r.id);
+      verify(t&&t.email===r.email&&t.normalized_email===r.normalized_email&&t.password_hash===r.password_hash&&t.status===r.status&&sameNumber(t.email_verified_at,r.email_verified_at)&&sameNumber(t.created_at,r.created_at)&&sameNumber(t.updated_at,r.updated_at),"users",r.id);
     }
     for (const r of source.projects) {
       await client.query(`INSERT INTO ${table("projects")}(id,name,owner_user_id,created_at,updated_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING`,[r.id,r.name,r.owner_user_id,r.created_at,r.updated_at]);
       const t=(await client.query(`SELECT * FROM ${table("projects")} WHERE id=$1`,[r.id])).rows[0];
-      verify(t&&t.name===r.name&&t.owner_user_id===r.owner_user_id&&sameTime(t.created_at,r.created_at)&&sameTime(t.updated_at,r.updated_at),"projects",r.id);
+      verify(t&&t.name===r.name&&t.owner_user_id===r.owner_user_id&&sameNumber(t.created_at,r.created_at)&&sameNumber(t.updated_at,r.updated_at),"projects",r.id);
     }
     for (const r of source.members) {
       await client.query(`INSERT INTO ${table("project_members")}(project_id,user_id,role,created_at) VALUES($1,$2,$3,$4) ON CONFLICT(project_id,user_id) DO NOTHING`,[r.project_id,r.user_id,r.role,r.created_at]);
       const t=(await client.query(`SELECT * FROM ${table("project_members")} WHERE project_id=$1 AND user_id=$2`,[r.project_id,r.user_id])).rows[0];
-      verify(t&&t.role===r.role&&sameTime(t.created_at,r.created_at),"project_members",r.project_id+"/"+r.user_id);
+      verify(t&&t.role===r.role&&sameNumber(t.created_at,r.created_at),"project_members",r.project_id+"/"+r.user_id);
     }
     for (const r of source.sessions) {
       await client.query(`INSERT INTO ${table("sessions")}(token_hash,user_id,created_at,expires_at) VALUES($1,$2,$3,$4) ON CONFLICT(token_hash) DO NOTHING`,[r.token_hash,r.user_id,r.created_at,r.expires_at]);
