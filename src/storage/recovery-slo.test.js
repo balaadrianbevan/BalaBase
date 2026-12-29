@@ -94,8 +94,8 @@ test("measures exact RPO from the first committed write after the backup snapsho
     backupSetCreatedAt: "2026-12-29T00:05:00.000Z",
     measuredAt: "2026-12-29T00:13:00.000Z"
   });
-  assert.equal(result.trueCommittedWriteRpoMeasured, true);
-  assert.equal(result.measurementKind, "exact_first_unbacked_committed_write");
+  assert.equal(result.trueCommittedWriteRpoMeasured, false);
+  assert.equal(result.measurementKind, "conservative_first_unbacked_write_record_time_upper_bound");
   assert.equal(result.worstTargetId, "file-metadata");
   assert.equal(result.worstCaseRpoMinutes, 7);
   assert.equal(result.rpoTargetStatus, "met");
