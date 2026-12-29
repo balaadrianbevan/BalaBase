@@ -358,9 +358,14 @@ export function createAuthenticationRoutes(
           clearRefreshCookie(response, secureCookies);
           return sendJSON(response, 401, { success: false, error: "Refresh token is unavailable." });
         }
-        let rotated;
+        let renewed;
         try {
-          rotated = authenticationSystem.refreshTokens.rotate(refreshToken);
+          if (typeof authenticationSystem.renewSessionFromRefresh !== "function") {
+            return sendJSON(response, 503, { success: false, error: "Session renewal is unavailable." });
+          }
+          renewed = await authenticationSystem.renewSessionFromRefresh(refreshToken, {
+            userAgent: request.headers["user-agent"]
+          });
         } catch (error) {
           if (error.code === "REFRESH_TOKEN_REPLAY_DETECTED" && error.userId) {
             await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(error.userId);
@@ -374,36 +379,13 @@ export function createAuthenticationRoutes(
           }
           throw error;
         }
-        const priorSessionToken = getCookie(request, getCookieName(secureCookies));
-        if (priorSessionToken) {
-          try { await authenticationSystem.logout.logout(priorSessionToken); } catch {}
-        }
-        if (rotated.sessionId) {
-          await authenticationSystem.sessionAdministration.revokeSessionById(
-            rotated.userId,
-            rotated.sessionId
-          );
-        }
-        const newSession = authenticationSystem.createSessionFromRefresh
-          ? await authenticationSystem.createSessionFromRefresh(rotated.userId, { userAgent: request.headers["user-agent"], sessionId: rotated.sessionId })
-          : null;
-        if (!newSession) {
-          authenticationSystem.refreshTokens.revoke(rotated.token);
-          return sendJSON(response, 503, { success: false, error: "Session renewal is unavailable." });
-        }
-        const bound = authenticationSystem.refreshTokens.bindToSession(
-          rotated.token,
-          rotated.userId,
-          newSession.sessionId
-        );
-        if (!bound) {
-          await authenticationSystem.logout.logout(newSession.token);
-          authenticationSystem.refreshTokens.revoke(rotated.token);
-          return sendJSON(response, 503, { success: false, error: "Session binding could not be completed." });
-        }
-        setSessionCookie(response, newSession.token, secureCookies);
-        setRefreshCookie(response, rotated.token, secureCookies);
-        authenticationSystem.securityAudit?.record({ eventType: "auth.refresh.rotated", userId: rotated.userId });
+        setSessionCookie(response, renewed.session.token, secureCookies);
+        setRefreshCookie(response, renewed.refreshToken, secureCookies);
+        authenticationSystem.securityAudit?.record({
+          eventType: "auth.refresh.rotated",
+          userId: renewed.userId
+        });
+        return sendJSON(response, 200, { success: true, message: "Session renewed." });
         return sendJSON(response, 200, { success: true, message: "Session renewed." });
       }
 
