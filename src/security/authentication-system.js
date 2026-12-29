@@ -173,15 +173,20 @@ export class BalaBaseAuthenticationSystem {
         trustedSessionInterfaces.sessionAdministration;
       this.renewSessionFromRefresh = async (refreshToken, metadata = {}) => {
         const rotated = this.refreshTokens.rotate(refreshToken);
-        const user = this.userStore.getUserById(rotated.userId);
-        if (!user || user.status !== "active") {
-          this.refreshTokens.revokeAllForUser(rotated.userId);
-          const error = new Error("The refresh token is invalid or expired.");
-          error.code = "INVALID_REFRESH_TOKEN";
-          throw error;
-        }
         let session;
         try {
+          // Keep every operation after rotation inside the compensation
+          // boundary. In particular, a user-store outage must not leave the
+          // newly rotated, never-delivered refresh credential usable.
+          const user = await this.userStore.getUserById(rotated.userId);
+          if (!user || user.status !== "active") {
+            await this.refreshTokens.revokeAllForUser(rotated.userId);
+            await this.sessionAdministration.revokeAllSessionsForUser(rotated.userId);
+            const error = new Error("The refresh token is invalid or expired.");
+            error.code = "INVALID_REFRESH_TOKEN";
+            throw error;
+          }
+
           // Revoke the prior access session before creating its replacement.
           // If any later step fails, revoke the newly rotated refresh token so
           // an unreturned credential cannot remain usable.
@@ -192,7 +197,7 @@ export class BalaBaseAuthenticationSystem {
             ...metadata,
             sessionId: rotated.sessionId || undefined
           });
-          const bound = this.refreshTokens.bindToSession(
+          const bound = await this.refreshTokens.bindToSession(
             rotated.token,
             rotated.userId,
             session.sessionId
@@ -202,7 +207,7 @@ export class BalaBaseAuthenticationSystem {
           if (session?.token) {
             try { await rawSessionManager.revokeSession(session.token); } catch {}
           }
-          try { this.refreshTokens.revoke(rotated.token); } catch {}
+          try { await this.refreshTokens.revoke(rotated.token); } catch {}
           throw error;
         }
         return { userId: rotated.userId, refreshToken: rotated.token, session };
