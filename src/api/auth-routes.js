@@ -343,7 +343,22 @@ export function createAuthenticationRoutes(
           clearRefreshCookie(response, secureCookies);
           return sendJSON(response, 401, { success: false, error: "Refresh token is unavailable." });
         }
-        const rotated = authenticationSystem.refreshTokens.rotate(refreshToken);
+        let rotated;
+        try {
+          rotated = authenticationSystem.refreshTokens.rotate(refreshToken);
+        } catch (error) {
+          if (error.code === "REFRESH_TOKEN_REPLAY_DETECTED" && error.userId) {
+            await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(error.userId);
+            authenticationSystem.securityAudit?.record({
+              eventType: "auth.refresh.replay_detected",
+              userId: error.userId,
+              details: { reason: "refresh_token_replay" }
+            });
+            clearSessionCookie(response, secureCookies);
+            clearRefreshCookie(response, secureCookies);
+          }
+          throw error;
+        }
         const priorSessionToken = getCookie(request, getCookieName(secureCookies));
         if (priorSessionToken) {
           try { await authenticationSystem.logout.logout(priorSessionToken); } catch {}
