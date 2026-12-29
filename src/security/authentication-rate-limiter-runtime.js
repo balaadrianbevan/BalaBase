@@ -12,9 +12,16 @@ export async function createAuthenticationRateLimiter({
     }
     const limiter = new PostgreSQLBalaBaseRateLimiter({ pool: postgresPool });
     // Fail startup rather than silently falling back to per-host SQLite.
-    await limiter.initialize();
-    if (!(await limiter.checkConnection())) {
-      throw new Error("The configured PostgreSQL authentication rate-limit database is unavailable.");
+    try {
+      await limiter.initialize();
+      if (!(await limiter.checkConnection())) {
+        throw new Error("The configured PostgreSQL authentication rate-limit database is unavailable.");
+      }
+    } catch (error) {
+      if (closePostgresPool && typeof postgresPool.end === "function") {
+        try { await postgresPool.end(); } catch {}
+      }
+      throw error;
     }
     return Object.freeze({
       provider: "postgresql",
