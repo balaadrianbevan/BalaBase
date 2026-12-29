@@ -13,10 +13,12 @@ import { join } from "node:path";
 import { BalaBaseFileStorage } from "./file-storage.js";
 import { createQuotaEnforcedFileStorage } from "./file-storage-quota-integration.js";
 import { PostgresFileStorageBackupService } from "./postgres-file-storage-backup.js";
+import { PostgresFileOperationWorker } from "./postgres-file-operation-worker.js";
 import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
 } from "./postgres-file-storage.js";
+import {ensurePostgresCommitLedger} from "./postgres-commit-ledger.js";
 
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
 const requireDigest=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -46,6 +48,11 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     const health=await metadata.checkConnection();
     assert.equal(health.connected,true);
     assert.equal(await quota.checkConnection(),true);
+    await ensurePostgresCommitLedger({pool,schemaName});
+    const readWatermark=async()=>Number((await pool.query(
+      `SELECT committed_sequence FROM "${schemaName}"."balabase_recovery_watermark" WHERE singleton_id=1`
+    )).rows[0].committed_sequence);
+    assert.equal(await readWatermark(),0);
 
     const file={
       id:randomUUID(),ownerId:"owner-a",projectId:"project-a",
@@ -54,12 +61,17 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     };
     const inserted=await metadata.insertFile(file);
     assert.equal(inserted.id,file.id);
+    assert.equal(await readWatermark(),1,"file metadata insert must advance the platform commit ledger");
     assert.equal((await metadata.getFile("owner-a","project-a",file.id)).name,"hello.txt");
     assert.equal(await metadata.getFile("owner-b","project-a",file.id),null);
     assert.equal((await metadata.getFileWithStoredName("owner-a","project-a",file.id)).storedName,file.storedName);
     assert.equal((await metadata.listFiles("owner-a","project-a")).length,1);
     assert.deepEqual(await metadata.deleteFile("owner-b","project-a",file.id),{success:false});
-    assert.equal((await metadata.deleteFile("owner-a","project-a",file.id)).success,true);
+    const initialReservation=await quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:20});
+    assert.equal((await quota.commitUpload(initialReservation.reservationId)).success,true);
+    const queuedDelete=await metadata.deleteFile("owner-a","project-a",file.id);
+    assert.equal(queuedDelete.success,true);
+    assert.equal(queuedDelete.cleanupQueued,true);
 
     const localDirectory=await mkdtemp(join(tmpdir(),"balabase-pg-files-"));
     try {
@@ -67,6 +79,18 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
         storagePath:join(localDirectory,"objects"),
         metadataStore:metadata
       });
+      const worker=new PostgresFileOperationWorker({
+        pool,schemaName,deleteStoredObject:storedName=>rawFiles.deleteStoredObject(storedName),quota,
+        pollIntervalMs:60000
+      });
+      try {
+      const initialCleanup=await worker.processBatch();
+      assert.equal(initialCleanup.completed,1);
+      const duplicateRelease=await quota.releaseStorage({
+        ownerId:"owner-a",projectId:"project-a",size:20,operationId:queuedDelete.operationId
+      });
+      assert.equal(duplicateRelease.alreadyReleased,true);
+      assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,0);
       const protectedFiles=createQuotaEnforcedFileStorage({fileStorage:rawFiles,quota});
       const uploaded=await protectedFiles.upload({
         ownerId:"file-owner",projectId:"file-project",filename:"pg-backed.txt",
@@ -77,13 +101,19 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       const downloaded=await protectedFiles.download("file-owner","file-project",uploaded.id);
       assert.equal(downloaded.data.toString(),"PostgreSQL metadata");
       assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,19);
-      assert.equal((await protectedFiles.deleteFile("file-owner","file-project",uploaded.id)).success,true);
+      const deletion=await protectedFiles.deleteFile("file-owner","file-project",uploaded.id);
+      assert.equal(deletion.success,true);
+      assert.equal(deletion.cleanupQueued,true);
       assert.equal(await protectedFiles.getFile("file-owner","file-project",uploaded.id),null);
+      const cleanup=await worker.processBatch();
+      assert.equal(cleanup.completed,1);
       assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,0);
+      } finally { await worker.close(); }
     } finally {
       await rm(localDirectory,{recursive:true,force:true});
     }
 
+    const watermarkBeforeReservations=await readWatermark();
     const attempts=await Promise.allSettled([
       quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
       quota.reserveUpload({ownerId:"owner-a",projectId:"project-a",size:40}),
@@ -91,15 +121,23 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     ]);
     assert.equal(attempts.filter(x=>x.status==="fulfilled").length,2);
     assert.equal(attempts.filter(x=>x.status==="rejected").length,1);
+    assert.equal(await readWatermark(),watermarkBeforeReservations+2,
+      "only successful quota reservations advance the ledger");
     const usage=await quota.getUsage("owner-a","project-a");
     assert.equal(usage.reservedBytes,80);
     assert.equal(usage.reservedFiles,2);
 
     const reservations=attempts.filter(x=>x.status==="fulfilled").map(x=>x.value);
+    const watermarkBeforeCommit=await readWatermark();
     const committed=await quota.commitUpload(reservations[0].reservationId);
     assert.equal(committed.success,true);
+    assert.equal(await readWatermark(),watermarkBeforeCommit+1,
+      "quota commit must advance the ledger atomically");
     assert.equal((await quota.getUsage("owner-a","project-a")).usedBytes,40);
+    const watermarkBeforeCancel=await readWatermark();
     assert.equal((await quota.cancelUpload(reservations[1].reservationId)).success,true);
+    assert.equal(await readWatermark(),watermarkBeforeCancel+1,
+      "quota cancellation must advance the ledger atomically");
     assert.equal((await quota.getUsage("owner-a","project-a")).reservedBytes,0);
 
     const expiryQuota=new PostgresFileStorageQuota({
@@ -133,8 +171,10 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       }
     });
     const snapshot=await backupService.createSnapshot();
+    assert.equal(snapshot.consistency,"repeatable_read_read_only");
+    assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,5);
+    assert.equal(snapshot.snapshot.tables.length,7);
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
     assert.equal(uploadedSnapshot.verified,true);
     const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;

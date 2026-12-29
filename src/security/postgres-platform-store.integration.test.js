@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {Pool} from "pg";
 import {PostgresUserStore,PostgresSessionStore,PostgresProjectStore} from "./postgres-platform-stores.js";
+import {ensurePostgresCommitLedger} from "../storage/postgres-commit-ledger.js";
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
 const enabled=process.env.CI==="true"&&process.env.BALABASE_RUN_POSTGRES_INTEGRATION==="true"&&typeof connectionString==="string"&&connectionString.length>0;
 test("PostgreSQL platform stores pass real-server CRUD, authorization and transaction checks",{skip:enabled?false:"Disposable CI PostgreSQL service is not enabled."},async t=>{
@@ -12,8 +13,12 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  const schemaName="bb_security_"+randomUUID().replaceAll("-","");
  const users=new PostgresUserStore({pool,schemaName}),sessions=new PostgresSessionStore({pool,schemaName}),projects=new PostgresProjectStore({pool,schemaName});
  t.after(async()=>{try{await pool.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`);}finally{users.close();sessions.close();projects.close();await pool.end();}});
+ await ensurePostgresCommitLedger({pool,schemaName});
+ const readWatermark=async()=>Number((await pool.query(`SELECT committed_sequence FROM "${schemaName}"."balabase_recovery_watermark" WHERE singleton_id=1`)).rows[0].committed_sequence);
  const passwordHash="balabase-scrypt-v1$"+"a".repeat(32)+"$"+"b".repeat(128);
+ assert.equal(await readWatermark(),0);
  const user=await users.createUser({email:"Owner@Example.test",passwordHash});
+ assert.equal(await readWatermark(),1,"user creation must advance the shared commit ledger");
  assert.equal(typeof user.createdAt,"number");assert.equal(user.emailVerified,false);
  assert.equal((await users.getUserByEmail("owner@example.test")).id,user.id);
  assert.equal((await users.getCredentialByEmail("OWNER@example.test")).password_hash,passwordHash);
@@ -23,10 +28,12 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  await users.updatePasswordHash(user.id,"balabase-scrypt-v1$"+"c".repeat(32)+"$"+"d".repeat(128));
  const tokenHash="e".repeat(64);
  await sessions.create(tokenHash,{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
+ assert.equal(await readWatermark(),5,"user mutations and session creation must all be tracked");
  assert.equal((await sessions.get(tokenHash)).userId,user.id);assert.equal(await sessions.delete(tokenHash),true);assert.equal(await sessions.get(tokenHash),null);
  await sessions.create("f".repeat(64),{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
  await sessions.deleteAllForUser(user.id);assert.equal(await sessions.get("f".repeat(64)),null);
  const project=await projects.createProject({name:"Recovery test",ownerUserId:user.id});
+ assert.equal(await readWatermark(),9,"project creation must advance the same platform ledger");
  assert.equal(typeof project.created_at,"number");assert.equal((await projects.getProject(project.id)).owner_user_id,user.id);
  const member=await users.createUser({email:"member@example.test",passwordHash});
  assert.equal((await projects.addMember(project.id,user.id,member.id,"viewer")).role,"viewer");
@@ -47,7 +54,10 @@ test("PostgreSQL platform stores pass real-server CRUD, authorization and transa
  await projects.addMember(cascadeProject.id,user.id,member.id,"viewer");
  const cascadeToken="9".repeat(64);
  await sessions.create(cascadeToken,{userId:user.id,createdAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()});
+ const watermarkBeforeCascade=await readWatermark();
  assert.equal(await users.deleteUser(user.id),true);
+ assert.equal(await readWatermark(),watermarkBeforeCascade+1,
+  "account deletion and cascading session/project cleanup must share one tracked transaction");
  assert.equal(await sessions.get(cascadeToken),null);
  assert.equal(await projects.getProject(cascadeProject.id),null);
  assert.equal(await projects.getMember(cascadeProject.id,member.id),null);

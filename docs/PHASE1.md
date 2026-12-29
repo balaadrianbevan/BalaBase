@@ -169,3 +169,86 @@ This section supersedes earlier candidate-specific statements above where they c
 - [ ] After all gates are satisfied, rerun full CI, CodeQL, exact-SHA staging and authenticated E2E on the final head; only then consider merge under the project owner's explicit release authorization.
 
 **Acceptance decision:** Phase 1 is not production-accepted until the remaining gates above are evidenced. No restore drill, durable-storage validation, or comprehensive independent audit is claimed as completed.
+
+
+## Gate 5 implementation note — PostgreSQL core write watermark
+
+The Stage 5 candidate adds a PostgreSQL committed-write sequence to the core
+PostgresStorageAdapter. Each adapter-managed write transaction advances the
+sequence in the same database transaction as its application changes. Nested
+writes in one outer transaction produce one increment, and rollback reverts both
+application changes and the watermark. The real-server integration test checks
+these properties against the disposable CI PostgreSQL service.
+
+**Scope limitation:** this is only a core-adapter watermark. It does not yet cover
+authentication, sessions, projects, file metadata, quotas, migration audit, or
+remote file objects. It does not prove platform-wide RPO, provider-level durable
+storage, or Gate 5 completion. PostgreSQL runtime activation remains fail-closed.
+
+
+## Gate 5 recovery evidence update — 2026-12-29
+
+This section records the latest verified recovery work and supersedes earlier
+claims where they differ. PR #8 remains open, draft, and unmerged.
+
+### Implemented on the PR #8 candidate
+
+- PostgreSQL file deletion now records a durable cleanup operation in the same
+  transaction that removes file metadata.
+- A server-wired worker claims cleanup operations with fenced leases, retries
+  failures with backoff, removes stored bytes, and performs idempotent quota
+  release. Upload rollback records whether quota release is appropriate.
+- PostgreSQL file-store backups now include the deletion outbox and quota
+  release ledger, so pending cleanup work survives an isolated metadata restore.
+- Worker, quota rollback, PostgreSQL integration, and backup tests were added
+  to the registered `npm test` chain.
+- Database Tests run [#52386330686](https://github.com/balaadrianbevan/BalaBase/actions/runs/52386330686)
+  and CodeQL run [#52386330813](https://github.com/balaadrianbevan/BalaBase/actions/runs/52386330813)
+  passed on candidate commit
+  `e9a354477698529a8c19080dca1936546826dfa2`.
+
+### Latest isolated remote restore drill
+
+The read-only Tigris restore drill run
+[#52386321919](https://github.com/balaadrianbevan/BalaBase/actions/runs/52386321919)
+completed successfully on candidate commit
+`e9a354477698529a8c19080dca1936546826dfa2`.
+
+- All seven registered SQLite database targets were downloaded and restored
+  into isolated runner paths.
+- The paired file snapshot and file bytes passed integrity verification.
+- The isolated BalaBase service started and restarted successfully; health was
+  operational and the unauthenticated authentication boundary returned HTTP
+  401.
+- Measured isolated-runner startup was 0.509 seconds, restart was 0.261 seconds,
+  and drill recovery time was 0.05 minutes.
+- The backup-age proxy was 59.887 minutes against the 15-minute target, so
+  backup freshness **failed**.
+- The restored core committed-write watermark was sequence 0 with no commit
+  timestamp. True committed-write RPO remains **unmeasured**.
+- The measured isolated-runner recovery duration is not a production RTO
+  proof. The report explicitly records `productionRtoProven: false`.
+- No PostgreSQL file-store snapshot was present in this backup set; that
+  optional PostgreSQL restore path was not exercised.
+- The drill used only remote list/read operations and did not modify live
+  staging or perform cutover.
+
+### Infrastructure blockers and acceptance decision
+
+The connected Render staging service remains on the Free plan and uses
+ephemeral local storage. No Render PostgreSQL instance is configured. The
+service is still deployed from
+`fix/phase1-measured-recovery-slo` at commit
+`5c0e533ac1e250adbd501241a34ac886858d7654`; PR #8 has not been deployed.
+The service does not set `BALABASE_FILE_CONTENT_STORAGE_PROVIDER`, so the
+server defaults active file bytes to local storage. It also does not set
+`BALABASE_BACKUP_INTERVAL_MS`, so the code's default backup interval is
+24 hours. No paid storage, database, disk, or service was created or enabled.
+
+**Gate 5 is not passed.** The remaining mandatory evidence is: persistent
+active storage for the full platform, backup freshness within 15 minutes,
+a non-zero platform-wide committed-write watermark and true measured RPO,
+and a replacement-host recovery drill on durable storage proving RTO within
+60 minutes. The independent security review also remains pending. Do not
+treat the isolated GitHub runner's successful restore as proof of durable
+host replacement or production recovery.

@@ -1,0 +1,52 @@
+# Gate 5 — committed-write watermark
+
+## Purpose
+A recovery-point measurement needs a monotonically increasing record of committed
+application writes. The watermark must be changed in the same database transaction
+as application data so rollback cannot leave a false commit record and a committed
+write cannot omit its watermark update.
+
+## Current implementation scope
+A shared PostgreSQL commit ledger creates one watermark row per configured schema.
+The core adapter and the PostgreSQL user, session, project, file-metadata,
+file-quota, and migration-recovery-audit stores advance the same sequence for
+successful write transactions. Each increment occurs on the same checked-out
+PostgreSQL client and in the same transaction as the store changes, with a
+transaction ID and database-generated timestamp. Rollback reverts both the
+application changes and the watermark update.
+
+## Explicit exclusions
+This implementation does not yet cover remote object-store bytes or prove that
+all runtime writes are routed through these PostgreSQL stores. It is not yet
+evidence of provider-level durability or a measured platform-wide RPO.
+
+## Required next work
+1. Route every platform write store through a shared transactional commit ledger,
+   or implement an atomic per-store ledger with a reliable global aggregation protocol.
+2. Include file-object writes and deletes in the same recoverable commit protocol.
+3. Capture watermark values in consistent backup manifests.
+4. Restore and compare watermarks in isolated recovery drills.
+5. Measure actual committed-write loss and wall-clock recovery time.
+
+Do not activate PostgreSQL runtime or mark Gate 5 passed until every platform store,
+file bytes, backups, restoration, provider durability, and measured RPO/RTO are
+verified.
+
+
+## Verification coverage
+
+The disposable PostgreSQL integration suite exercises the ledger across core
+database writes, user/session/project changes, file metadata, quota reservations,
+quota commits/cancellations, and migration recovery audit appends. Dedicated
+unit tests cover transaction ordering, rollback, missing watermark-row failure,
+schema validation, and client release. These are implementation tests only;
+they do not establish runtime routing, object-store durability, platform-wide
+backup consistency, measured RPO, or measured RTO.
+
+## File metadata backup consistency
+
+The PostgreSQL file metadata/quota snapshot now executes all five table reads on one
+checked-out client inside `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`.
+The resulting snapshot labels this consistency mode explicitly. This establishes a
+single PostgreSQL MVCC view for those five tables; it does not include remote file
+object bytes and does not establish platform-wide atomicity across separate databases.

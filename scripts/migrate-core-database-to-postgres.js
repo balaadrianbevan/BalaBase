@@ -72,7 +72,14 @@ export async function migrateCoreDatabase({
   }
   const w=watermarks[0];
   await client.query(`INSERT INTO ${table("balabase_recovery_watermark")}(singleton_id,committed_sequence,last_transaction_id,committed_at)
-   VALUES(1,$1,$2,$3) ON CONFLICT(singleton_id) DO NOTHING`,
+   VALUES(1,$1,$2,$3)
+   ON CONFLICT(singleton_id) DO UPDATE SET
+    committed_sequence=EXCLUDED.committed_sequence,
+    last_transaction_id=EXCLUDED.last_transaction_id,
+    committed_at=EXCLUDED.committed_at
+   WHERE ${table("balabase_recovery_watermark")}.committed_sequence=0
+    AND ${table("balabase_recovery_watermark")}.last_transaction_id IS NULL
+    AND ${table("balabase_recovery_watermark")}.committed_at IS NULL`,
    [w.committed_sequence,w.last_transaction_id,w.committed_at]);
   const target=(await client.query(`SELECT * FROM ${table("balabase_recovery_watermark")} WHERE singleton_id=1`)).rows[0];
   verify(target&&sameNumber(target.committed_sequence,w.committed_sequence)&&target.last_transaction_id===(w.last_transaction_id??null)&&sameTime(target.committed_at,w.committed_at),"watermark","1");

@@ -107,13 +107,15 @@ async function rollbackUploadedFile(
   fileStorage,
   ownerId,
   projectId,
-  fileId
+  fileId,
+  releaseQuota
 ) {
   try {
     const result = await fileStorage.deleteFile(
       ownerId,
       projectId,
-      fileId
+      fileId,
+      { releaseQuota }
     );
 
     if (result?.success !== true) {
@@ -212,21 +214,25 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             // Remove a stored file if quota commitment
             // or upload finalization fails.
 
+            // Cancel an uncommitted reservation before queueing rollback.
+            // The outbox must not release used quota when only reserved quota existed.
+            let reservationCancelled = false;
+            try {
+              await cancelReservation(quota, reservationId);
+              reservationCancelled = true;
+            } catch (cleanupError) {
+              if (!uploadedFile?.id) throw cleanupError;
+            }
+
             if (uploadedFile?.id) {
               await rollbackUploadedFile(
                 target,
                 input.ownerId,
                 input.projectId,
-                uploadedFile.id
+                uploadedFile.id,
+                !reservationCancelled
               );
             }
-
-            // Always attempt reservation cleanup.
-
-            await cancelReservation(
-              quota,
-              reservationId
-            );
 
             throw new FileStorageQuotaIntegrationError(
               "File upload could not be completed.",
@@ -269,7 +275,7 @@ export function createQuotaEnforcedFileStorage(options = {}) {
             return result;
           }
 
-          if (existingFile) {
+          if (existingFile && result.cleanupQueued !== true) {
             if (
               !Number.isSafeInteger(existingFile.size) ||
               existingFile.size < 1

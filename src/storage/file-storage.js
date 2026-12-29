@@ -210,27 +210,30 @@ export class BalaBaseFileStorage {
 
     const now = new Date().toISOString();
 
-    await mkdir(this.storagePath, {
-      recursive: true,
-      mode: 0o700
-    });
-
     let fileWritten = false;
     let remoteObjectWritten = false;
     const normalizedContentType = this.validateContentType(contentType);
 
     try {
-      await writeFile(temporaryPath, data, {
-        flag: "wx",
-        mode: 0o600
-      });
-
-      await rename(temporaryPath, finalPath);
-      fileWritten = true;
-
       if (this.contentStore) {
-        await this.contentStore.putObject({ storedName, body: data, contentType: normalizedContentType });
+        // Remote content is authoritative; do not depend on ephemeral local disk.
+        await this.contentStore.putObject({
+          storedName,
+          body: data,
+          contentType: normalizedContentType
+        });
         remoteObjectWritten = true;
+      } else {
+        await mkdir(this.storagePath, {
+          recursive: true,
+          mode: 0o700
+        });
+        await writeFile(temporaryPath, data, {
+          flag: "wx",
+          mode: 0o600
+        });
+        await rename(temporaryPath, finalPath);
+        fileWritten = true;
       }
 
       if (this.metadataStore) {
@@ -338,7 +341,7 @@ export class BalaBaseFileStorage {
     };
   }
 
-  async deleteFile(ownerId, projectId, fileId) {
+  async deleteFile(ownerId, projectId, fileId, options = {}) {
     ownerId = this.validateId(ownerId, "owner ID");
     projectId = this.validateId(projectId, "project ID");
     fileId = this.validateId(fileId, "file ID");
@@ -357,8 +360,10 @@ export class BalaBaseFileStorage {
     // Remove the metadata reference first. If remote deletion then fails,
     // the object is an unreferenced orphan rather than a broken live record.
     if (this.metadataStore) {
-      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId);
+      const result = await this.metadataStore.deleteFile(ownerId, projectId, fileId, options);
       if (!result.success) throw new Error("File metadata changed during deletion.");
+      if (result.cleanupQueued === true) return result;
+      throw new Error("PostgreSQL file deletion was not durably queued.");
     } else {
       this.database.prepare(`
         DELETE FROM stored_files
@@ -366,13 +371,21 @@ export class BalaBaseFileStorage {
       `).run(fileId, ownerId, projectId);
     }
 
-    if (this.contentStore) await this.contentStore.deleteObject({ storedName });
-    const path = this.getStoredPath(storedName);
-    await unlink(path).catch(error => {
-      if (error.code !== "ENOENT") throw error;
-    });
+    await this.deleteStoredObject(storedName);
 
     return { success: true };
+  }
+
+  async deleteStoredObject(storedName) {
+    if(typeof storedName!=="string"||!STORED_FILENAME_PATTERN.test(storedName))
+      throw new Error("Invalid stored file name.");
+    if(this.contentStore) {
+      await this.contentStore.deleteObject({storedName});
+      return {success:true};
+    }
+    const path=this.getStoredPath(storedName);
+    await unlink(path).catch(error=>{if(error.code!=="ENOENT")throw error;});
+    return {success:true};
   }
 
   checkConnection() {

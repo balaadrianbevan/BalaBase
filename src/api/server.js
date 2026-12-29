@@ -86,6 +86,7 @@ import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
 } from "../storage/postgres-file-storage.js";
+import { PostgresFileOperationWorker } from "../storage/postgres-file-operation-worker.js";
 
 import {
   createQuotaEnforcedFileStorage
@@ -415,6 +416,25 @@ const fileStorageQuota =
         databasePath: FILE_QUOTAS_DATABASE_PATH
       });
 
+const fileOperationWorker = postgresFilePool
+  ? new PostgresFileOperationWorker({
+      pool: postgresFilePool,
+      schemaName: postgresSchemaName,
+      deleteStoredObject: storedName => rawFileStorage.deleteStoredObject(storedName),
+      quota: fileStorageQuota
+    })
+  : null;
+
+if (fileOperationWorker) {
+  // Initialize the durable outbox and quota idempotency ledger before polling.
+  await postgresFileMetadataStore.ensureSchema();
+  await fileStorageQuota.ensureSchema();
+  fileOperationWorker.onError = error => {
+    console.error("BalaBase file operation worker error:", error.message);
+  };
+  fileOperationWorker.start();
+}
+
 const fileStorage =
   createQuotaEnforcedFileStorage({
     fileStorage: rawFileStorage,
@@ -587,7 +607,8 @@ if (remoteRestoreEnabled) {
 const fileStorageBackupService = new DatabaseFileStorageBackupService({
   storagePath: FILES_STORAGE_PATH,
   backupDirectory:
-    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups"
+    process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+  contentStore: fileContentStorage
 });
 
 // A private, quota-accounted fixture makes staging prove a non-empty file
@@ -674,7 +695,7 @@ const databaseBackupTargets = [
     adapter: { database: rawFileStorage.database },
     sourcePath: FILES_DATABASE_PATH,
     afterBackup: async ({ backup, manifestEntry, retainedEntries }) => {
-      const snapshot = fileStorageBackupService.createSnapshot({
+      const snapshot = await fileStorageBackupService.createSnapshot({
         databaseBackupPath: backup.backupPath,
         databaseBackupSha256: backup.sha256,
         snapshotId: manifestEntry.id
@@ -1268,6 +1289,7 @@ async function shutdown(signal) {
      */
 
     const services = [
+      ["File operation worker", () => fileOperationWorker?.close()],
       [
         "Platform restore runtime",
         () => platformRestoreServerRegistration.close()

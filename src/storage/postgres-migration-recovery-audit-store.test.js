@@ -3,21 +3,23 @@ import assert from "node:assert/strict";
 import {PostgresDatabaseShardMigrationRecoveryAuditStore} from "./postgres-migration-recovery-audit-store.js";
 function fakePool(){
  const calls=[];
- return {calls,query:async(sql,values=[])=>{
+ const query=async(sql,values=[])=>{
   calls.push({sql,values});
   if(sql.includes("INSERT INTO")&&sql.includes("database_shard_migration_recovery_audit"))return {rows:[],rowCount:1};
   if(sql.includes("SELECT COUNT(*)"))return {rows:[{total:"2"}],rowCount:1};
   if(sql.includes("SELECT *")&&sql.includes("database_shard_migration_recovery_audit"))return {rows:[],rowCount:0};
   return {rows:[],rowCount:1};
- }};
+ };
+ return {calls,query,connect:async()=>({query,release(){}})};
 }
 test("Postgres audit store validates schema and uses append-only SQL",async()=>{
  const p=fakePool(),s=new PostgresDatabaseShardMigrationRecoveryAuditStore({pool:p});
  const result=await s.write({actorUserId:"actor",projectId:"project",resourceId:"migration",eventType:"DATABASE_SHARD_MIGRATION_PLAN",permission:"migration:plan",decision:"AUTHORIZED",metadata:{traceId:"trace-1"}});
  assert.equal(result,null);
- const insert=p.calls.find(x=>x.sql.includes("INSERT INTO"));
+ const insert=p.calls.find(x=>x.sql.includes("INSERT INTO")&&x.sql.includes("database_shard_migration_recovery_audit"));
  assert.ok(insert);assert.equal(insert.values[1],"actor");assert.equal(JSON.parse(insert.values[9]).traceId,"trace-1");
  assert.ok(p.calls.some(x=>x.sql.includes("BEFORE UPDATE OR DELETE")));
+ assert.ok(p.calls.some(x=>x.sql.includes("CREATE TABLE IF NOT EXISTS")&&x.sql.includes("balabase_recovery_watermark")));
  assert.equal(await s.countByProject("actor","project"),2);
  assert.equal(await s.checkConnection(),true);
 });

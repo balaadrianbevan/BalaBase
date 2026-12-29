@@ -16,6 +16,7 @@ function createFakePool() {
   const poolCalls = [];
   const clientCalls = [];
   let ended = false;
+  let watermarkSequence = 0;
 
   function resultFor(sql) {
     if (sql.includes("SHOW fsync")) {
@@ -28,6 +29,13 @@ function createFakePool() {
 
     if (sql.includes("SELECT 1 AS connected")) {
       return { rows: [{ connected: 1 }], rowCount: 1 };
+    }
+    if (sql.includes("UPDATE") && sql.includes("balabase_recovery_watermark")) {
+      watermarkSequence++;
+      return { rows: [{ committed_sequence: String(watermarkSequence) }], rowCount: 1 };
+    }
+    if (sql.includes("SELECT committed_sequence") && sql.includes("balabase_recovery_watermark")) {
+      return { rows: [{ committed_sequence: String(watermarkSequence), last_transaction_id: null, committed_at: null }], rowCount: 1 };
     }
 
     if (sql.includes("INSERT INTO") && sql.includes("database_collections")) {
@@ -293,5 +301,44 @@ test("13. scopes record reads by user, project, and collection", async () => {
     "collection-1"
   ]);
 
+  await adapter.close();
+});
+
+test("14. advances a committed-write watermark for a successful write", async () => {
+  const fake = createFakePool();
+  const adapter = new PostgresStorageAdapter({ pool: fake.pool });
+  await adapter.createCollection("user-1", "project-1", { name: "watermark-fixture", fields: [] });
+  const update = fake.clientCalls.find(call => call.sql.includes("UPDATE") && call.sql.includes("balabase_recovery_watermark"));
+  assert.ok(update);
+  assert.ok(fake.clientCalls.findIndex(call => call.sql.includes("balabase_recovery_watermark")) < fake.clientCalls.findIndex(call => call.sql === "COMMIT"));
+  await adapter.close();
+});
+
+test("15. coalesces nested writes into one watermark increment", async () => {
+  const fake = createFakePool();
+  const adapter = new PostgresStorageAdapter({ pool: fake.pool });
+  await adapter.runInTransaction(async () => {
+    await adapter.createCollection("user-1", "project-1", { name: "first-write", fields: [] });
+    await adapter.createCollection("user-1", "project-1", { name: "second-write", fields: [] });
+  });
+  assert.equal(fake.clientCalls.filter(call => call.sql.includes("UPDATE") && call.sql.includes("balabase_recovery_watermark")).length, 1);
+  await adapter.close();
+});
+
+test("16. does not advance the watermark when a transaction rolls back", async () => {
+  const fake = createFakePool();
+  const adapter = new PostgresStorageAdapter({ pool: fake.pool });
+  await assert.rejects(() => adapter.runInTransaction(async () => {
+    await adapter.createCollection("user-1", "project-1", { name: "rolled-back", fields: [] });
+    throw new Error("force rollback");
+  }), /force rollback/);
+  assert.equal(fake.clientCalls.some(call => call.sql.includes("UPDATE") && call.sql.includes("balabase_recovery_watermark")), false);
+  await adapter.close();
+});
+
+test("17. exposes the current committed-write watermark", async () => {
+  const fake = createFakePool();
+  const adapter = new PostgresStorageAdapter({ pool: fake.pool });
+  assert.deepEqual(await adapter.readCommittedWriteWatermark(), { sequence: 0, lastTransactionId: null, committedAt: null });
   await adapter.close();
 });

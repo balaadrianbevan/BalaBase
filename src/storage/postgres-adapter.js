@@ -219,6 +219,21 @@ export class PostgresStorageAdapter extends StorageInterface {
         collection_id
       )
     `);
+
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ${this.schemaSql}."balabase_recovery_watermark" (
+        singleton_id SMALLINT PRIMARY KEY CHECK (singleton_id = 1),
+        committed_sequence BIGINT NOT NULL CHECK (committed_sequence >= 0),
+        last_transaction_id TEXT,
+        committed_at TIMESTAMPTZ
+      )
+    `);
+    await this.pool.query(`
+      INSERT INTO ${this.schemaSql}."balabase_recovery_watermark"
+        (singleton_id, committed_sequence, last_transaction_id, committed_at)
+      VALUES (1, 0, NULL, NULL)
+      ON CONFLICT (singleton_id) DO NOTHING
+    `);
   }
 
   async query(text, values = []) {
@@ -241,10 +256,11 @@ export class PostgresStorageAdapter extends StorageInterface {
     const active = transactionContext.getStore();
 
     if (active?.adapter === this) {
+      active.state.hasWrites = true;
       return callback();
     }
 
-    return this.runInTransaction(callback);
+    return this.runInTransaction(callback, { trackCommittedWrite: true });
   }
 
   mapCollection(row) {
@@ -627,7 +643,8 @@ export class PostgresStorageAdapter extends StorageInterface {
     const context = Object.freeze({
       adapter: this,
       client,
-      transactionId: randomUUID()
+      transactionId: randomUUID(),
+      state: { hasWrites: options.trackCommittedWrite === true }
     });
 
     let began = false;
@@ -644,6 +661,23 @@ export class PostgresStorageAdapter extends StorageInterface {
         context,
         () => callback(context)
       );
+
+      if (context.state.hasWrites) {
+        const watermark = await client.query(`
+          UPDATE ${this.schemaSql}."balabase_recovery_watermark"
+          SET committed_sequence = committed_sequence + 1,
+              last_transaction_id = $1,
+              committed_at = clock_timestamp()
+          WHERE singleton_id = 1
+          RETURNING committed_sequence
+        `, [context.transactionId]);
+        if (watermark.rowCount !== 1) {
+          throw new PostgresStorageAdapterError(
+            "The committed-write watermark could not be advanced.",
+            "COMMITTED_WRITE_WATERMARK_FAILED"
+          );
+        }
+      }
 
       await client.query("COMMIT");
       began = false;
@@ -668,6 +702,34 @@ export class PostgresStorageAdapter extends StorageInterface {
     } finally {
       client.release(releaseError);
     }
+  }
+
+  async readCommittedWriteWatermark() {
+    await this.ensureReady();
+    const result = await this.query(`
+      SELECT committed_sequence, last_transaction_id, committed_at
+      FROM ${this.schemaSql}."balabase_recovery_watermark"
+      WHERE singleton_id = 1
+    `);
+    const row = result.rows[0];
+    if (!row) {
+      throw new PostgresStorageAdapterError(
+        "The committed-write watermark row is missing.",
+        "COMMITTED_WRITE_WATERMARK_MISSING"
+      );
+    }
+    const sequence = Number(row.committed_sequence);
+    if (!Number.isSafeInteger(sequence) || sequence < 0) {
+      throw new PostgresStorageAdapterError(
+        "The committed-write watermark sequence is invalid.",
+        "COMMITTED_WRITE_WATERMARK_INVALID"
+      );
+    }
+    return Object.freeze({
+      sequence,
+      lastTransactionId: row.last_transaction_id ?? null,
+      committedAt: row.committed_at ? new Date(row.committed_at).toISOString() : null
+    });
   }
 
   async checkConnection() {

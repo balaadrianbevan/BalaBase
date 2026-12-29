@@ -5,6 +5,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { randomUUID } from "node:crypto";
+import { runPostgresWriteTransaction } from "./postgres-commit-ledger.js";
 
 export const DEFAULT_FILE_STORAGE_QUOTA = Object.freeze({
   maxBytes: 100 * 1024 * 1024, maxFiles: 1000
@@ -68,27 +69,17 @@ class PostgresStoreBase {
   }
   async transaction(callback, ownerId) {
     await this.ensureSchema();
-    const client = await this.pool.connect();
-    let began = false, releaseError;
-    try {
-      await client.query("BEGIN"); began = true;
-      if (ownerId) {
-        // Serialize all quota mutations for an owner, including absent-row creation.
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ownerId]);
-      }
-      const result = await callback(client);
-      await client.query("COMMIT"); began = false;
-      return result;
-    } catch (error) {
-      if (began) {
-        try { await client.query("ROLLBACK"); }
-        catch (rollbackError) {
-          releaseError = rollbackError;
-          throw new AggregateError([error, rollbackError], "Storage transaction and rollback failed.");
+    return runPostgresWriteTransaction({
+      pool: this.pool,
+      schemaName: this.schemaName,
+      callback: async client => {
+        if (ownerId) {
+          // Serialize all quota mutations for an owner, including absent-row creation.
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ownerId]);
         }
-      } else releaseError = error;
-      throw error;
-    } finally { client.release(releaseError); }
+        return callback(client);
+      }
+    });
   }
   async close() { this.closed = true; /* Shared pool lifecycle belongs to server composition. */ }
 }
@@ -107,16 +98,34 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       ON ${this.schema}."stored_files"(owner_id, project_id, created_at DESC)`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_stored_files_owner
       ON ${this.schema}."stored_files"(owner_id)`);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ${this.schema}."file_operation_outbox" (
+        id TEXT PRIMARY KEY, operation_type TEXT NOT NULL CHECK(operation_type='delete_file'),
+        owner_id TEXT NOT NULL, project_id TEXT NOT NULL, file_id TEXT NOT NULL,
+        stored_name TEXT NOT NULL, size BIGINT NOT NULL CHECK(size>0),
+        release_quota BOOLEAN NOT NULL DEFAULT TRUE,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','completed')),
+        attempts INTEGER NOT NULL DEFAULT 0, available_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        lease_until TIMESTAMPTZ, lease_token TEXT, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        completed_at TIMESTAMPTZ
+      )`);
+    await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
+      ADD COLUMN IF NOT EXISTS lease_token TEXT`);
+    await this.pool.query(`ALTER TABLE ${this.schema}."file_operation_outbox"
+      ADD COLUMN IF NOT EXISTS release_quota BOOLEAN NOT NULL DEFAULT TRUE`);
+    await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_operation_outbox_ready
+      ON ${this.schema}."file_operation_outbox"(status,available_at,lease_until)`);
   }
   async insertFile(file) {
-    await this.ensureSchema();
-    const result = await this.pool.query(`
-      INSERT INTO ${this.schema}."stored_files"
-      (id, owner_id, project_id, original_name, stored_name, content_type, size, created_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
-    `, [file.id, validId(file.ownerId,"owner ID"), validId(file.projectId,"project ID"),
-      file.originalName, file.storedName, file.contentType, file.size, file.createdAt]);
-    return mapFile(result.rows[0]);
+    return this.transaction(async client => {
+      const result = await client.query(`
+        INSERT INTO ${this.schema}."stored_files"
+        (id, owner_id, project_id, original_name, stored_name, content_type, size, created_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
+      `, [file.id, validId(file.ownerId,"owner ID"), validId(file.projectId,"project ID"),
+        file.originalName, file.storedName, file.contentType, file.size, file.createdAt]);
+      return mapFile(result.rows[0]);
+    });
   }
   async getFile(ownerId, projectId, fileId) {
     await this.ensureSchema();
@@ -140,13 +149,22 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
     [validId(ownerId,"owner ID"),validId(projectId,"project ID")]);
     return result.rows.map(mapFile);
   }
-  async deleteFile(ownerId, projectId, fileId) {
+  async deleteFile(ownerId, projectId, fileId, {releaseQuota=true}={}) {
+    if(typeof releaseQuota!=="boolean") throw new TypeError("releaseQuota must be a boolean.");
     await this.ensureSchema();
     return this.transaction(async client => {
       const result = await client.query(`DELETE FROM ${this.schema}."stored_files"
-        WHERE id=$1 AND owner_id=$2 AND project_id=$3 RETURNING stored_name`,
+        WHERE id=$1 AND owner_id=$2 AND project_id=$3
+        RETURNING id,owner_id,project_id,stored_name,size`,
       [validId(fileId,"file ID"),validId(ownerId,"owner ID"),validId(projectId,"project ID")]);
-      return result.rows[0] ? { success:true, storedName:result.rows[0].stored_name } : { success:false };
+      const row=result.rows[0];
+      if(!row) return {success:false};
+      const operationId=randomUUID();
+      await client.query(`INSERT INTO ${this.schema}."file_operation_outbox"
+        (id,operation_type,owner_id,project_id,file_id,stored_name,size,release_quota)
+        VALUES($1,'delete_file',$2,$3,$4,$5,$6,$7)`,
+      [operationId,row.owner_id,row.project_id,row.id,row.stored_name,Number(row.size),releaseQuota]);
+      return {success:true,operationId,cleanupQueued:true,storedName:row.stored_name,size:Number(row.size)};
     });
   }
   async checkConnection() {
@@ -181,6 +199,10 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       CREATE TABLE IF NOT EXISTS ${this.schema}."owner_file_quotas"(
         owner_id TEXT PRIMARY KEY, max_bytes BIGINT NOT NULL, max_files BIGINT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL)`);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ${this.schema}."file_quota_releases"(
+        operation_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        released_bytes BIGINT NOT NULL CHECK(released_bytes>0), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS ${this.schema}."file_upload_reservations"(
         id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
@@ -338,10 +360,25 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
     },f.owner_id);
   }
   async releaseStorage(options,projectId,size) {
-    let ownerId;if(options&&typeof options==="object"){({ownerId,projectId,size}=options);}else ownerId=options;
+    let ownerId,operationId;
+    if(options&&typeof options==="object"){({ownerId,projectId,size,operationId}=options);}else ownerId=options;
     ownerId=validId(ownerId,"owner ID");projectId=validId(projectId,"project ID");size=safeSize(size);
+    if(typeof operationId!=="string"||!operationId.trim())
+      throw new FileStorageQuotaError("An idempotency operation ID is required.","INVALID_RELEASE_OPERATION");
+    operationId=validId(operationId,"release operation ID");
     return this.transaction(async c=>{
       await this.ensureUsage(c,ownerId,projectId);
+      const inserted=await c.query(`INSERT INTO ${this.schema}."file_quota_releases"
+        (operation_id,owner_id,project_id,released_bytes) VALUES($1,$2,$3,$4)
+        ON CONFLICT(operation_id) DO NOTHING RETURNING operation_id`,
+      [operationId,ownerId,projectId,size]);
+      if(inserted.rowCount===0) {
+        const prior=(await c.query(`SELECT owner_id,project_id,released_bytes
+          FROM ${this.schema}."file_quota_releases" WHERE operation_id=$1`,[operationId])).rows[0];
+        if(!prior||prior.owner_id!==ownerId||prior.project_id!==projectId||Number(prior.released_bytes)!==size)
+          throw new FileStorageQuotaError("Release operation ID was reused with different details.","RELEASE_OPERATION_CONFLICT");
+        return {success:true,alreadyReleased:true,releasedBytes:size};
+      }
       const r=await c.query(`UPDATE ${this.schema}."project_file_usage" SET used_bytes=used_bytes-$1,
         used_files=used_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3
         AND used_bytes>=$1 AND used_files>=1`,[size,ownerId,projectId]);

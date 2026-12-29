@@ -61,9 +61,13 @@ export class DatabaseFileStorageBackupService {
     }
     this.storagePath = resolve(options.storagePath);
     this.backupDirectory = resolve(options.backupDirectory);
+    this.contentStore = options.contentStore ?? null;
+    if (this.contentStore && typeof this.contentStore.getObject !== "function") {
+      throw new TypeError("contentStore must provide getObject when configured.");
+    }
   }
 
-  createSnapshot(options = {}) {
+  async createSnapshot(options = {}) {
     if (typeof options.databaseBackupPath !== "string" || !options.databaseBackupPath.trim()) {
       throw new TypeError("A verified database backup path is required.");
     }
@@ -118,18 +122,34 @@ export class DatabaseFileStorageBackupService {
           throw new Error("File metadata contains an invalid file size.");
         }
 
-        const sourcePath = resolve(this.storagePath, row.stored_name);
         const destinationPath = resolve(snapshotDirectory, row.stored_name);
-        if (!inside(this.storagePath, sourcePath) || !inside(snapshotDirectory, destinationPath)) {
-          throw new Error("A stored file path escaped its configured directory.");
+        if (!inside(snapshotDirectory, destinationPath)) {
+          throw new Error("A snapshot file path escaped its configured directory.");
         }
 
-        const sourceInfo = regularFile(sourcePath, "Stored file");
-        if (sourceInfo.size !== Number(row.size)) {
-          throw new Error(`Stored file size does not match metadata: ${row.stored_name}`);
+        if (this.contentStore) {
+          const remoteBytes = await this.contentStore.getObject({
+            storedName: row.stored_name
+          });
+          if (!Buffer.isBuffer(remoteBytes) || remoteBytes.length !== Number(row.size)) {
+            throw new Error(`Remote stored file size does not match metadata: ${row.stored_name}`);
+          }
+          writeFileSync(destinationPath, remoteBytes, {
+            flag: "wx",
+            mode: 0o600
+          });
+        } else {
+          const sourcePath = resolve(this.storagePath, row.stored_name);
+          if (!inside(this.storagePath, sourcePath)) {
+            throw new Error("A stored file path escaped its configured directory.");
+          }
+          const sourceInfo = regularFile(sourcePath, "Stored file");
+          if (sourceInfo.size !== Number(row.size)) {
+            throw new Error(`Stored file size does not match metadata: ${row.stored_name}`);
+          }
+          copyFileSync(sourcePath, destinationPath);
         }
 
-        copyFileSync(sourcePath, destinationPath);
         const copiedInfo = regularFile(destinationPath, "Copied stored file");
         if (copiedInfo.size !== Number(row.size)) {
           throw new Error(`Copied file size does not match metadata: ${row.stored_name}`);
