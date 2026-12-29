@@ -18,7 +18,8 @@ const ALLOWED_EVENTS = new Set([
   "auth.refresh.rotated",
   "auth.refresh.replay_detected",
   "auth.session.revoked",
-  "auth.password_reset.completed"
+  "auth.password_reset.completed",
+  "auth.password_changed"
 ]);
 
 export class SQLiteSecurityAuditStore {
