@@ -231,7 +231,8 @@ export class SQLiteUserStore {
         id,
         email,
         password_hash,
-        status
+        status,
+        email_verified_at
       FROM users
       WHERE normalized_email = ?
     `).get(normalizedEmail) || null;
