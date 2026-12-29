@@ -607,7 +607,7 @@ const server = createServer(
 
         try {
           rateLimitResult =
-            authenticationRateLimit.check({
+            await authenticationRateLimit.checkAsync({
               url: pathname,
               method: request.method,
               socket: request.socket
