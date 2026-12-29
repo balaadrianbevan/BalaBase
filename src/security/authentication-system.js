@@ -76,7 +76,7 @@ function createTrustedSessionInterfaces(rawSessionManager) {
         // Verification failures must never grant access.
         throw error;
       }
-    }
+    },
 
     async listSessionsForUser(userId) {
       return rawSessionManager.listSessionsForUser(userId);
