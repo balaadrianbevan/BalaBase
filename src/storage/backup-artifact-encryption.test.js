@@ -41,7 +41,7 @@ test("invalid envelope, plaintext legacy artifact, and unsupported version fail 
 
 test("malformed and weak keys are rejected", () => {
   assert.throws(() => encryptBackupArtifact(plaintext, "short"), /32-byte key/);
-  assert.throws(() => decryptBackupArtifact(Buffer.from("{}"), "A".repeat(44)), /32-byte key/);
+  assert.throws(() => decryptBackupArtifact(Buffer.from("{}"), randomBytes(16).toString("base64")), /32-byte key/);
   assert.throws(() => encryptBackupArtifact(plaintext, randomBytes(16).toString("base64")), /32-byte key/);
 });
 
