@@ -11,9 +11,9 @@ parentPort.once("message", () => {
       now: new Date().toISOString(),
       nextExpiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString()
     });
-    parentPort.postMessage({ result });
+    parentPort.postMessage(result);
   } catch (error) {
-    parentPort.postMessage({ error: error.message });
+    parentPort.postMessage({ status: "error", error: error.message });
   } finally {
     store.close();
   }
