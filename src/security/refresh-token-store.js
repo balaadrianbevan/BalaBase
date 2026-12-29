@@ -109,6 +109,15 @@ export class SQLiteRefreshTokenStore {
     }
   }
 
+  revokeToken(tokenHash, now = new Date().toISOString()) {
+    validateHash(tokenHash);
+    const timestamp = Date.parse(now);
+    if (!Number.isFinite(timestamp)) throw new TypeError("A valid revocation time is required.");
+    return this.db.prepare(
+      "UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE token_hash = ? AND revoked_at IS NULL"
+    ).run(new Date(timestamp).toISOString(), tokenHash).changes > 0;
+  }
+
   revokeFamily(familyId, now = new Date().toISOString()) {
     if (typeof familyId !== "string" || !familyId.trim()) throw new TypeError("A token family ID is required.");
     return this.db.prepare(
