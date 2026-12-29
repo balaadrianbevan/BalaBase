@@ -181,8 +181,12 @@ export function measurePlatformCommittedWriteRpo({
           throw new RangeError("The first unbacked committed-write timestamp predates the database snapshot for " + targetId + ".");
         }
         rpoMinutes = Number(((measuredAtMs - firstAt) / 60000).toFixed(3));
-        exact = true;
-        targetMeasurementKind = "exact_first_unbacked_committed_write";
+        // SQLite records this event inside the transaction before COMMIT.
+        // It proves event order, but its timestamp precedes the physical commit;
+        // elapsed time from it is therefore a conservative upper bound, not
+        // an exact commit-time RPO measurement.
+        exact = false;
+        targetMeasurementKind = "conservative_first_unbacked_write_record_time_upper_bound";
       } else {
         rpoMinutes = Number(((measuredAtMs - backupCreatedAt) / 60000).toFixed(3));
         targetMeasurementKind = "conservative_backup_age_upper_bound";
@@ -218,10 +222,14 @@ export function measurePlatformCommittedWriteRpo({
     measured: true,
     committedWriteRpoMeasured: allExact,
     trueCommittedWriteRpoMeasured: allExact,
-    writeHistoryVerified: allExact,
+    writeHistoryVerified: targets.every(item =>
+      item.measurementKind !== "conservative_backup_age_upper_bound"
+    ),
     measurementKind: allExact
-      ? "exact_first_unbacked_committed_write"
-      : "conservative_backup_age_upper_bound_due_to_incomplete_history",
+      ? "no_unbacked_committed_writes"
+      : targets.some(item => item.measurementKind === "conservative_first_unbacked_write_record_time_upper_bound")
+        ? "conservative_first_unbacked_write_record_time_upper_bound"
+        : "conservative_backup_age_upper_bound_due_to_incomplete_history",
     consistency: "per_database_snapshots_no_global_atomic_transaction",
     globalSequenceAvailable: false,
     measuredAt: new Date(measuredAtMs).toISOString(),
