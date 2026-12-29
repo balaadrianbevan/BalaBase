@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {PostgresUserStore} from "./postgres-platform-stores.js";
 function pool() {
  const calls=[];
- const query=async(sql,values=[])=>{calls.push({sql,values}); if(sql.includes("INSERT INTO")&&sql.includes('"users"')) return {rows:[{id:values[0],email:values[1],status:"active",email_verified_at:null,created_at:values[4],updated_at:values[4]}],rowCount:1}; if(sql.includes("SELECT id,email,status")) return {rows:[],rowCount:0}; return {rows:[],rowCount:1};};
+ let sequence=0;
+ const query=async(sql,values=[])=>{calls.push({sql,values}); if(sql.includes("UPDATE")&&sql.includes("balabase_recovery_watermark")) return {rows:[{committed_sequence:++sequence,committed_at:new Date().toISOString()}],rowCount:1}; if(sql.includes("INSERT INTO")&&sql.includes('"users"')) return {rows:[{id:values[0],email:values[1],status:"active",email_verified_at:null,created_at:values[4],updated_at:values[4]}],rowCount:1}; if(sql.includes("SELECT id,email,status")) return {rows:[],rowCount:0}; return {rows:[],rowCount:1};};
  return {calls,query,connect:async()=>({query,release(){}})};}
 test("PostgresUserStore creates schema and parameterized user rows",async()=>{
  const p=pool(),s=new PostgresUserStore({pool:p});
