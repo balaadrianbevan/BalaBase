@@ -36,6 +36,7 @@ import { SQLiteSecurityAuditStore } from "./security-audit-store.js";
 import { BalaBaseSecurityAuditAnchor } from "./security-audit-anchor.js";
 import { BalaBaseSecurityNotificationService } from "./security-notification-service.js";
 import { BalaBaseCredentialManagementService } from "./credential-management-service.js";
+import { BalaBaseAccountLifecycleService } from "./account-lifecycle-service.js";
 import { SQLitePasswordResetStore } from "./password-reset-store.js";
 import { BalaBasePasswordResetManager } from "./password-reset-manager.js";
 import { BalaBasePasswordResetService } from "./password-reset-service.js";
@@ -166,6 +167,7 @@ export class BalaBaseAuthenticationSystem {
     this.refreshTokens = null;
     this.securityAudit = null;
     this.securityAuditAnchor = null;
+    this.accountLifecycle = null;
     this.securityNotifications = null;
     this.passwordResetStore = null;
     this.passwordResetManager = null;
@@ -290,6 +292,13 @@ export class BalaBaseAuthenticationSystem {
       this.securityAudit = new SQLiteSecurityAuditStore(
         options.securityAuditDatabase || "./data/balabase-security-audit.sqlite"
       );
+
+      this.accountLifecycle = new BalaBaseAccountLifecycleService({
+        userStore: this.userStore,
+        refreshTokenManager: this.refreshTokens,
+        sessionAdministration: this.sessionAdministration,
+        securityAudit: this.securityAudit
+      });
 
       // External anchoring is opt-in and requires a host-owned immutable
       // provider. Local SQLite is never represented as an external anchor.
@@ -494,6 +503,7 @@ export class BalaBaseAuthenticationSystem {
     }
 
     this.projectAuthorization = null;
+    this.accountLifecycle = null;
     this.sessionManager = null;
     this.sessionAdministration = null;
     this.renewSessionFromRefresh = null;
