@@ -320,9 +320,15 @@ const authenticationRateLimitRuntime = await createAuthenticationRateLimiter({
 const persistentAuthenticationRateLimiter =
   authenticationRateLimitRuntime.limiter;
 
+const trustedProxyCidrs = (process.env.BALABASE_TRUSTED_PROXY_CIDRS || "")
+  .split(",")
+  .map(value => value.trim())
+  .filter(Boolean);
+
 const authenticationRateLimit =
   new BalaBaseAuthRateLimit({
-    limiter: persistentAuthenticationRateLimiter
+    limiter: persistentAuthenticationRateLimiter,
+    trustedProxyCidrs
   });
 
 const fileStorageRateLimit =
@@ -970,6 +976,12 @@ server.listen(PORT, HOST, () => {
     securityAuditAnchorStore
       ? `External security audit anchoring: Active (every ${auditAnchorIntervalMs} ms)`
       : "External security audit anchoring: Disabled"
+  );
+
+  console.log(
+    trustedProxyCidrs.length > 0
+      ? `Trusted proxy networks: ${trustedProxyCidrs.length} configured`
+      : "Trusted proxy networks: None (socket peer only)"
   );
 
   console.log("Project API: Active");
