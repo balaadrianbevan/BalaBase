@@ -43,7 +43,6 @@ export const PLATFORM_RECOVERY_TARGETS = Object.freeze([
   "sessions",
   "projects",
   "file-metadata",
-  "file-quotas",
   "migration-audit"
 ]);
 
