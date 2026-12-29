@@ -380,7 +380,7 @@ export function createAuthenticationRoutes(
                 error: "Account credential revocation is unavailable."
               });
             }
-            authenticationSystem.refreshTokens.revokeAllForUser(error.userId);
+            await authenticationSystem.refreshTokens.revokeAllForUser(error.userId);
             await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(error.userId);
             authenticationSystem.securityAudit?.record({
               eventType: "auth.refresh.replay_detected",
@@ -581,7 +581,7 @@ export function createAuthenticationRoutes(
               error: "Refresh-token revocation is unavailable."
             });
           }
-          authenticationSystem.refreshTokens.revoke(refreshToken);
+          await authenticationSystem.refreshTokens.revoke(refreshToken);
         }
         await authenticationSystem.logout.logout(token);
         if (currentSession) authenticationSystem.securityAudit?.record({ eventType: "auth.logout.succeeded", userId: currentSession.userId });
@@ -641,7 +641,7 @@ export function createAuthenticationRoutes(
         }
         // Revoke refresh credentials before deleting the access session.
         // If this throws, the session remains intact.
-        authenticationSystem.refreshTokens.revokeForSession(
+        await authenticationSystem.refreshTokens.revokeForSession(
           currentSession.userId,
           sessionItemMatch[1]
         );
