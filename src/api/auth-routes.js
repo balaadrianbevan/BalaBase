@@ -276,7 +276,8 @@ export function createAuthenticationRoutes(
         "/api/auth/mfa/disable": ["POST"],
         "/api/auth/password-reset/request": ["POST"],
         "/api/auth/password-reset/confirm": ["POST"],
-        "/api/auth/sessions": ["GET"],\n        "/api/auth/security-events": ["GET"]
+        "/api/auth/sessions": ["GET"],
+        "/api/auth/security-events": ["GET"]
       };
       if (sessionItemMatch) allowedMethods[route] = ["DELETE"];
 
