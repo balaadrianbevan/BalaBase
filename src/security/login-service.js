@@ -47,6 +47,7 @@ export class BalaBaseLoginService {
     this.userStore = userStore;
     this.sessionManager = sessionManager;
     this.requireVerifiedEmail = options.requireVerifiedEmail === true;
+    this.mfaService = options.mfaService || null;
   }
 
   validateEmail(email) {
@@ -76,7 +77,7 @@ export class BalaBaseLoginService {
     }
   }
 
-  async login({ email, password, sessionMetadata = {} } = {}) {
+  async login({ email, password, mfaCode, sessionMetadata = {} } = {}) {
     const normalizedEmail = this.validateEmail(email);
     this.validatePassword(password);
 
@@ -104,6 +105,15 @@ export class BalaBaseLoginService {
       !credentials.email_verified_at
     ) {
       throw new LoginError();
+    }
+
+    if (this.mfaService) {
+      const mfaCredential = this.mfaService.store.get(credentials.id);
+      if (mfaCredential?.enabled) {
+        if (typeof mfaCode !== "string" || !this.mfaService.verifySecondFactor(credentials.id, mfaCode)) {
+          throw new LoginError("An additional authentication factor is required.", "MFA_REQUIRED");
+        }
+      }
     }
 
     const session = await this.sessionManager.createSession(
