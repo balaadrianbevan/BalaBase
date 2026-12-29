@@ -6,7 +6,10 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
-import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
+import {
+  ensurePostgresCommitLedger,
+  readPostgresFirstCommittedWriteAfter
+} from "./postgres-commit-ledger.js";
 
 const TABLES = Object.freeze({
   stored_files: ["id","owner_id","project_id","original_name","stored_name","content_type","size","created_at"],
@@ -86,6 +89,21 @@ export class PostgresFileStorageBackupService {
           FROM ${this.schema}.${identifier(name)} ORDER BY ${identifier(columns[0])},${identifier(columns[1]||columns[0])}`);
         tables.push({name,columns:[...columns],rows:result.rows.map(normalizeRow)});
       }
+      const watermarkRow = tables.find(table =>
+        table.name === "balabase_recovery_watermark"
+      )?.rows?.[0];
+      const historyState = tables.find(table =>
+        table.name === "balabase_recovery_write_history_state"
+      )?.rows?.[0];
+      if (!watermarkRow || !historyState) {
+        throw new Error("PostgreSQL backup snapshot is missing committed-write history state.");
+      }
+      const recoveryWatermark = Object.freeze({
+        sequence: Number(watermarkRow.committed_sequence),
+        committedAt: watermarkRow.committed_at ?? null,
+        historyVersion: Number(historyState.history_version),
+        historyCompleteFromSequence: Number(historyState.complete_from_sequence)
+      });
       const snapshot={
         version:1,snapshotId,sourceSchema:this.schemaName,
         consistency:"repeatable_read_read_only",
@@ -99,7 +117,7 @@ export class PostgresFileStorageBackupService {
         success:true,snapshotId,sourceSchema:this.schemaName,
         consistency:snapshot.consistency,
         createdAt:snapshot.createdAt,sha256:digest(bytes),
-        sizeBytes:bytes.length,bytes,snapshot
+        sizeBytes:bytes.length,bytes,snapshot,recoveryWatermark
       });
     } catch(error) {
       if(began) {
@@ -116,6 +134,14 @@ export class PostgresFileStorageBackupService {
     } finally {
       client.release(releaseError);
     }
+  }
+
+  async readFirstCommittedWriteAfter(sequence) {
+    return readPostgresFirstCommittedWriteAfter({
+      pool: this.pool,
+      schemaName: this.schemaName,
+      sequence
+    });
   }
 
   async uploadSnapshot({snapshot,key}={}) {
