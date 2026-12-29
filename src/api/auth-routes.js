@@ -386,7 +386,6 @@ export function createAuthenticationRoutes(
           userId: renewed.userId
         });
         return sendJSON(response, 200, { success: true, message: "Session renewed." });
-        return sendJSON(response, 200, { success: true, message: "Session renewed." });
       }
 
       // MFA ENROLLMENT AND MANAGEMENT
