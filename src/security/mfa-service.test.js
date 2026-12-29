@@ -42,14 +42,36 @@ test("MFA enrollment confirms TOTP, returns one-time recovery codes, and blocks 
   }
 });
 
-test("MFA cannot be disabled without a valid second factor", () => {
+test("MFA cannot be disabled without a valid second factor", async () => {
   const { directory, store, service } = setup();
   try {
     service.beginEnrollment("mfa-disable-user");
-    assert.throws(
+    await assert.rejects(
       () => service.disable("mfa-disable-user", "000000"),
       error => error.code === "MFA_VERIFICATION_REQUIRED"
     );
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("MFA remains enabled when disablement omits authentication revocation", async () => {
+  const { directory, store, service } = setup();
+  try {
+    const userId = "mfa-disable-requires-revocation";
+    const enrollment = service.beginEnrollment(userId);
+    const timestamp = 1_800_000_000_000;
+    const enrollmentCode = generateTotpCode(enrollment.secret, timestamp);
+    service.confirmEnrollment(userId, enrollmentCode, timestamp);
+    const disableTimestamp = timestamp + 30_000;
+    const disableCode = generateTotpCode(enrollment.secret, disableTimestamp);
+
+    await assert.rejects(
+      () => service.disable(userId, disableCode, undefined, disableTimestamp),
+      error => error.code === "MFA_REVOCATION_REQUIRED"
+    );
+    assert.equal(store.get(userId)?.enabled, true);
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });
