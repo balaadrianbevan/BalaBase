@@ -49,7 +49,7 @@ test("authenticated password change invalidates outstanding password-reset chall
         resetToken,
         "Another-Password-2026!"
       ),
-      error => error.code === "INVALID_OR_EXPIRED_RESET"
+      error => error.code === "INVALID_OR_EXPIRED_TOKEN"
     );
   } finally {
     system.close();
