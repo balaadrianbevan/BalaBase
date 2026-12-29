@@ -29,6 +29,8 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "./sqlite-committed-write-operation.js";
 
 export class DatabaseShardMigrationRecoveryAuditStoreError
   extends Error {
@@ -299,6 +301,8 @@ export class DatabaseShardMigrationRecoveryAuditStore {
         END;
       `);
 
+      this.watermark = new SQLiteCommittedWriteWatermark(this.database);
+
       this.insertStatement = this.database.prepare(`
         INSERT INTO database_shard_migration_recovery_audit (
           id,
@@ -434,20 +438,12 @@ export class DatabaseShardMigrationRecoveryAuditStore {
     const createdAt = new Date().toISOString();
 
     try {
-      this.insertStatement.run(
-        id,
-        actorUserId,
-        projectId,
-        resourceId,
-        eventType,
-        permission,
-        decision,
-        outcome,
-        errorCode,
-        metadataJson,
-        createdAt
-      );
-
+      runSQLiteCommittedWrite(this.database, this.watermark, () => {
+        this.insertStatement.run(
+          id, actorUserId, projectId, resourceId, eventType,
+          permission, decision, outcome, errorCode, metadataJson, createdAt
+        );
+      });
     } catch (error) {
       throw new DatabaseShardMigrationRecoveryAuditStoreError(
         `Could not append audit record: ${error.message}`,
