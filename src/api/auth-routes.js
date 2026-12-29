@@ -610,10 +610,30 @@ export function createAuthenticationRoutes(
       if (route === "/api/auth/logout") {
         const cookieName = getCookieName(secureCookies);
         const token = getCookie(request, cookieName);
+        const refreshToken = getCookie(request, refreshCookieName(secureCookies));
 
         if (!token) {
-          clearSessionCookie(response, secureCookies);
+          if (refreshToken) {
+            if (
+              !authenticationSystem.refreshTokens ||
+              typeof authenticationSystem.refreshTokens.revoke !== "function"
+            ) {
+              return sendJSON(response, 503, {
+                success: false,
+                error: "Refresh-token revocation is unavailable."
+              });
+            }
+            await authenticationSystem.refreshTokens.revoke(refreshToken);
+            clearSessionCookie(response, secureCookies);
+            clearRefreshCookie(response, secureCookies);
+            return sendJSON(response, 200, {
+              success: true,
+              message: "Successfully logged out."
+            });
+          }
 
+          clearSessionCookie(response, secureCookies);
+          clearRefreshCookie(response, secureCookies);
           return sendJSON(response, 401, {
             success: false,
             error: "No active session was found."
@@ -621,7 +641,6 @@ export function createAuthenticationRoutes(
         }
 
         const currentSession = await authenticationSystem.sessionManager.validateSession(token);
-        const refreshToken = getCookie(request, refreshCookieName(secureCookies));
         // Invalidate the renewable credential first. If this fails, retain
         // the access session rather than leaving a refresh token that could
         // recreate a session after logout.
