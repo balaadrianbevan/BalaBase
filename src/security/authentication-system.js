@@ -170,6 +170,13 @@ export class BalaBaseAuthenticationSystem {
         trustedSessionInterfaces.sessionManager;
       this.sessionAdministration =
         trustedSessionInterfaces.sessionAdministration;
+      this.createSessionFromRefresh = async (userId, metadata = {}) => {
+        const user = this.userStore.getUserById(userId);
+        if (!user || user.status !== "active") {
+          throw new Error("Account is unavailable.");
+        }
+        return this.sessionAdministration.createSessionForUser(userId, metadata);
+      };
 
       this.securityContextAuthenticator =
         trustedSessionInterfaces.securityContextAuthenticator;
@@ -391,6 +398,7 @@ export class BalaBaseAuthenticationSystem {
     this.projectAuthorization = null;
     this.sessionManager = null;
     this.sessionAdministration = null;
+    this.createSessionFromRefresh = null;
     this.securityContextAuthenticator = null;
     this.registration = null;
     this.login = null;
