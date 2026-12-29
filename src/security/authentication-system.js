@@ -77,6 +77,14 @@ function createTrustedSessionInterfaces(rawSessionManager) {
         throw error;
       }
     }
+
+    async listSessionsForUser(userId) {
+      return rawSessionManager.listSessionsForUser(userId);
+    },
+
+    async revokeSessionById(userId, sessionId) {
+      return rawSessionManager.revokeSessionById(userId, sessionId);
+    }
   });
 
   return Object.freeze({
