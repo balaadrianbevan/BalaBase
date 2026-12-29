@@ -12,7 +12,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import {
   mkdtemp,
-  rm
+  rm,
+  writeFile
 } from "node:fs/promises";
 
 import { tmpdir } from "node:os";
@@ -122,6 +123,23 @@ async function stopServer() {
 }
 
 async function runTests() {
+  const anchorProviderPath = join(directory, "audit-anchor-provider.mjs");
+  await writeFile(anchorProviderPath, `
+    const anchors = new Map();
+    export async function createSecurityAuditAnchorStore() {
+      return {
+        async appendImmutableAnchor(checkpoint) {
+          if (anchors.has(checkpoint.sequenceNumber)) throw new Error("Immutable checkpoint exists.");
+          anchors.set(checkpoint.sequenceNumber, Object.freeze({ ...checkpoint }));
+        },
+        async getImmutableAnchor(sequenceNumber) { return anchors.get(sequenceNumber) || null; },
+        async getLatestImmutableAnchor() {
+          return [...anchors.values()].sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0] || null;
+        },
+        async close() {}
+      };
+    }
+  `);
   let passed = 0;
   let failed = 0;
 
@@ -175,7 +193,9 @@ async function runTests() {
           BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
             join(directory, "migration-audit.sqlite"),
           BALABASE_RATE_LIMIT_DATABASE_PATH:
-            join(directory, "rate-limits.sqlite")
+            join(directory, "rate-limits.sqlite"),
+          BALABASE_SECURITY_AUDIT_ANCHOR_MODULE: anchorProviderPath,
+          BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS: "60000"
         },
         stdio: ["ignore", "pipe", "pipe"]
       }
@@ -209,6 +229,12 @@ async function runTests() {
     check("Health response reports success", () => {
       assert.equal(body.success, true);
       assert.equal(body.status, "operational");
+    });
+
+    check("Configured immutable audit provider is active and verified", () => {
+      assert.equal(body.databases.securityAuditAnchor.configured, true);
+      assert.equal(body.databases.securityAuditAnchor.healthy, true);
+      assert.equal(body.databases.securityAuditAnchor.reason, "NO_AUDIT_EVENTS");
     });
 
     check("Database reports healthy connection", () => {
