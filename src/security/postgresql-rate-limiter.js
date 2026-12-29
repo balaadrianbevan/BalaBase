@@ -52,7 +52,7 @@ export class PostgreSQLBalaBaseRateLimiter {
     const windowMs = options.windowMs ?? 60_000;
     const maxRequests = options.maxRequests ?? 10;
     if (!Number.isSafeInteger(windowMs) || windowMs <= 0 ||
-        !Number.isSafeInteger(maxRequests) || maxRequests <= 0) {
+        !Number.isSafeInteger(maxRequests) || maxRequests <= 0 || maxRequests >= Number.MAX_SAFE_INTEGER) {
       throw new TypeError("Invalid rate-limit settings.");
     }
     const now = this.clock();
