@@ -232,14 +232,25 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           } catch (error) {
             if (atomicSqlite && uploadedFile?.pendingMetadataCommit === true) {
               try {
-                await quota.queueOrphanCleanup({
+                const cleanup = await quota.queueOrphanCleanup({
                   fileId: uploadedFile.id,
                   storedName: uploadedFile.storedName,
                   size: uploadedFile.size,
                   contentSha256: uploadedFile.contentSha256
                 });
+                if (cleanup?.success !== true || cleanup.cleanupQueued !== true) {
+                  throw new Error("Orphan cleanup was not durably queued.");
+                }
               } catch {
-                await target.deleteStoredObject(uploadedFile.storedName).catch(() => {});
+                try {
+                  await target.deleteStoredObject(uploadedFile.storedName);
+                } catch {
+                  throw new FileStorageQuotaIntegrationError(
+                    "Upload finalization failed and orphaned remote bytes could not be removed or queued. Manual reconciliation is required.",
+                    503,
+                    "ORPHAN_CLEANUP_UNCONFIRMED"
+                  );
+                }
               }
               await cancelReservation(quota, reservationId);
             } else if (uploadedFile?.id) {
