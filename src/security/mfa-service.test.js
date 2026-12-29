@@ -68,3 +68,51 @@ test("MFA service requires an explicit encryption key", () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("MFA remains enabled when authentication-session revocation fails during disablement", async () => {
+  const { directory, store, service } = setup();
+  try {
+    const userId = "mfa-revocation-failure-user";
+    const enrollment = service.beginEnrollment(userId);
+    const timestamp = 1_800_000_000_000;
+    const code = generateTotpCode(enrollment.secret, timestamp);
+    service.confirmEnrollment(userId, code, timestamp);
+
+    await assert.rejects(
+      service.disableWithRevocation(userId, code, {
+        revokeRefreshTokens: async () => {},
+        revokeSessions: async () => { throw new Error("session store unavailable"); }
+      }, timestamp),
+      /session store unavailable/
+    );
+
+    assert.equal(store.get(userId)?.enabled, true);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("MFA is disabled only after refresh tokens and sessions are both revoked", async () => {
+  const { directory, store, service } = setup();
+  try {
+    const userId = "mfa-revocation-order-user";
+    const enrollment = service.beginEnrollment(userId);
+    const timestamp = 1_800_000_000_000;
+    const code = generateTotpCode(enrollment.secret, timestamp);
+    service.confirmEnrollment(userId, code, timestamp);
+    const order = [];
+
+    const result = await service.disableWithRevocation(userId, code, {
+      revokeRefreshTokens: async () => { order.push("refresh"); },
+      revokeSessions: async () => { order.push("sessions"); }
+    }, timestamp);
+
+    assert.deepEqual(order, ["refresh", "sessions"]);
+    assert.equal(result.success, true);
+    assert.equal(store.get(userId), null);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
