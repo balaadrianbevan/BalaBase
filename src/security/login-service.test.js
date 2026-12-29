@@ -162,6 +162,7 @@ async function runTests() {
       const matching = sessions.find(session => session.sessionId === result.session.sessionId);
       assert.equal(matching.deviceName, "Test Android");
       assert.equal(matching.userAgent, "BalaBase test agent");
+      assert.ok(Number.isFinite(Date.parse(matching.lastSeenAt)));
     });
 
     await test("Session token validates", async () => {
