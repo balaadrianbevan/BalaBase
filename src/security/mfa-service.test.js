@@ -28,6 +28,10 @@ test("MFA enrollment confirms TOTP, returns one-time recovery codes, and blocks 
     const result = service.confirmEnrollment(userId, code, timestamp);
     assert.equal(result.success, true);
     assert.equal(result.recoveryCodes.length, 10);
+    assert.throws(
+      () => service.beginEnrollment(userId),
+      error => error.code === "MFA_ALREADY_ENABLED"
+    );
     assert.equal(service.verifySecondFactor(userId, code, timestamp), false);
     const recovery = result.recoveryCodes[0];
     assert.equal(service.verifySecondFactor(userId, recovery, timestamp), true);
