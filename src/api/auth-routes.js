@@ -16,7 +16,7 @@ const LOCAL_SESSION_COOKIE = "balabase_session";
 const REFRESH_COOKIE = "__Host-balabase_refresh";
 const LOCAL_REFRESH_COOKIE = "balabase_refresh";
 
-const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
+const SESSION_MAX_AGE = 15 * 60;
 const MAX_BODY_SIZE = 16 * 1024;
 
 function sendJSON(response, status, data, headers = {}) {
