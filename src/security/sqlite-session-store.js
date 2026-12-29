@@ -24,6 +24,8 @@ import {
 import path from "node:path";
 
 import { SessionStore } from "./session-store.js";
+import { SQLiteCommittedWriteWatermark } from "../storage/sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "../storage/sqlite-committed-write-operation.js";
 
 function validateTokenHash(tokenHash) {
   if (
@@ -87,6 +89,8 @@ export class SQLiteSessionStore extends SessionStore {
       ON sessions(expires_at);
     `);
 
+    this.watermark = new SQLiteCommittedWriteWatermark(this.db);
+
     try {
       chmodSync(absolutePath, 0o600);
     } catch {
@@ -145,16 +149,14 @@ export class SQLiteSessionStore extends SessionStore {
       throw new TypeError("Invalid session timestamps.");
     }
 
-    this.deleteExpiredStatement.run(
-      new Date().toISOString()
-    );
-
-    this.insertStatement.run(
-      tokenHash,
-      session.userId,
-      new Date(createdAt).toISOString(),
-      new Date(expiresAt).toISOString()
-    );
+    runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      this.deleteExpiredStatement.run(new Date().toISOString());
+      this.insertStatement.run(
+        tokenHash, session.userId,
+        new Date(createdAt).toISOString(),
+        new Date(expiresAt).toISOString()
+      );
+    });
 
     return true;
   }
@@ -169,7 +171,10 @@ export class SQLiteSessionStore extends SessionStore {
     }
 
     if (Date.parse(row.expires_at) <= Date.now()) {
-      this.deleteStatement.run(tokenHash);
+      runSQLiteCommittedWrite(this.db, this.watermark, () => {
+        const result = this.deleteStatement.run(tokenHash);
+        return { changed: Number(result.changes) > 0, value: null };
+      });
       return null;
     }
 
@@ -184,17 +189,20 @@ export class SQLiteSessionStore extends SessionStore {
   async delete(tokenHash) {
     validateTokenHash(tokenHash);
 
-    const result = this.deleteStatement.run(tokenHash);
-
-    return result.changes > 0;
+    return runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const result = this.deleteStatement.run(tokenHash);
+      const deleted = Number(result.changes) > 0;
+      return { changed: deleted, value: deleted };
+    });
   }
 
   async deleteAllForUser(userId) {
     validateUserId(userId);
 
-    this.deleteUserStatement.run(userId);
-
-    return true;
+    return runSQLiteCommittedWrite(this.db, this.watermark, () => {
+      const result = this.deleteUserStatement.run(userId);
+      return { changed: Number(result.changes) > 0, value: true };
+    });
   }
 
   async checkConnection() {
