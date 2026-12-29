@@ -656,6 +656,24 @@ async function runTests() {
 
     const originalRenewSession = authenticationSystem.renewSessionFromRefresh;
     authenticationSystem.renewSessionFromRefresh = async () => {
+      const error = new Error("Refresh token is invalid or expired.");
+      error.code = "INVALID_REFRESH_TOKEN";
+      throw error;
+    };
+    const invalidRefreshResponse = await request("/api/auth/refresh", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      }
+    });
+    authenticationSystem.renewSessionFromRefresh = originalRenewSession;
+    test("Clear invalid refresh cookies after expiry", () => {
+      assert.equal(invalidRefreshResponse.status, 401);
+      assert.ok(invalidRefreshResponse.headers.get("set-cookie").includes("Max-Age=0"));
+    });
+
+    authenticationSystem.renewSessionFromRefresh = async () => {
       const error = new Error("Refresh token replay detected.");
       error.code = "REFRESH_TOKEN_REPLAY_DETECTED";
       error.userId = user.id;
