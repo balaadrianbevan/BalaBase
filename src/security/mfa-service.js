@@ -149,11 +149,9 @@ export class BalaBaseMfaService {
     return { success: true };
   }
 
-  disable(userId, code, timestampMs = Date.now()) {
-    if (!this.verifySecondFactor(userId, code, timestampMs)) {
-      throw new MfaServiceError("A valid authenticator or unused recovery code is required.", "MFA_VERIFICATION_REQUIRED");
-    }
-    this.store.disable(userId);
-    return { success: true };
+  disable(userId, code, revocation, timestampMs = Date.now()) {
+    // Keep the legacy method name safe: no direct path may remove MFA
+    // credentials without first revoking every existing authentication path.
+    return this.disableWithRevocation(userId, code, revocation, timestampMs);
   }
 }
