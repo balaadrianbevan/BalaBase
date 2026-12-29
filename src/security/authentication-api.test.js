@@ -127,7 +127,7 @@ async function runTests() {
       async revokeSessionById() { return true; },
       async revokeAllSessionsForUser() { activeToken = null; return true; }
     },
-    securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; } },
+    securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; }, listForUser(userId) { assert.equal(userId, user.id); return auditEvents; } },
 
     userStore: {
       getUserById(id) {
@@ -354,6 +354,16 @@ async function runTests() {
     test("Retrieve the authenticated user", () => {
       assert.equal(me.status, 200);
       assert.equal(meBody.user.id, user.id);
+    });
+
+    const securityEvents = await request("/api/auth/security-events", {
+      headers: { Cookie: cookie.split(";")[0] }
+    });
+    const securityEventsBody = await securityEvents.json();
+    test("Expose only the authenticated account security event history", () => {
+      assert.equal(securityEvents.status, 200);
+      assert.ok(Array.isArray(securityEventsBody.events));
+      assert.ok(securityEventsBody.events.some(event => event.eventType === "auth.login.failed"));
     });
 
     // Missing session
