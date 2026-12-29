@@ -754,6 +754,10 @@ const databaseBackupSuite = createDatabaseBackupSuite({
     process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
   objectStorage: backupObjectStorage,
   targets: databaseBackupTargets,
+  requiredPlatformTargetIds: [
+    "core", "users", "sessions", "projects",
+    "file-metadata", "file-quotas", "migration-audit"
+  ],
   afterSuccessfulRun: async ({ backupSet }) => {
     if (!backupSmokeFixture) return;
     const proof = backupSet?.fileSnapshot?.smokeFixture;
