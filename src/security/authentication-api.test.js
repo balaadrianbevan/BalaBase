@@ -103,6 +103,17 @@ async function runTests() {
         if (id !== user.id) return null;
         return registeredUser;
       }
+    },
+
+    emailVerification: {
+      async requestVerification(email) {
+        assert.equal(email, user.email);
+        return { success: true, message: "If an eligible account exists, verification instructions will be sent." };
+      },
+      async verifyEmail(token) {
+        assert.equal(token, "opaque-verification-token");
+        return { success: true, alreadyVerified: false };
+      }
     }
   };
 
@@ -194,6 +205,40 @@ async function runTests() {
         registrationBody.user.password_hash,
         undefined
       );
+    });
+
+    // Email verification request
+    const verificationRequest = await request(
+      "/api/auth/verification/request",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000"
+        },
+        body: JSON.stringify({ email: user.email })
+      }
+    );
+
+    test("Request email verification through HTTP", () => {
+      assert.equal(verificationRequest.status, 200);
+    });
+
+    // Email verification confirmation
+    const verificationConfirm = await request(
+      "/api/auth/verification/confirm",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost:3000"
+        },
+        body: JSON.stringify({ token: "opaque-verification-token" })
+      }
+    );
+
+    test("Confirm email verification through HTTP", () => {
+      assert.equal(verificationConfirm.status, 200);
     });
 
     // Login
