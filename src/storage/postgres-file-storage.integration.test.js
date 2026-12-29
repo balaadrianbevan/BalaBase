@@ -99,6 +99,13 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
         metadataStore:metadata,
         contentStore
       });
+      // The earlier metadata-only fixture must have a corresponding remote
+      // object so the outbox worker exercises a real successful deletion.
+      await contentStore.putObject({
+        storedName: file.storedName,
+        body: Buffer.from("postgres file cleanup fixture"),
+        contentType: "text/plain"
+      });
       const worker=new PostgresFileOperationWorker({
         pool,schemaName,deleteStoredObject:storedName=>rawFiles.deleteStoredObject(storedName),quota,
         pollIntervalMs:60000
