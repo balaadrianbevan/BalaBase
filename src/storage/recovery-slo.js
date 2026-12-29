@@ -80,7 +80,8 @@ export function measurePlatformCommittedWriteRpo({
   liveTargets,
   backupSetCreatedAt,
   measuredAt = new Date().toISOString(),
-  targetMinutes = 15
+  targetMinutes = 15,
+  requiredTargets = PLATFORM_RECOVERY_TARGETS
 } = {}) {
   if (!backupTargets || typeof backupTargets !== "object" ||
       !liveTargets || typeof liveTargets !== "object") {
@@ -89,6 +90,11 @@ export function measurePlatformCommittedWriteRpo({
   if (!Number.isFinite(targetMinutes) || targetMinutes <= 0) {
     throw new RangeError("The RPO target must be a positive finite number.");
   }
+  if (!Array.isArray(requiredTargets) || requiredTargets.length === 0 ||
+      new Set(requiredTargets).size !== requiredTargets.length ||
+      requiredTargets.some(id => !PLATFORM_RECOVERY_TARGETS.includes(id))) {
+    throw new TypeError("A non-empty unique list of platform recovery targets is required.");
+  }
   const backupSetAt = parseWatermarkTimestamp(backupSetCreatedAt, "backupSetCreatedAt");
   const measuredAtMs = parseWatermarkTimestamp(measuredAt, "measuredAt");
   if (backupSetAt > measuredAtMs) {
@@ -96,7 +102,7 @@ export function measurePlatformCommittedWriteRpo({
   }
 
   const targets = [];
-  for (const targetId of PLATFORM_RECOVERY_TARGETS) {
+  for (const targetId of requiredTargets) {
     const backup = validateWatermark(backupTargets[targetId], "backup " + targetId);
     const live = validateWatermark(liveTargets[targetId], "live " + targetId);
     if (backup.sequence > live.sequence) {
