@@ -169,6 +169,16 @@ try {
     );
   });
 
+  await test("Reject missing refresh-token revocation service", async () => {
+    const environment = createEnvironment();
+    assert.throws(() => new BalaBasePasswordResetService({
+      userStore: environment.service.userStore,
+      resetManager: environment.service.resetManager,
+      sessionManager: environment.service.sessionManager,
+      delivery: environment.service.delivery
+    }), error => error.code === "INVALID_REFRESH_TOKEN_MANAGER");
+  });
+
   await test("Reject missing delivery service", async () => {
     const environment = createEnvironment();
 
@@ -185,7 +195,8 @@ try {
         },
         sessionManager: {
           revokeAllSessions: async () => true
-        }
+        },
+        refreshTokenManager: { revokeAllForUser: async () => true }
       }),
       PasswordResetServiceError
     );
