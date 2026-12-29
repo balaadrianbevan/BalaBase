@@ -201,10 +201,15 @@ export class SQLiteSessionStore extends SessionStore {
       return null;
     }
 
-    if (Date.parse(row.expires_at) <= Date.now()) {
+    const now = new Date();
+    if (Date.parse(row.expires_at) <= now.getTime()) {
       this.deleteStatement.run(tokenHash);
       return null;
     }
+    const lastSeenAt = now.toISOString();
+    this.db.prepare(
+      "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?"
+    ).run(lastSeenAt, tokenHash);
 
     return {
       userId: row.user_id,
@@ -213,7 +218,7 @@ export class SQLiteSessionStore extends SessionStore {
       sessionId: row.session_id,
       deviceName: row.device_name,
       userAgent: row.user_agent,
-      lastSeenAt: row.last_seen_at,
+      lastSeenAt,
       revoked: false
     };
   }
