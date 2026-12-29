@@ -55,6 +55,24 @@ test("pool loader invokes the host factory with the connection string", async ()
   }
 });
 
+test("pool loader sanitizes host factory initialization errors", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-pg-pool-error-"));
+  const modulePath = path.join(directory, "pool.mjs");
+  writeFileSync(modulePath, 'export async function createPool() { throw new Error("private-database-password"); }\n');
+  try {
+    await assert.rejects(
+      () => loadPostgreSQLRateLimitPool({
+        modulePath,
+        connectionString: "postgres://host-owned.example/db"
+      }),
+      error => error.message === "The configured PostgreSQL rate-limit pool could not be initialized." &&
+        !error.message.includes("private-database-password")
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("pool loader rejects modules that do not export a pool factory", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-pg-pool-invalid-"));
   const modulePath = path.join(directory, "invalid.mjs");
