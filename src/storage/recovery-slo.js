@@ -173,8 +173,11 @@ export function measurePlatformCommittedWriteRpo({
           firstUnbackedWrite.committedAt,
           "live " + targetId + ".firstUnbackedWrite.committedAt"
         );
-        if (firstAt < backupCreatedAt || firstAt > measuredAtMs) {
-          throw new RangeError("The first unbacked committed-write timestamp is inconsistent for " + targetId + ".");
+        if (firstAt > measuredAtMs) {
+          throw new RangeError("The first unbacked committed-write timestamp is newer than the measurement for " + targetId + ".");
+        }
+        if (firstAt < backupCreatedAt) {
+          throw new RangeError("The first unbacked committed-write timestamp predates the database snapshot for " + targetId + ".");
         }
         rpoMinutes = Number(((measuredAtMs - firstAt) / 60000).toFixed(3));
         exact = true;
