@@ -68,3 +68,23 @@ test("refresh rotation preserves device session identity and supports targeted r
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("rotated refresh token can be rebound to its replacement access session", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-refresh-rebind-"));
+  const store = new SQLiteRefreshTokenStore(path.join(directory, "refresh.sqlite"));
+  const service = new BalaBaseRefreshTokenService({ store });
+  const oldSessionId = "123e4567-e89b-42d3-a456-426614174000";
+  const newSessionId = "123e4567-e89b-42d3-a456-426614174001";
+  try {
+    const first = service.issue("refresh-rebind-user", oldSessionId);
+    const rotated = service.rotate(first.token);
+    assert.equal(rotated.sessionId, oldSessionId);
+    assert.equal(service.bindToSession(rotated.token, "refresh-rebind-user", newSessionId), true);
+    assert.equal(service.revokeForSession("refresh-rebind-user", oldSessionId), 1);
+    assert.equal(service.revokeForSession("refresh-rebind-user", newSessionId), 1);
+    assert.throws(() => service.rotate(rotated.token), error => error.code === "INVALID_REFRESH_TOKEN");
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
