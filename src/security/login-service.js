@@ -11,6 +11,9 @@
 
 import { verifyPassword } from "./authentication.js";
 
+const DUMMY_PASSWORD_HASH =
+  `balabase-scrypt-v1${"0".repeat(32)}${"0".repeat(128)}`;
+
 export class LoginError extends Error {
   constructor(
     message = "Invalid email or password.",
@@ -97,6 +100,9 @@ export class BalaBaseLoginService {
       this.userStore.getCredentialByEmail(normalizedEmail);
 
     if (!credentials) {
+      // Perform the same scrypt work for unknown accounts so the obvious
+      // timing difference does not reveal whether an email is registered.
+      await verifyPassword(password, DUMMY_PASSWORD_HASH);
       throw new LoginError();
     }
 
