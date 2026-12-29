@@ -138,6 +138,7 @@ export class BalaBaseAuthenticationSystem {
     this.securityAudit = null;
     this.passwordResetStore = null;
     this.passwordReset = null;
+    this.credentialManagement = null;
     this.createSessionFromRefresh = null;
 
     try {
@@ -412,6 +413,7 @@ export class BalaBaseAuthenticationSystem {
     this.logout = null;
     this.emailVerification = null;
     this.passwordReset = null;
+    this.credentialManagement = null;
     this.mfa = null;
     this.refreshTokens = null;
   }
