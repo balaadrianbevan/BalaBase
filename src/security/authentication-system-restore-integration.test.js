@@ -172,6 +172,7 @@ test("quiesced multi-store authentication snapshot restores sessions, tokens, ve
       const credentials = restored.userStore.getCredentialByEmail(first.user.email);
       assert.equal(await verifyPassword("Restored-Password-2026!", credentials.password_hash), true);
       assert.equal(await restored.sessionManager.validateSession(login.session.token), null);
+      assert.equal(restored.securityAudit.verifyIntegrity().valid, true);
     } finally {
       restored.close();
     }
