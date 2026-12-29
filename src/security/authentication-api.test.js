@@ -35,6 +35,7 @@ async function runTests() {
   let activeToken = null;
   let activeRefreshToken = null;
   let refreshSequence = 0;
+  const auditEvents = [];
   let registeredUser = null;
 
   const user = {
@@ -61,8 +62,11 @@ async function runTests() {
 
     login: {
       async login({ email, password }) {
-        assert.equal(email, user.email);
-        assert.equal(password, "BalaBase-Test-2026!");
+        if (email !== user.email || password !== "BalaBase-Test-2026!") {
+          const error = new Error("Invalid email or password.");
+          error.code = "INVALID_CREDENTIALS";
+          throw error;
+        }
 
         activeToken = "test-session-token-123456789";
 
@@ -123,7 +127,7 @@ async function runTests() {
       async revokeSessionById() { return true; },
       async revokeAllSessionsForUser() { activeToken = null; return true; }
     },
-    securityAudit: { record() { return { eventId: "audit-test" }; } },
+    securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; } },
 
     userStore: {
       getUserById(id) {
@@ -266,6 +270,23 @@ async function runTests() {
 
     test("Confirm email verification through HTTP", () => {
       assert.equal(verificationConfirm.status, 200);
+    });
+
+    // Failed login must be audited without recording the submitted email or password.
+    const failedLogin = await request("/api/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000"
+      },
+      body: JSON.stringify({ email: user.email, password: "incorrect-password" })
+    });
+    test("Reject invalid credentials and record a secret-free audit event", () => {
+      assert.equal(failedLogin.status, 401);
+      const event = auditEvents.find(item => item.eventType === "auth.login.failed");
+      assert.ok(event);
+      assert.equal(event.userId, undefined);
+      assert.deepEqual(event.details, { method: "password" });
     });
 
     // Login
