@@ -41,3 +41,28 @@ test("authenticated password change verifies old password and revokes all sessio
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("password remains unchanged when session revocation fails", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-credential-revoke-failure-"));
+  const users = new SQLiteUserStore(path.join(directory, "users.sqlite"));
+  const registration = new BalaBaseRegistrationService(users);
+  const password = "Original-Password-2026!";
+  const user = (await registration.register({ email: "revoke-failure@example.test", password })).user;
+  const service = new BalaBaseCredentialManagementService({
+    userStore: users,
+    sessionManager: { async revokeAllSessions() { throw new Error("session store unavailable"); } },
+    refreshTokenManager: { revokeAllForUser() { throw new Error("must not be called"); } }
+  });
+  try {
+    await assert.rejects(
+      service.changePassword({ userId: user.id, currentPassword: password, newPassword: "Replacement-Password-2026!" }),
+      /session store unavailable/
+    );
+    const credentials = users.getCredentialByEmail(user.email);
+    assert.equal(await verifyPassword(password, credentials.password_hash), true);
+    assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), false);
+  } finally {
+    users.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
