@@ -269,10 +269,7 @@ export class BalaBaseAuthenticationSystem {
     const securityAuditConnected = this.securityAudit
       ? this.securityAudit.checkConnection()
       : false;
-    const mfaConnected = this.mfaStore ? this.mfaStore.checkConnection() : null;
-    const refreshTokensConnected = this.refreshTokenStore
-      ? this.refreshTokenStore.checkConnection()
-      : false;
+
 
     return {
       success:
