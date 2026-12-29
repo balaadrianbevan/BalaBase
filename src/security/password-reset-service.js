@@ -212,21 +212,17 @@ export class BalaBasePasswordResetService {
 
     const passwordHash = await hashPassword(newPassword);
 
-    await this.userStore.updatePasswordHash(
-      reset.userId,
-      passwordHash
-    );
-
-    await this.sessionManager.revokeAllSessions(
-      reset.userId
-    );
+    // Revoke existing authentication state before committing the new
+    // credential. If any revocation fails, do not change the password;
+    // this avoids leaving a changed password with still-valid sessions.
+    await this.sessionManager.revokeAllSessions(reset.userId);
     if (this.refreshTokenManager) {
-      this.refreshTokenManager.revokeAllForUser(reset.userId);
+      await this.refreshTokenManager.revokeAllForUser(reset.userId);
     }
 
-    await this.resetManager.invalidateUserTokens(
-      reset.userId
-    );
+    await this.userStore.updatePasswordHash(reset.userId, passwordHash);
+
+    await this.resetManager.invalidateUserTokens(reset.userId);
 
     return {
       success: true,
