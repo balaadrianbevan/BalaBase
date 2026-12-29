@@ -264,3 +264,42 @@ test("rejects a PostgreSQL platform snapshot with a missing or invalid watermark
   invalid.sizeBytes = invalid.bytes.length;
   assert.throws(() => validatePostgresPlatformSnapshot(invalid), /watermark/i);
 });
+
+test("platform snapshot validator rejects missing and unexpected row fields", () => {
+  const makeResult = () => {
+    const snapshot = {
+      version: 1, snapshotId: "pg-contract-test-0001", sourceSchema: "balabase",
+      consistency: "repeatable_read_read_only", createdAt: "2026-12-29T00:00:00.000Z",
+      tables: Object.entries(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+        name, columns: [...columns],
+        rows: name === "balabase_recovery_watermark"
+          ? [{ singleton_id: 1, committed_sequence: "0", last_transaction_id: null, committed_at: null }]
+          : []
+      }))
+    };
+    const bytes = Buffer.from(JSON.stringify(snapshot));
+    return {
+      success: true, snapshotId: snapshot.snapshotId, sourceSchema: snapshot.sourceSchema,
+      consistency: snapshot.consistency, createdAt: snapshot.createdAt, snapshot, bytes,
+      sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.length
+    };
+  };
+  const missing = makeResult();
+  missing.snapshot.tables.find(table => table.name === "users").rows.push({ id: "u1" });
+  missing.bytes = Buffer.from(JSON.stringify(missing.snapshot));
+  missing.sha256 = createHash("sha256").update(missing.bytes).digest("hex");
+  missing.sizeBytes = missing.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(missing), /row columns are incomplete/i);
+
+  const extra = makeResult();
+  extra.snapshot.tables.find(table => table.name === "users").rows.push({
+    id: "u1", email: "a@example.invalid", normalized_email: "a@example.invalid",
+    password_hash: "hash", status: "active", email_verified_at: null,
+    created_at: "2026-12-29T00:00:00.000Z", updated_at: "2026-12-29T00:00:00.000Z",
+    unexpected: true
+  });
+  extra.bytes = Buffer.from(JSON.stringify(extra.snapshot));
+  extra.sha256 = createHash("sha256").update(extra.bytes).digest("hex");
+  extra.sizeBytes = extra.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(extra), /row columns are incomplete/i);
+});
