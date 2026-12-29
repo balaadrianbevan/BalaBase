@@ -402,6 +402,24 @@ async function runTests() {
       assert.deepEqual(revocationOrder.slice(-2), ["refresh-tokens", "access-session"]);
     });
 
+    const configuredRefreshTokens = authenticationSystem.refreshTokens;
+    authenticationSystem.refreshTokens = null;
+    const revocationWithoutRefreshStore = await request(
+      "/api/auth/sessions/123e4567-e89b-42d3-a456-426614174000",
+      {
+        method: "DELETE",
+        headers: {
+          Origin: "http://localhost:3000",
+          Cookie: cookie.split(";")[0]
+        }
+      }
+    );
+    authenticationSystem.refreshTokens = configuredRefreshTokens;
+    test("Fail closed without refresh-token revocation and preserve the access session", () => {
+      assert.equal(revocationWithoutRefreshStore.status, 503);
+      assert.deepEqual(revocationOrder.slice(-2), ["refresh-tokens", "access-session"]);
+    });
+
     const passwordChange = await request("/api/auth/password/change", {
       method: "POST",
       headers: {
