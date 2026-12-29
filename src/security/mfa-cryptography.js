@@ -135,21 +135,25 @@ export function generateTotpCode(secret, timestampMs = Date.now()) {
   return String(binary % (10 ** TOTP_DIGITS)).padStart(TOTP_DIGITS, "0");
 }
 
-export function verifyTotpCode(secret, suppliedCode, timestampMs = Date.now()) {
-  if (typeof suppliedCode !== "string" || !/^\d{6}$/.test(suppliedCode)) {
-    return false;
-  }
+export function findMatchingTotpCounter(secret, suppliedCode, timestampMs = Date.now()) {
+  if (typeof suppliedCode !== "string" || !/^\\d{6}$/.test(suppliedCode)) return null;
+  if (!Number.isFinite(timestampMs) || timestampMs < 0) return null;
+  const currentCounter = Math.floor(timestampMs / 1000 / TOTP_STEP_SECONDS);
   const supplied = Buffer.from(suppliedCode, "ascii");
   for (let window = -TOTP_WINDOW; window <= TOTP_WINDOW; window++) {
+    const counter = currentCounter + window;
+    if (counter < 0) continue;
     const candidate = Buffer.from(
-      generateTotpCode(secret, timestampMs + window * TOTP_STEP_SECONDS * 1000),
+      generateTotpCode(secret, counter * TOTP_STEP_SECONDS * 1000),
       "ascii"
     );
-    if (candidate.length === supplied.length && timingSafeEqual(candidate, supplied)) {
-      return true;
-    }
+    if (candidate.length === supplied.length && timingSafeEqual(candidate, supplied)) return counter;
   }
-  return false;
+  return null;
+}
+
+export function verifyTotpCode(secret, suppliedCode, timestampMs = Date.now()) {
+  return findMatchingTotpCounter(secret, suppliedCode, timestampMs) !== null;
 }
 
 export function generateRecoveryCodes(count = 10) {
