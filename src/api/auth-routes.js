@@ -179,9 +179,15 @@ function errorStatus(error) {
     case "INVALID_OR_EXPIRED_VERIFICATION":
     case "INVALID_OR_EXPIRED_RESET":
     case "INVALID_NEW_PASSWORD":
+    case "INVALID_MFA_CODE":
+    case "MFA_ENROLLMENT_UNAVAILABLE":
       return 400;
 
+    case "MFA_ALREADY_ENABLED":
+      return 409;
+
     case "MFA_REQUIRED":
+    case "MFA_VERIFICATION_REQUIRED":
     case "INVALID_REFRESH_TOKEN":
     case "REFRESH_TOKEN_REPLAY_DETECTED":
       return 401;
