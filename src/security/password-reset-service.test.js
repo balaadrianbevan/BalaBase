@@ -422,6 +422,24 @@ try {
     assert.equal(environment.users.get("user-001").password_hash, undefined);
   });
 
+  await test("Do not commit a new password if outstanding reset-token invalidation fails", async () => {
+    const environment = createEnvironment();
+    const originalHash = `balabase-scrypt-v1${"a".repeat(32)}${"b".repeat(128)}`;
+    environment.users.get("user-001").password_hash = originalHash;
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    environment.service.resetManager.invalidateUserTokens = async () => {
+      throw new Error("reset token invalidation unavailable");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /reset token invalidation unavailable/
+    );
+    assert.equal(environment.users.get("user-001").password_hash, originalHash);
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.deepEqual(environment.sessionsRevoked, ["user-001"]);
+  });
+
   await test("Reject reuse of a reset token", async () => {
     const environment = createEnvironment();
 
