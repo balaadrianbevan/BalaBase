@@ -374,6 +374,7 @@ export function createAuthenticationRoutes(
               userId: error.userId,
               details: { reason: "refresh_token_replay" }
             });
+            await authenticationSystem.securityNotifications?.notify(error.userId, "auth.refresh.replay_detected");
             clearSessionCookie(response, secureCookies);
             clearRefreshCookie(response, secureCookies);
           }
@@ -410,6 +411,7 @@ export function createAuthenticationRoutes(
         if (route === "/api/auth/mfa/confirm") {
           const result = authenticationSystem.mfa.confirmEnrollment(currentSession.userId, body.code);
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.enrollment.completed", userId: currentSession.userId, details: { factor: "totp" } });
+          await authenticationSystem.securityNotifications?.notify(currentSession.userId, "auth.mfa.enrollment.completed");
           return sendJSON(response, 200, result);
         }
         if (route === "/api/auth/mfa/disable") {
@@ -417,6 +419,7 @@ export function createAuthenticationRoutes(
           authenticationSystem.refreshTokens?.revokeAllForUser(currentSession.userId);
           await authenticationSystem.sessionAdministration.revokeAllSessionsForUser(currentSession.userId);
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.disabled", userId: currentSession.userId, details: { factor: "totp" } });
+          await authenticationSystem.securityNotifications?.notify(currentSession.userId, "auth.mfa.disabled");
           clearSessionCookie(response, secureCookies);
           clearRefreshCookie(response, secureCookies);
           return sendJSON(response, 200, result);
@@ -439,6 +442,7 @@ export function createAuthenticationRoutes(
         const body = await readJSON(request);
         const result = await authenticationSystem.passwordReset.completePasswordReset(body.token, body.newPassword);
         authenticationSystem.securityAudit?.record({ eventType: "auth.password_reset.completed", userId: result.userId });
+        await authenticationSystem.securityNotifications?.notify(result.userId, "auth.password_reset.completed");
         const publicResult = { success: result.success, message: result.message };
         clearSessionCookie(response, secureCookies);
         clearRefreshCookie(response, secureCookies);
@@ -465,6 +469,7 @@ export function createAuthenticationRoutes(
           userId: session.userId,
           details: { method: "authenticated_change" }
         });
+        await authenticationSystem.securityNotifications?.notify(session.userId, "auth.password_changed");
         clearSessionCookie(response, secureCookies);
         clearRefreshCookie(response, secureCookies);
         return sendJSON(response, 200, {
@@ -595,6 +600,7 @@ export function createAuthenticationRoutes(
             userId: currentSession.userId,
             details: { sessionId: sessionItemMatch[1] }
           });
+          await authenticationSystem.securityNotifications?.notify(currentSession.userId, "auth.session.revoked");
         }
         return sendJSON(response, revoked ? 200 : 404, {
           success: revoked,
