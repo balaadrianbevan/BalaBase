@@ -25,7 +25,12 @@ export async function loadEmailDeliveryProvider({ modulePath = null } = {}) {
     throw new TypeError("The email delivery module must export createEmailDelivery().");
   }
 
-  const delivery = await loaded.createEmailDelivery();
+  let delivery;
+  try {
+    delivery = await loaded.createEmailDelivery();
+  } catch {
+    throw new Error("The configured email delivery provider could not be initialized.");
+  }
   if (!delivery || typeof delivery !== "object" ||
       !DELIVERY_METHODS.some(method => typeof delivery[method] === "function")) {
     try { await delivery?.close?.(); } catch {}
