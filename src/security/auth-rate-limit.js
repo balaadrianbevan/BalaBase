@@ -61,14 +61,15 @@ export class BalaBaseAuthRateLimit {
   }
 
   getPolicy(path, method) {
+    const pathname = typeof path === "string" ? path.split("?")[0] : path;
     for (const policy of Object.values(this.policies)) {
-      if (policy.path === path && policy.method === method) return policy;
+      if (policy.path === pathname && policy.method === method) return policy;
     }
 
-    if (typeof path === "string" && path.startsWith("/api/auth/")) {
-      const rateLimitPath = path.startsWith("/api/auth/sessions/")
+    if (typeof pathname === "string" && pathname.startsWith("/api/auth/")) {
+      const rateLimitPath = pathname.startsWith("/api/auth/sessions/")
         ? "/api/auth/sessions/:id"
-        : path;
+        : pathname;
       return Object.freeze({
         path: rateLimitPath,
         method,
