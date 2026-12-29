@@ -393,12 +393,25 @@ export function createAuthenticationRoutes(
           }
           throw error;
         }
+        try {
+          authenticationSystem.securityAudit?.record({
+            eventType: "auth.refresh.rotated",
+            userId: renewed.userId
+          });
+        } catch (error) {
+          try { await authenticationSystem.refreshTokens.revoke(renewed.refreshToken); } catch {}
+          try {
+            await authenticationSystem.sessionAdministration.revokeSessionById(
+              renewed.userId,
+              renewed.session.sessionId
+            );
+          } catch {}
+          clearSessionCookie(response, secureCookies);
+          clearRefreshCookie(response, secureCookies);
+          throw error;
+        }
         setSessionCookie(response, renewed.session.token, secureCookies);
         setRefreshCookie(response, renewed.refreshToken, secureCookies);
-        authenticationSystem.securityAudit?.record({
-          eventType: "auth.refresh.rotated",
-          userId: renewed.userId
-        });
         return sendJSON(response, 200, { success: true, message: "Session renewed." });
       }
 
@@ -546,16 +559,35 @@ export function createAuthenticationRoutes(
           });
 
         loginSucceeded = true;
+        let refresh = null;
+        try {
+          if (authenticationSystem.refreshTokens) {
+            refresh = authenticationSystem.refreshTokens.issue(
+              result.user.id,
+              result.session.sessionId
+            );
+          }
+          authenticationSystem.securityAudit?.record({
+            eventType: "auth.login.succeeded",
+            userId: result.user.id,
+            details: { method: "password" }
+          });
+        } catch (error) {
+          if (refresh) {
+            try { await authenticationSystem.refreshTokens.revoke(refresh.token); } catch {}
+          }
+          try { await authenticationSystem.logout.logout(result.session.token); } catch {}
+          clearSessionCookie(response, secureCookies);
+          clearRefreshCookie(response, secureCookies);
+          throw error;
+        }
+
         setSessionCookie(
           response,
           result.session.token,
           secureCookies
         );
-        if (authenticationSystem.refreshTokens) {
-          const refresh = authenticationSystem.refreshTokens.issue(result.user.id, result.session.sessionId);
-          setRefreshCookie(response, refresh.token, secureCookies);
-        }
-        authenticationSystem.securityAudit?.record({ eventType: "auth.login.succeeded", userId: result.user.id, details: { method: "password" } });
+        if (refresh) setRefreshCookie(response, refresh.token, secureCookies);
 
         return sendJSON(response, 200, {
           success: true,
@@ -736,11 +768,15 @@ export function createAuthenticationRoutes(
 
     } catch (error) {
       if (routeForAudit === "/api/auth/login" && !loginSucceeded) {
-        authenticationSystem.securityAudit?.record({
-          eventType: "auth.login.failed",
-          userId: error.userId || null,
-          details: { method: "password" }
-        });
+        try {
+          authenticationSystem.securityAudit?.record({
+            eventType: "auth.login.failed",
+            userId: error.userId || null,
+            details: { method: "password" }
+          });
+        } catch {
+          // Do not let a secondary audit-store failure replace the auth error.
+        }
       }
       const status = errorStatus(error);
 
