@@ -87,7 +87,7 @@ function makeWatermarks({ changedTarget = null } = {}) {
 }
 
 test("measures exact RPO from the first committed write after the backup snapshot", () => {
-  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-quotas" });
+  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-metadata" });
   const result = measurePlatformCommittedWriteRpo({
     backupTargets,
     liveTargets,
@@ -96,10 +96,10 @@ test("measures exact RPO from the first committed write after the backup snapsho
   });
   assert.equal(result.trueCommittedWriteRpoMeasured, true);
   assert.equal(result.measurementKind, "exact_first_unbacked_committed_write");
-  assert.equal(result.worstTargetId, "file-quotas");
+  assert.equal(result.worstTargetId, "file-metadata");
   assert.equal(result.worstCaseRpoMinutes, 7);
   assert.equal(result.rpoTargetStatus, "met");
-  assert.equal(result.targets.find(item => item.targetId === "file-quotas").firstUnbackedSequence, 11);
+  assert.equal(result.targets.find(item => item.targetId === "file-metadata").firstUnbackedSequence, 11);
 });
 
 test("reports zero exact RPO when every backup sequence matches its live store", () => {
@@ -116,9 +116,9 @@ test("reports zero exact RPO when every backup sequence matches its live store",
 });
 
 test("falls back to a conservative bound when write history is incomplete", () => {
-  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-quotas" });
-  backupTargets["file-quotas"].historyVersion = 0;
-  backupTargets["file-quotas"].historyCompleteFromSequence = null;
+  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-metadata" });
+  backupTargets["file-metadata"].historyVersion = 0;
+  backupTargets["file-metadata"].historyCompleteFromSequence = null;
   const result = measurePlatformCommittedWriteRpo({
     backupTargets,
     liveTargets,
@@ -152,8 +152,8 @@ test("fails closed for missing stores, regressed sequences, and impossible event
     backupSetCreatedAt: "2026-12-29T00:05:00.000Z"
   }), /ahead of live source/);
 
-  const data = makeWatermarks({ changedTarget: "file-quotas" });
-  data.liveTargets["file-quotas"].firstUnbackedWrite.firstWrite.committedAt = "2026-12-29T00:14:00.000Z";
+  const data = makeWatermarks({ changedTarget: "file-metadata" });
+  data.liveTargets["file-metadata"].firstUnbackedWrite.firstWrite.committedAt = "2026-12-29T00:14:00.000Z";
   assert.throws(() => measurePlatformCommittedWriteRpo({
     ...data,
     backupSetCreatedAt: "2026-12-29T00:05:00.000Z",
@@ -191,8 +191,8 @@ test("supports dynamically registered migration and shard databases", () => {
 
 
 test("uses a conservative bound when durable event rows have a gap", () => {
-  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-quotas" });
-  liveTargets["file-quotas"].eventCount = 2;
+  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-metadata" });
+  liveTargets["file-metadata"].eventCount = 2;
   const result = measurePlatformCommittedWriteRpo({
     backupTargets,
     liveTargets,
@@ -201,5 +201,5 @@ test("uses a conservative bound when durable event rows have a gap", () => {
   });
   assert.equal(result.trueCommittedWriteRpoMeasured, false);
   assert.equal(result.rpoTargetStatus, "not_proven");
-  assert.equal(result.targets.find(item => item.targetId === "file-quotas").measurementKind, "conservative_backup_age_upper_bound");
+  assert.equal(result.targets.find(item => item.targetId === "file-metadata").measurementKind, "conservative_backup_age_upper_bound");
 });
