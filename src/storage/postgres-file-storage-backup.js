@@ -10,26 +10,10 @@ import { PostgresStorageAdapter } from "./postgres-adapter.js";
 import { PostgresDatabaseShardMigrationRecoveryAuditStore } from "./postgres-migration-recovery-audit-store.js";
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
 import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
+import { POSTGRES_PLATFORM_SNAPSHOT_TABLES, validatePostgresPlatformSnapshotDocument } from "./postgres-platform-snapshot-contract.js";
 import { PostgresUserStore, PostgresSessionStore, PostgresProjectStore } from "../security/postgres-platform-stores.js";
 
-const TABLES = Object.freeze({
-  database_collections: ["id","user_id","project_id","name","description","fields_json","schema_version","database_version","created_at","updated_at"],
-  database_records: ["id","collection_id","user_id","project_id","data_json","created_at","updated_at"],
-  users: ["id","email","normalized_email","password_hash","status","email_verified_at","created_at","updated_at"],
-  sessions: ["token_hash","user_id","created_at","expires_at"],
-  projects: ["id","name","owner_user_id","created_at","updated_at"],
-  project_members: ["project_id","user_id","role","created_at"],
-  stored_files: ["id","owner_id","project_id","original_name","stored_name","content_type","size","created_at"],
-  project_file_quotas: ["owner_id","project_id","max_bytes","max_files","updated_at"],
-  project_file_usage: ["owner_id","project_id","used_bytes","used_files","reserved_bytes","reserved_files","updated_at"],
-  owner_file_quotas: ["owner_id","max_bytes","max_files","updated_at"],
-  file_upload_reservations: ["id","owner_id","project_id","size","created_at","expires_at"],
-  file_upload_reservation_outcomes: ["reservation_id","owner_id","project_id","size","outcome","resolved_at"],
-  file_operation_outbox: ["id","operation_type","owner_id","project_id","file_id","stored_name","size","release_quota","reservation_id","status","attempts","available_at","lease_until","lease_token","last_error","created_at","completed_at"],
-  file_quota_releases: ["operation_id","owner_id","project_id","released_bytes","created_at"],
-  database_shard_migration_recovery_audit: ["id","actor_user_id","project_id","resource_id","event_type","permission","decision","outcome","error_code","metadata_json","created_at"],
-  balabase_recovery_watermark: ["singleton_id","committed_sequence","last_transaction_id","committed_at"]
-});
+const TABLES = POSTGRES_PLATFORM_SNAPSHOT_TABLES;
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const validSchema = value => typeof value==="string" && /^[a-z][a-z0-9_]{0,62}$/.test(value);
 const identifier = value => `"${value}"`;
@@ -38,25 +22,11 @@ function normalizeRow(row) {
     key,value instanceof Date ? value.toISOString() : value
   ]));
 }
-function validateSnapshot(snapshot, expectedSha256) {
-  if(!snapshot||typeof snapshot!=="object"||snapshot.version!==1||
-    typeof snapshot.snapshotId!=="string"||!Array.isArray(snapshot.tables))
-    throw new Error("PostgreSQL file storage snapshot is invalid.");
+export function validatePostgresFileStorageSnapshot(snapshot, expectedSha256) {
   const bytes=Buffer.from(JSON.stringify(snapshot));
-  const actual=digest(bytes);
-  if(typeof expectedSha256!=="string"||actual!==expectedSha256)
+  if(typeof expectedSha256!=="string"||digest(bytes)!==expectedSha256)
     throw new Error("PostgreSQL file storage snapshot SHA-256 mismatch.");
-  for(const [name,columns] of Object.entries(TABLES)){
-    const table=snapshot.tables.find(item=>item?.name===name);
-    if(!table||!Array.isArray(table.rows)||!Array.isArray(table.columns)||
-      table.columns.length!==columns.length||
-      table.columns.some((column,index)=>column!==columns[index])||
-      table.rows.some(row=>!row||typeof row!=="object"||
-        Object.keys(row).some(key=>!columns.includes(key))))
-      throw new Error("PostgreSQL file storage snapshot table is invalid: "+name);
-  }
-  if(snapshot.tables.length!==Object.keys(TABLES).length)
-    throw new Error("PostgreSQL file storage snapshot contains unexpected tables.");
+  validatePostgresPlatformSnapshotDocument(snapshot);
   return bytes;
 }
 
@@ -165,7 +135,7 @@ export class PostgresFileStorageBackupService {
   async restoreSnapshot({snapshot,expectedSha256,targetSchemaName}={}) {
     if(!validSchema(targetSchemaName)||targetSchemaName===this.schemaName)
       throw new TypeError("Restore requires a new isolated PostgreSQL target schema.");
-    validateSnapshot(snapshot,expectedSha256);
+    validatePostgresFileStorageSnapshot(snapshot,expectedSha256);
     if(snapshot.sourceSchema!==this.schemaName)
       throw new Error("PostgreSQL file storage snapshot source schema does not match the configured provider.");
     const target=identifier(targetSchemaName);
