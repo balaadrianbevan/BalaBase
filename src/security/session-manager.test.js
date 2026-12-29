@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { SQLiteSessionStore } from "./sqlite-session-store.js";
 import { BalaBaseSessionManager, SESSION_CONFIG } from "./session-manager.js";
 
@@ -18,6 +19,43 @@ function makeStore(record) {
     get deleted() { return deleted; }
   };
 }
+
+test("legacy session databases gain device columns without losing existing sessions", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-session-migration-"));
+  const databasePath = path.join(directory, "legacy-sessions.sqlite");
+  const tokenHash = randomBytes(32).toString("hex");
+  const userId = "legacy-session-user";
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+  const legacy = new DatabaseSync(databasePath);
+  legacy.exec(`
+    CREATE TABLE sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+  `);
+  legacy.prepare(
+    "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)"
+  ).run(tokenHash, userId, createdAt, expiresAt);
+  legacy.close();
+
+  const store = new SQLiteSessionStore(databasePath);
+  try {
+    const session = await store.get(tokenHash);
+    assert.equal(session.userId, userId);
+    assert.equal(session.sessionId, null);
+    assert.equal((await store.listForUser(userId)).length, 1);
+    const columns = new Set(store.db.prepare("PRAGMA table_info(sessions)").all().map(row => row.name));
+    for (const name of ["session_id", "device_name", "user_agent", "last_seen_at"]) {
+      assert.equal(columns.has(name), true);
+    }
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test("session lifetime is capped at 15 minutes", () => {
   assert.equal(SESSION_CONFIG.durationMinutes, 15);
