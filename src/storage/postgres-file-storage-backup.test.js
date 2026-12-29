@@ -20,7 +20,8 @@ function createPool({ failOnSelect = false, failRollback = false } = {}) {
   };
   const pool = {
     async query(sql) { poolQueries.push(sql); return { rows: [], rowCount: 1 }; },
-    async connect() { return client; }
+    async connect() { return client; },
+    async end() {}
   };
   return {
     pool, poolQueries, clientQueries,
