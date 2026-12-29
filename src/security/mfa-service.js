@@ -120,6 +120,35 @@ export class BalaBaseMfaService {
     }
   }
 
+  async disableWithRevocation(
+    userId,
+    code,
+    { revokeRefreshTokens, revokeSessions } = {},
+    timestampMs = Date.now()
+  ) {
+    this.validateUserId(userId);
+    if (!this.verifySecondFactor(userId, code, timestampMs)) {
+      throw new MfaServiceError(
+        "A valid authenticator or unused recovery code is required.",
+        "MFA_VERIFICATION_REQUIRED"
+      );
+    }
+    if (typeof revokeRefreshTokens !== "function" || typeof revokeSessions !== "function") {
+      throw new MfaServiceError(
+        "Session revocation is required before MFA can be disabled.",
+        "MFA_REVOCATION_REQUIRED"
+      );
+    }
+
+    // Keep MFA enabled unless every existing authentication path has
+    // been revoked successfully. The one-time factor is consumed first
+    // to prevent replay while the revocation sequence is in progress.
+    await revokeRefreshTokens(userId);
+    await revokeSessions(userId);
+    this.store.disable(userId);
+    return { success: true };
+  }
+
   disable(userId, code, timestampMs = Date.now()) {
     if (!this.verifySecondFactor(userId, code, timestampMs)) {
       throw new MfaServiceError("A valid authenticator or unused recovery code is required.", "MFA_VERIFICATION_REQUIRED");
