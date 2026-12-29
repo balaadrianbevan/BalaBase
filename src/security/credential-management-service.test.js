@@ -77,3 +77,31 @@ test("password remains unchanged when session revocation fails", async () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("password remains unchanged when refresh-token revocation fails", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-credential-refresh-failure-"));
+  const users = new SQLiteUserStore(path.join(directory, "users.sqlite"));
+  const registration = new BalaBaseRegistrationService(users);
+  const password = "Original-Password-2026!";
+  const user = (await registration.register({ email: "refresh-revoke-failure@example.test", password })).user;
+  const revokedSessions = [];
+  const service = new BalaBaseCredentialManagementService({
+    userStore: users,
+    sessionManager: { async revokeAllSessions(id) { revokedSessions.push(id); } },
+    refreshTokenManager: { async revokeAllForUser() { throw new Error("refresh store unavailable"); } }
+  });
+  try {
+    await assert.rejects(
+      service.changePassword({ userId: user.id, currentPassword: password, newPassword: "Replacement-Password-2026!" }),
+      /refresh store unavailable/
+    );
+    assert.deepEqual(revokedSessions, [user.id]);
+    const credentials = users.getCredentialByEmail(user.email);
+    assert.equal(await verifyPassword(password, credentials.password_hash), true);
+    assert.equal(await verifyPassword("Replacement-Password-2026!", credentials.password_hash), false);
+  } finally {
+    users.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
