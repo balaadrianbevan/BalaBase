@@ -33,6 +33,7 @@ import { BalaBaseMfaService } from "./mfa-service.js";
 import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
 import { BalaBaseRefreshTokenService } from "./refresh-token-service.js";
 import { SQLiteSecurityAuditStore } from "./security-audit-store.js";
+import { BalaBaseCredentialManagementService } from "./credential-management-service.js";
 import { SQLitePasswordResetStore } from "./password-reset-store.js";
 import { BalaBasePasswordResetManager } from "./password-reset-manager.js";
 import { BalaBasePasswordResetService } from "./password-reset-service.js";
@@ -199,6 +200,12 @@ export class BalaBaseAuthenticationSystem {
       );
       this.refreshTokens = new BalaBaseRefreshTokenService({
         store: this.refreshTokenStore
+      });
+      this.credentialManagement = new BalaBaseCredentialManagementService({
+        userStore: this.userStore,
+        sessionManager: rawSessionManager,
+        refreshTokenManager: this.refreshTokens,
+        mfaService: this.mfa
       });
 
       this.securityAudit = new SQLiteSecurityAuditStore(
