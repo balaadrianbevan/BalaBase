@@ -23,17 +23,24 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
-function readLiveWatermark(adapter, targetId) {
+function readLiveWatermark(adapter, targetId, backupSequence) {
   const database = adapter?.database;
   if (!database || typeof database.prepare !== "function") {
     throw new Error("The live database adapter is unavailable for " + targetId + ".");
   }
-  const table = database.prepare(
+
+  const tableExists = name => database.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
-  ).get("balabase_recovery_watermark");
-  if (!table) {
+  ).get(name);
+
+  if (!tableExists("balabase_recovery_watermark")) {
     throw new Error("The live database is missing its committed-write watermark: " + targetId + ".");
   }
+  if (!tableExists("balabase_recovery_write_history_state") ||
+      !tableExists("balabase_recovery_write_events")) {
+    throw new Error("The live database is missing committed-write event history: " + targetId + ".");
+  }
+
   const row = database.prepare(
     "SELECT committed_sequence, last_transaction_id, committed_at FROM balabase_recovery_watermark WHERE singleton_id = 1"
   ).get();
@@ -44,49 +51,26 @@ function readLiveWatermark(adapter, targetId) {
         !Number.isFinite(Date.parse(row.committed_at))))) {
     throw new Error("The live committed-write watermark is invalid: " + targetId + ".");
   }
-  const historyStateTable = database.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
-  ).get("balabase_recovery_write_history_state");
-  let historyVersion = 0;
-  let historyCompleteFromSequence = null;
-  if (historyStateTable) {
-    const historyState = database.prepare(`
-      SELECT complete_from_sequence, history_version
-      FROM balabase_recovery_write_history_state
-      WHERE singleton_id = 1
-    `).get();
-    if (!historyState ||
-        !Number.isSafeInteger(historyState.complete_from_sequence) ||
-        historyState.complete_from_sequence < 0 ||
-        historyState.complete_from_sequence > sequence ||
-        historyState.history_version !== 1) {
-      throw new Error("The live committed-write history state is invalid: " + targetId + ".");
-    }
-    historyVersion = historyState.history_version;
-    historyCompleteFromSequence = historyState.complete_from_sequence;
-  }
-  return {
-    sequence,
-    lastTransactionId: row.last_transaction_id ?? null,
-    committedAt: row.committed_at ?? null,
-    historyVersion,
-    historyCompleteFromSequence
-  };
-}
 
-function readFirstUnbackedWrite(adapter, targetId, backupSequence, liveWatermark) {
-  const database = adapter?.database;
-  if (!database || liveWatermark.historyVersion !== 1 ||
-      !Number.isSafeInteger(liveWatermark.historyCompleteFromSequence)) {
-    return { complete: false, reason: "write_history_unavailable", firstWrite: null };
+  if (!Number.isSafeInteger(backupSequence) || backupSequence < 0 ||
+      backupSequence > sequence) {
+    throw new Error("The backup watermark sequence is invalid for " + targetId + ".");
   }
-  if (backupSequence === liveWatermark.sequence) {
-    return { complete: true, reason: null, firstWrite: null };
+
+  const historyState = database.prepare(`
+    SELECT complete_from_sequence, history_version
+    FROM balabase_recovery_write_history_state
+    WHERE singleton_id = 1
+  `).get();
+  const completeFrom = Number(historyState?.complete_from_sequence);
+  if (!historyState || !Number.isSafeInteger(completeFrom) ||
+      completeFrom < 0 || completeFrom > sequence ||
+      historyState.history_version !== 1 ||
+      backupSequence < completeFrom) {
+    throw new Error("Live committed-write history does not cover the backup sequence: " + targetId + ".");
   }
-  if (backupSequence < liveWatermark.historyCompleteFromSequence) {
-    return { complete: false, reason: "backup_predates_complete_write_history", firstWrite: null };
-  }
-  const expectedCount = liveWatermark.sequence - backupSequence;
+
+  const expectedEventCount = sequence - backupSequence;
   const coverage = database.prepare(`
     SELECT COUNT(*) AS event_count,
            MIN(committed_sequence) AS first_sequence,
@@ -94,47 +78,68 @@ function readFirstUnbackedWrite(adapter, targetId, backupSequence, liveWatermark
     FROM balabase_recovery_write_events
     WHERE committed_sequence > ?
   `).get(backupSequence);
-  if (Number(coverage.event_count) !== expectedCount ||
-      Number(coverage.first_sequence) !== backupSequence + 1 ||
-      Number(coverage.last_sequence) !== liveWatermark.sequence) {
-    return { complete: false, reason: "write_history_has_a_sequence_gap", firstWrite: null };
+  const eventCount = Number(coverage.event_count);
+  if (eventCount !== expectedEventCount ||
+      (expectedEventCount > 0 &&
+        (Number(coverage.first_sequence) !== backupSequence + 1 ||
+         Number(coverage.last_sequence) !== sequence))) {
+    throw new Error("Live committed-write event history has a sequence gap: " + targetId + ".");
   }
-  const first = database.prepare(`
-    SELECT committed_sequence, transaction_id, committed_at
-    FROM balabase_recovery_write_events
-    WHERE committed_sequence = ?
-  `).get(backupSequence + 1);
-  if (!first || typeof first.transaction_id !== "string" ||
-      !Number.isFinite(Date.parse(first.committed_at))) {
-    return { complete: false, reason: "first_unbacked_write_event_is_invalid", firstWrite: null };
-  }
-  return {
-    complete: true,
-    reason: null,
-    firstWrite: {
-      sequence: first.committed_sequence,
+
+  let firstUnbackedWrite = null;
+  if (expectedEventCount > 0) {
+    const first = database.prepare(`
+      SELECT committed_sequence, transaction_id, committed_at
+      FROM balabase_recovery_write_events
+      WHERE committed_sequence = ?
+    `).get(backupSequence + 1);
+    if (!first || typeof first.transaction_id !== "string" ||
+        !first.transaction_id.trim() ||
+        !Number.isFinite(Date.parse(first.committed_at))) {
+      throw new Error("The first unbacked committed-write event is invalid: " + targetId + ".");
+    }
+    firstUnbackedWrite = {
+      sequence: Number(first.committed_sequence),
       transactionId: first.transaction_id,
       committedAt: first.committed_at
-    }
+    };
+  }
+
+  return {
+    sequence,
+    lastTransactionId: row.last_transaction_id ?? null,
+    committedAt: row.committed_at ?? null,
+    historyVersion: historyState.history_version,
+    historyCompleteFromSequence: completeFrom,
+    eventCount,
+    firstUnbackedWrite
   };
 }
 
-function readStableLiveWatermarks(targetDefinitions, targetIds) {
+function readStableLiveWatermarks(targetDefinitions, targetIds, backupWatermarks) {
   const readAll = () => Object.fromEntries(targetIds.map(targetId => {
     const definition = targetDefinitions.get(targetId);
-    if (!definition) {
-      throw new Error("A required live backup target is not registered: " + targetId + ".");
+    const backup = backupWatermarks[targetId];
+    if (!definition || !backup) {
+      throw new Error("A required live or backup target is not registered: " + targetId + ".");
     }
-    return [targetId, readLiveWatermark(definition.adapter, targetId)];
+    return [targetId, readLiveWatermark(definition.adapter, targetId, backup.sequence)];
   }));
 
   let previous = readAll();
   for (let attempt = 0; attempt < 3; attempt++) {
     const current = readAll();
-    const stable = targetIds.every(targetId =>
-      previous[targetId].sequence === current[targetId].sequence &&
-      previous[targetId].lastTransactionId === current[targetId].lastTransactionId
-    );
+    const stable = targetIds.every(targetId => {
+      const left = previous[targetId];
+      const right = current[targetId];
+      return left.sequence === right.sequence &&
+        left.lastTransactionId === right.lastTransactionId &&
+        left.historyCompleteFromSequence === right.historyCompleteFromSequence &&
+        left.eventCount === right.eventCount &&
+        left.firstUnbackedWrite?.sequence === right.firstUnbackedWrite?.sequence &&
+        left.firstUnbackedWrite?.transactionId === right.firstUnbackedWrite?.transactionId &&
+        left.firstUnbackedWrite?.committedAt === right.firstUnbackedWrite?.committedAt;
+    });
     if (stable) return current;
     previous = current;
   }
@@ -197,7 +202,9 @@ async function publishBackupSet({
         historyCompleteFromSequence: target.recoveryWatermark.historyCompleteFromSequence ?? null
       };
     }
-    const liveWatermarks = readStableLiveWatermarks(targetDefinitions, requiredPlatformTargetIds);
+    const liveWatermarks = readStableLiveWatermarks(
+      targetDefinitions, requiredPlatformTargetIds, backupWatermarks
+    );
     for (const targetId of requiredPlatformTargetIds) {
       const definition = targetDefinitions.get(targetId);
       liveWatermarks[targetId] = {
@@ -448,10 +455,14 @@ export function createDatabaseBackupSuite(options = {}) {
         backupWatermarks[targetId] = {
           sequence: target.recoveryWatermark.sequence,
           committedAt: target.recoveryWatermark.committedAt,
+          historyVersion: target.recoveryWatermark.historyVersion,
+          historyCompleteFromSequence: target.recoveryWatermark.historyCompleteFromSequence,
           backupCreatedAt: target.createdAt
         };
       }
-      const liveWatermarks = readStableLiveWatermarks(targetDefinitions, requiredPlatformTargetIds);
+      const liveWatermarks = readStableLiveWatermarks(
+        targetDefinitions, requiredPlatformTargetIds, backupWatermarks
+      );
       return measurePlatformCommittedWriteRpo({
         backupTargets: backupWatermarks,
         liveTargets: liveWatermarks,
