@@ -66,6 +66,12 @@ function validateWatermark(value, label) {
   } else {
     parseWatermarkTimestamp(value.committedAt, label + ".committedAt");
   }
+  if (value.historyVersion !== 1 ||
+      !Number.isSafeInteger(value.historyCompleteFromSequence) ||
+      value.historyCompleteFromSequence < 0 ||
+      value.historyCompleteFromSequence > value.sequence) {
+    throw new TypeError(label + " does not contain complete committed-write history metadata.");
+  }
   return value;
 }
 
@@ -111,6 +117,9 @@ export function measurePlatformCommittedWriteRpo({
     if (backup.sequence > live.sequence) {
       throw new RangeError("Backup watermark is ahead of live source for " + targetId + ".");
     }
+    if (live.historyCompleteFromSequence > backup.sequence) {
+      throw new Error("Live committed-write history does not cover the backup sequence for " + targetId + ".");
+    }
 
     const backupCreatedAt = backup.backupCreatedAt
       ? parseWatermarkTimestamp(backup.backupCreatedAt, "backup " + targetId + ".backupCreatedAt")
@@ -119,59 +128,67 @@ export function measurePlatformCommittedWriteRpo({
       throw new RangeError("A target backup cannot be newer than its backup set for " + targetId + ".");
     }
 
+    const backupCommitAt = backup.sequence > 0
+      ? parseWatermarkTimestamp(backup.committedAt, "backup " + targetId + ".committedAt")
+      : null;
+    if (backupCommitAt !== null && backupCommitAt > backupCreatedAt) {
+      throw new RangeError("Backup watermark commit is newer than its database snapshot for " + targetId + ".");
+    }
+
+    const liveCommitAt = live.sequence > 0
+      ? parseWatermarkTimestamp(live.committedAt, "live " + targetId + ".committedAt")
+      : null;
+    if (liveCommitAt !== null && liveCommitAt > measuredAtMs) {
+      throw new RangeError("Live committed-write timestamp is newer than the measurement for " + targetId + ".");
+    }
+
     const lostCommittedWrites = live.sequence - backup.sequence;
-    let exact = lostCommittedWrites === 0;
-    let firstUnbackedWrite = null;
-    let rpoMinutes = 0;
-    let targetMeasurementKind = "no_unbacked_committed_writes";
+    const expectedEvents = lostCommittedWrites;
+    if (Number(live.eventCount) !== expectedEvents) {
+      throw new Error("Live committed-write event history has a gap for " + targetId + ".");
+    }
 
-    if (lostCommittedWrites > 0) {
-      const historyCompatible =
-        backup.historyVersion === 1 &&
-        live.historyVersion === 1 &&
-        Number.isSafeInteger(backup.historyCompleteFromSequence) &&
-        Number.isSafeInteger(live.historyCompleteFromSequence) &&
-        backup.historyCompleteFromSequence === live.historyCompleteFromSequence &&
-        backup.sequence >= backup.historyCompleteFromSequence;
-
-      const history = live.firstUnbackedWrite;
-      const event = history?.firstWrite;
-      const eventValid = history?.complete === true &&
-        event && event.sequence === backup.sequence + 1 &&
-        typeof event.transactionId === "string" &&
-        Number.isFinite(Date.parse(event.committedAt));
-
-      if (historyCompatible && eventValid) {
-        const firstAt = parseWatermarkTimestamp(
-          event.committedAt,
-          "first unbacked write " + targetId + ".committedAt"
-        );
-        if (firstAt > measuredAtMs) {
-          throw new RangeError("First unbacked write is newer than the measurement for " + targetId + ".");
-        }
-        firstUnbackedWrite = Object.freeze({
-          sequence: event.sequence,
-          transactionId: event.transactionId,
-          committedAt: new Date(firstAt).toISOString()
-        });
-        rpoMinutes = Number(((measuredAtMs - firstAt) / 60000).toFixed(3));
-        exact = true;
-        targetMeasurementKind = "exact_first_unbacked_committed_write";
-      } else {
-        rpoMinutes = Number(((measuredAtMs - Date.parse(backupCreatedAt)) / 60000).toFixed(3));
-        targetMeasurementKind = "conservative_backup_age_upper_bound";
+    const firstUnbackedWrite = live.firstUnbackedWrite ?? null;
+    if (expectedEvents === 0) {
+      if (firstUnbackedWrite !== null) {
+        throw new Error("Unexpected unbacked commit event for " + targetId + ".");
+      }
+    } else {
+      if (!firstUnbackedWrite ||
+          firstUnbackedWrite.sequence !== backup.sequence + 1 ||
+          typeof firstUnbackedWrite.transactionId !== "string" ||
+          !firstUnbackedWrite.transactionId.trim()) {
+        throw new Error("The first unbacked committed-write event is missing or invalid for " + targetId + ".");
+      }
+      parseWatermarkTimestamp(firstUnbackedWrite.committedAt, "live " + targetId + ".firstUnbackedWrite.committedAt");
+      if (firstUnbackedWrite.committedAt < backupCreatedAt ||
+          Date.parse(firstUnbackedWrite.committedAt) > measuredAtMs) {
+        throw new RangeError("The first unbacked committed-write timestamp is inconsistent for " + targetId + ".");
       }
     }
+
+    const baselineAt = backupCommitAt ?? backupCreatedAt;
+    if (lostCommittedWrites > 0 && liveCommitAt === null) {
+      throw new TypeError("A live committed-write timestamp is required for " + targetId + ".");
+    }
+    if (liveCommitAt !== null && liveCommitAt < baselineAt) {
+      throw new RangeError("Committed-write timestamps are inconsistent for " + targetId + ".");
+    }
+
+    const rpoMinutes = lostCommittedWrites === 0
+      ? 0
+      : Number(((liveCommitAt - baselineAt) / 60000).toFixed(3));
 
     targets.push(Object.freeze({
       targetId,
       backupSequence: backup.sequence,
       liveSequence: live.sequence,
       lostCommittedWrites,
+      firstUnbackedSequence: firstUnbackedWrite?.sequence ?? null,
+      firstUnbackedCommitAt: firstUnbackedWrite?.committedAt ?? null,
       backupCreatedAt: new Date(backupCreatedAt).toISOString(),
-      firstUnbackedWrite,
-      exact,
-      measurementKind: targetMeasurementKind,
+      backupBaselineAt: new Date(baselineAt).toISOString(),
+      latestLiveCommitAt: liveCommitAt === null ? null : new Date(liveCommitAt).toISOString(),
       rpoMinutes
     }));
   }
@@ -179,30 +196,25 @@ export function measurePlatformCommittedWriteRpo({
   const worst = targets.reduce((current, item) =>
     item.rpoMinutes > current.rpoMinutes ? item : current
   , targets[0]);
-  const allExact = targets.every(item => item.exact);
-  const rpoTargetProvenMet = worst.rpoMinutes <= targetMinutes;
+  const sumOfPerStoreSequenceGaps = targets.reduce((sum, item) =>
+    sum + item.lostCommittedWrites, 0
+  );
 
   return Object.freeze({
     measured: true,
-    committedWriteRpoMeasured: allExact,
-    trueCommittedWriteRpoMeasured: allExact,
-    measurementKind: allExact
-      ? "exact_first_unbacked_committed_write"
-      : "conservative_backup_age_upper_bound_due_to_incomplete_history",
+    committedWriteRpoMeasured: true,
+    trueCommittedWriteRpoMeasured: true,
+    writeHistoryVerified: true,
+    measurementKind: "per_database_watermark_and_event_history_gap_aggregate",
     consistency: "per_database_snapshots_no_global_atomic_transaction",
     globalSequenceAvailable: false,
     measuredAt: new Date(measuredAtMs).toISOString(),
     targetMinutes,
     targetCount: targets.length,
-    sumOfPerStoreSequenceGaps: targets.reduce((sum, item) =>
-      sum + item.lostCommittedWrites, 0
-    ),
+    sumOfPerStoreSequenceGaps,
     worstTargetId: worst.targetId,
     worstCaseRpoMinutes: worst.rpoMinutes,
-    rpoTargetMet: rpoTargetProvenMet,
-    rpoTargetStatus: rpoTargetProvenMet
-      ? "met"
-      : allExact ? "breached" : "not_proven",
+    rpoTargetMet: worst.rpoMinutes <= targetMinutes,
     targets: Object.freeze(targets)
   });
 }
