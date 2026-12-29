@@ -62,6 +62,7 @@ function makeWatermarks({ changedTarget = null } = {}) {
       committedAt: "2026-12-29T00:00:00.000Z",
       historyVersion: 1,
       historyCompleteFromSequence: 0,
+      eventCount: 0,
       firstUnbackedWrite: { complete: true, firstWrite: null }
     };
   }
@@ -71,6 +72,7 @@ function makeWatermarks({ changedTarget = null } = {}) {
       committedAt: "2026-12-29T00:12:00.000Z",
       historyVersion: 1,
       historyCompleteFromSequence: 0,
+      eventCount: 3,
       firstUnbackedWrite: {
         complete: true,
         firstWrite: {
@@ -184,4 +186,19 @@ test("supports dynamically registered migration and shard databases", () => {
   assert.equal(result.targetCount, targetIds.length);
   assert.equal(result.trueCommittedWriteRpoMeasured, true);
   assert.equal(result.rpoTargetMet, true);
+});
+
+
+test("uses a conservative bound when durable event rows have a gap", () => {
+  const { backupTargets, liveTargets } = makeWatermarks({ changedTarget: "file-quotas" });
+  liveTargets["file-quotas"].eventCount = 2;
+  const result = measurePlatformCommittedWriteRpo({
+    backupTargets,
+    liveTargets,
+    backupSetCreatedAt: "2026-12-29T00:05:00.000Z",
+    measuredAt: "2026-12-29T00:23:00.000Z"
+  });
+  assert.equal(result.trueCommittedWriteRpoMeasured, false);
+  assert.equal(result.rpoTargetStatus, "not_proven");
+  assert.equal(result.targets.find(item => item.targetId === "file-quotas").measurementKind, "conservative_backup_age_upper_bound");
 });
