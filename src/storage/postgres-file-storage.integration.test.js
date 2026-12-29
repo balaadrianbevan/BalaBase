@@ -19,6 +19,7 @@ import {
   PostgresFileStorageQuota
 } from "./postgres-file-storage.js";
 import {ensurePostgresCommitLedger} from "./postgres-commit-ledger.js";
+import {TigrisFileContentStorage} from "./tigris-file-content-storage.js";
 
 const connectionString=process.env.BALABASE_TEST_POSTGRES_URL;
 const requireDigest=bytes=>createHash("sha256").update(bytes).digest("hex");
@@ -75,9 +76,28 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
 
     const localDirectory=await mkdtemp(join(tmpdir(),"balabase-pg-files-"));
     try {
+      const remoteObjects = new Map();
+      const contentStore = new TigrisFileContentStorage({
+        objectStorage: {
+          async putObject({key,body}) {
+            remoteObjects.set(key,Buffer.from(body));
+            return {success:true,key,sizeBytes:body.length,sha256:requireDigest(body)};
+          },
+          async getObject({key}) {
+            const body=remoteObjects.get(key);
+            if(!body) throw new Error("Remote test object is missing.");
+            return {body:Buffer.from(body),sizeBytes:body.length,sha256:requireDigest(body)};
+          },
+          async deleteObject({key}) {
+            const existed=remoteObjects.delete(key);
+            return {success:existed,key};
+          }
+        }
+      });
       const rawFiles=new BalaBaseFileStorage({
         storagePath:join(localDirectory,"objects"),
-        metadataStore:metadata
+        metadataStore:metadata,
+        contentStore
       });
       const worker=new PostgresFileOperationWorker({
         pool,schemaName,deleteStoredObject:storedName=>rawFiles.deleteStoredObject(storedName),quota,
@@ -100,6 +120,8 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       assert.equal(await readWatermark(),watermarkBeforeAtomicUpload+2,
         "one reservation event and one combined metadata-plus-quota commit event are required");
       assert.equal(uploaded.name,"pg-backed.txt");
+      assert.equal(remoteObjects.size,1,
+        "remote bytes must be written and read-after-write verified before metadata/quota commit");
       assert.equal((await protectedFiles.listFiles("file-owner","file-project")).length,1);
       const downloaded=await protectedFiles.download("file-owner","file-project",uploaded.id);
       assert.equal(downloaded.data.toString(),"PostgreSQL metadata");
@@ -115,6 +137,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       assert.equal(await protectedFiles.getFile("file-owner","file-project",uploaded.id),null);
       const cleanup=await worker.processBatch();
       assert.equal(cleanup.completed,1);
+      assert.equal(remoteObjects.size,0,"durable outbox cleanup must remove the remote object");
       assert.equal((await quota.getUsage("file-owner","file-project")).usedBytes,0);
       } finally { await worker.close(); }
     } finally {
