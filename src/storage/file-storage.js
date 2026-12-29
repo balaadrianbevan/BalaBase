@@ -9,6 +9,8 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
+import { runSQLiteCommittedWrite } from "./sqlite-committed-write-operation.js";
 
 import {
   mkdir,
@@ -83,6 +85,7 @@ export class BalaBaseFileStorage {
       CREATE INDEX IF NOT EXISTS idx_stored_files_owner
       ON stored_files(owner_id);
     `);
+      this.watermark = new SQLiteCommittedWriteWatermark(this.database);
     }
   }
 
@@ -244,13 +247,15 @@ export class BalaBaseFileStorage {
         });
       }
 
-      this.database.prepare(`
-        INSERT INTO stored_files (
-          id, owner_id, project_id, original_name, stored_name,
-          content_type, size, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(id, ownerId, projectId, originalName, storedName,
-        normalizedContentType, data.length, now);
+      runSQLiteCommittedWrite(this.database, this.watermark, () =>
+        this.database.prepare(`
+          INSERT INTO stored_files (
+            id, owner_id, project_id, original_name, stored_name,
+            content_type, size, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(id, ownerId, projectId, originalName, storedName,
+          normalizedContentType, data.length, now)
+      );
 
       return this.getFile(ownerId, projectId, id);
 
@@ -369,10 +374,12 @@ export class BalaBaseFileStorage {
       if (result.cleanupQueued === true) return result;
       throw new Error("PostgreSQL file deletion was not durably queued.");
     } else {
-      this.database.prepare(`
-        DELETE FROM stored_files
-        WHERE id = ? AND owner_id = ? AND project_id = ?
-      `).run(fileId, ownerId, projectId);
+      runSQLiteCommittedWrite(this.database, this.watermark, () =>
+        this.database.prepare(`
+          DELETE FROM stored_files
+          WHERE id = ? AND owner_id = ? AND project_id = ?
+        `).run(fileId, ownerId, projectId)
+      );
     }
 
     await this.deleteStoredObject(storedName);
