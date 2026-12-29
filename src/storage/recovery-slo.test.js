@@ -97,7 +97,7 @@ test("measures exact RPO from the first committed write after the backup snapsho
   assert.equal(result.worstTargetId, "file-quotas");
   assert.equal(result.worstCaseRpoMinutes, 7);
   assert.equal(result.rpoTargetStatus, "met");
-  assert.equal(result.targets.find(item => item.targetId === "file-quotas").firstUnbackedWrite.sequence, 11);
+  assert.equal(result.targets.find(item => item.targetId === "file-quotas").firstUnbackedSequence, 11);
 });
 
 test("reports zero exact RPO when every backup sequence matches its live store", () => {
@@ -137,8 +137,14 @@ test("fails closed for missing stores, regressed sequences, and impossible event
     backupSetCreatedAt: "2026-12-29T00:05:00.000Z"
   }), /backup users/);
 
-  liveTargets.core = { sequence: 0, committedAt: null };
-  backupTargets.core = { sequence: 1, committedAt: "2026-12-29T00:00:00.000Z" };
+  liveTargets.core = {
+    sequence: 0, committedAt: null, historyVersion: 1,
+    historyCompleteFromSequence: 0, eventCount: 0, firstUnbackedWrite: null
+  };
+  backupTargets.core = {
+    sequence: 1, committedAt: "2026-12-29T00:00:00.000Z",
+    historyVersion: 1, historyCompleteFromSequence: 0
+  };
   assert.throws(() => measurePlatformCommittedWriteRpo({
     backupTargets, liveTargets,
     backupSetCreatedAt: "2026-12-29T00:05:00.000Z"
