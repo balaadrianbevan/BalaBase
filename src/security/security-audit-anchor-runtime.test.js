@@ -6,6 +6,7 @@ function createRuntime(overrides = {}) {
   let checkpoint = { sequenceNumber: 1, eventHash: "a".repeat(64) };
   let anchors = null;
   let calls = 0;
+  let now = 1000;
   const auditStore = {
     getLatestCheckpoint() { return checkpoint; }
   };
@@ -24,8 +25,9 @@ function createRuntime(overrides = {}) {
     }
   };
   return {
-    runtime: new SecurityAuditAnchorRuntime({ coordinator, auditStore, intervalMs: 60000 }),
+    runtime: new SecurityAuditAnchorRuntime({ coordinator, auditStore, intervalMs: 60000, clock: () => now }),
     setCheckpoint(value) { checkpoint = value; },
+    advance(ms) { now += ms; },
     get calls() { return calls; }
   };
 }
@@ -92,15 +94,19 @@ test("audit anchor runtime fails health when persisted history is not externally
   }
 });
 
-test("audit anchor runtime fails readiness while new audit events remain unanchored", async () => {
+test("audit anchor runtime tolerates a fresh unanchored tail but fails when anchoring becomes overdue", async () => {
   const env = createRuntime();
   try {
     await env.runtime.runNow();
     env.setCheckpoint({ sequenceNumber: 2, eventHash: "c".repeat(64) });
-    const health = await env.runtime.check();
-    assert.equal(health.valid, true);
-    assert.equal(health.unanchoredEvents, 1);
-    assert.equal(health.healthy, false);
+    const recentHealth = await env.runtime.check();
+    assert.equal(recentHealth.valid, true);
+    assert.equal(recentHealth.unanchoredEvents, 1);
+    assert.equal(recentHealth.healthy, true);
+    env.advance(120001);
+    const overdueHealth = await env.runtime.check();
+    assert.equal(overdueHealth.unanchoredEvents, 1);
+    assert.equal(overdueHealth.healthy, false);
   } finally {
     await env.runtime.close();
   }
