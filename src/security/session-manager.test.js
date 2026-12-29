@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BalaBaseSessionManager, SESSION_CONFIG } from "./session-manager.js";
-import { hashSessionToken } from "./authentication.js";
 
 function makeStore(record) {
   let deleted = false;
