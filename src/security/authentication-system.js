@@ -211,15 +211,23 @@ export class BalaBaseAuthenticationSystem {
     const projectsConnected =
       this.projectStore.checkConnection();
 
+    const emailVerificationConnected =
+      this.emailVerificationStore
+        ? this.emailVerificationStore.checkConnection()
+        : null;
+
     return {
       success:
         usersConnected === true &&
         sessionsConnected === true &&
-        projectsConnected.success === true,
+        projectsConnected.success === true &&
+        (emailVerificationConnected === null ||
+          emailVerificationConnected === true),
 
       users: usersConnected,
       sessions: sessionsConnected,
-      projects: projectsConnected
+      projects: projectsConnected,
+      emailVerification: emailVerificationConnected
     };
   }
 
