@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {PostgresProjectStore} from "./postgres-platform-stores.js";
-function pool(){const calls=[];return {calls,query:async(sql,values=[])=>{calls.push({sql,values});if(sql.includes('FROM "balabase"."projects"'))return {rows:[{id:"p1",name:"Project",owner_user_id:"owner"}],rowCount:1};if(sql.includes('INSERT INTO "balabase"."projects"'))return {rows:[],rowCount:1};return {rows:[],rowCount:1};},connect:async()=>({query:async(sql,values=[])=>{calls.push({sql,values});return {rows:[],rowCount:1};},release(){}})};}
+function pool(){const calls=[];let sequence=0;const query=async(sql,values=[])=>{calls.push({sql,values});if(sql.includes("UPDATE")&&sql.includes("balabase_recovery_watermark"))return {rows:[{committed_sequence:++sequence,committed_at:new Date().toISOString()}],rowCount:1};if(sql.includes('FROM "balabase"."projects"'))return {rows:[{id:"p1",name:"Project",owner_user_id:"owner"}],rowCount:1};if(sql.includes('INSERT INTO "balabase"."projects"'))return {rows:[],rowCount:1};return {rows:[],rowCount:1};};return {calls,query,connect:async()=>({query,release(){}})};}
 test("PostgresProjectStore creates projects and owner membership in one transaction",async()=>{
  const p=pool(),s=new PostgresProjectStore({pool:p});
  const project=await s.createProject({name:"Project",ownerUserId:"owner"});
