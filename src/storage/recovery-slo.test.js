@@ -174,6 +174,7 @@ test("supports dynamically registered migration and shard databases", () => {
     liveTargets[targetId] = {
       sequence: 4, committedAt: "2026-12-29T00:00:00.000Z",
       historyVersion: 1, historyCompleteFromSequence: 0,
+      eventCount: 0,
       firstUnbackedWrite: { complete: true, firstWrite: null }
     };
   }
