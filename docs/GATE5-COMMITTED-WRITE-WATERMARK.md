@@ -76,3 +76,15 @@ SQLite-backed authentication, project, or migration-audit stores have been switc
 to PostgreSQL. The runtime activation guard remains required until those actual
 write paths are connected to the same PostgreSQL pool and the full backup composition
 and isolated restore are verified end to end.
+
+
+## Local file-object migration preflight
+
+The file metadata/quota migration performs a read-only inventory of every local
+object referenced by `stored_files` before PostgreSQL apply. It rejects missing
+objects, unsafe internal filenames, symbolic links, size mismatches, duplicate
+metadata IDs, and objects that change during hashing. The migration summary
+records a deterministic SHA-256 manifest digest, object count, and total bytes.
+This verifies the source object set; it does not upload objects to Tigris or
+prove remote durability. Remote object copy and read-after-write verification
+remain separate acceptance gates.
