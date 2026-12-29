@@ -830,10 +830,8 @@ if (platformRestoreEnabled) {
       "project_file_usage",
       "owner_file_quotas",
       "file_upload_reservations",
-      "file_upload_reservation_outcomes",
       "file_storage_operations",
-      "file_object_cleanup_outbox",
-      "file_quota_releases"
+      "file_object_cleanup_outbox"
     ],
     "migration-audit": ["database_shard_migration_recovery_audit"]
   };
