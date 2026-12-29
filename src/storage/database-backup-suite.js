@@ -271,21 +271,24 @@ export function createDatabaseBackupSuite(options = {}) {
           }
           const uploaded = await postgresFileStorageBackupService.uploadSnapshot({ snapshot });
           if (uploaded?.success !== true || uploaded.verified !== true ||
-              typeof uploaded.key !== "string" || uploaded.sha256 !== snapshot.sha256 ||
-              uploaded.sizeBytes !== snapshot.sizeBytes) {
-            throw new Error("PostgreSQL file storage snapshot failed remote verification.");
+              uploaded.encrypted !== true || typeof uploaded.key !== "string" ||
+              uploaded.plaintextSha256 !== snapshot.sha256 ||
+              uploaded.plaintextSizeBytes !== snapshot.sizeBytes ||
+              typeof uploaded.sha256 !== "string" || uploaded.sizeBytes < 1) {
+            throw new Error("PostgreSQL file storage snapshot is not encrypted and remotely verified.");
           }
           const retrieved = await options.objectStorage.getObject({ key: uploaded.key });
           const retrievedBytes = Buffer.from(retrieved.body);
           const retrievedSha256 = digest(retrievedBytes);
-          if (retrievedSha256 !== snapshot.sha256 || retrieved.sha256 !== retrievedSha256 ||
-              retrievedBytes.length !== snapshot.sizeBytes) {
-            throw new Error("PostgreSQL file storage snapshot read-after-write verification failed.");
+          if (retrievedSha256 !== uploaded.sha256 || retrieved.sha256 !== retrievedSha256 ||
+              retrievedBytes.length !== uploaded.sizeBytes) {
+            throw new Error("Encrypted PostgreSQL snapshot read-after-write verification failed.");
           }
           postgresFileStorageSnapshot = Object.freeze({
             snapshotId: snapshot.snapshotId, sourceSchema: snapshot.sourceSchema,
-            createdAt: snapshot.createdAt, key: uploaded.key, sha256: snapshot.sha256,
-            sizeBytes: snapshot.sizeBytes, verified: true
+            createdAt: snapshot.createdAt, key: uploaded.key, sha256: uploaded.sha256,
+            sizeBytes: uploaded.sizeBytes, plaintextSha256: snapshot.sha256,
+            plaintextSizeBytes: snapshot.sizeBytes, encrypted: true, verified: true
           });
         } catch (error) {
           errors["postgres-file-storage"] = error instanceof Error ? error.message : "PostgreSQL file storage backup failed.";
