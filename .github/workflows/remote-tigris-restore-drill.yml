@@ -6,6 +6,7 @@ on:
     branches:
       - fix/phase1-normalize-nested-module-paths
       - fix/phase1-measured-recovery-slo
+      - fix/stage5-postgres-watermark-backup-v2
 
 permissions:
   contents: read
@@ -55,7 +56,7 @@ jobs:
           node src/storage/sqlite-committed-write-watermark.test.js
           node src/storage/database-transaction-manager.test.js
           node src/storage/sqlite-adapter.test.js
-          node --test src/storage/database-backup-manifest.test.js src/storage/database-backup-suite.test.js
+          node --test src/storage/database-backup-manifest.test.js src/storage/database-backup-suite.test.js src/storage/postgres-file-storage-backup.test.js
 
       - name: Download and verify the latest real Tigris backup set in isolation
         env:

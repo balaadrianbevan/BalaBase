@@ -54,3 +54,9 @@ object bytes and does not establish platform-wide atomicity across separate data
 ## CI routing for the stacked Stage 5 review
 
 The Database Tests workflow now includes `fix/remote-only-file-content-storage` as an eligible pull-request base branch. This allows the quota-outcome PR stacked on that branch to receive the repository's normal database test job without retargeting it to `main` or broadening its diff. A pull-request event runs the test job only; the staging smoke/deployment checks remain restricted to push events. A successful workflow run is still required before this change is considered validated.
+
+## PostgreSQL file-store backup watermark coverage
+
+The PostgreSQL file metadata/quota snapshot now includes the shared `balabase_recovery_watermark` row in the same read-only REPEATABLE READ transaction as its file metadata, quota, reservation-outcome and outbox tables. The isolated schema restore checks that the initial target watermark is empty, restores the captured sequence/transaction/timestamp, and verifies the restored values before reporting success. This closes the specific gap where file-store data could be restored without its associated commit checkpoint.
+
+This is not yet platform-wide RPO proof. The live server still needs to demonstrate that all production writes—including remote file-byte operations—use the same active transactional ledger, and a drill must compare a source-side watermark captured at recovery start with the restored watermark. The present change preserves the watermark in the PostgreSQL file-store snapshot; it does not by itself establish source-side loss or a production RPO.

@@ -197,8 +197,12 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     assert.equal(snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.snapshot.consistency,"repeatable_read_read_only");
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,8);
+    assert.equal(snapshot.snapshot.tables.length,9);
     assert.ok(snapshot.snapshot.tables.some(table=>table.name==="file_upload_reservation_outcomes"));
+    const sourceWatermark=await readWatermark();
+    const snapshotWatermark=snapshot.snapshot.tables.find(table=>table.name==="balabase_recovery_watermark").rows[0];
+    assert.equal(Number(snapshotWatermark.committed_sequence),sourceWatermark,
+      "the backup snapshot must capture the shared platform commit watermark");
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
     assert.equal(uploadedSnapshot.verified,true);
     const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;
@@ -208,6 +212,13 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       });
       assert.equal(restored.success,true);
       assert.equal(restored.restoredTables.stored_files,1);
+      assert.equal(restored.restoredTables.balabase_recovery_watermark,1);
+      assert.equal(restored.committedWriteWatermark.sequence,sourceWatermark);
+      const restoredWatermark=Number((await pool.query(
+        `SELECT committed_sequence FROM "${targetSchema}"."balabase_recovery_watermark" WHERE singleton_id=1`
+      )).rows[0].committed_sequence);
+      assert.equal(restoredWatermark,sourceWatermark,
+        "the isolated restore must preserve the captured committed-write watermark");
       const restoredFile=(await pool.query(
         `SELECT original_name FROM "${targetSchema}"."stored_files" WHERE owner_id=$1`,
         ["snapshot-owner"]

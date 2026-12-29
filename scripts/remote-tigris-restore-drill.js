@@ -227,7 +227,9 @@ async function main() {
           throw new Error("Isolated PostgreSQL file storage restore verification failed.");
         }
         postgresFileStorageResult = { verified: true, snapshotId: restored.snapshotId,
-          sourceSchema: restored.sourceSchema, targetSchema: restored.targetSchema, restoredTables: restored.restoredTables };
+          sourceSchema: restored.sourceSchema, targetSchema: restored.targetSchema,
+          committedWriteWatermark: restored.committedWriteWatermark,
+          restoredTables: restored.restoredTables };
       } finally {
         await pool.query('DROP SCHEMA IF EXISTS "' + targetSchemaName + '" CASCADE').catch(() => {});
         await pool.end();
@@ -291,6 +293,11 @@ async function main() {
         committedAt: coreRecoveryWatermark?.committedAt ?? null,
         trueRpoMeasured: false
       },
+      postgresFileStoreCommitWatermark: {
+        capturedAndRestored: Boolean(postgresFileStorageResult?.committedWriteWatermark),
+        restored: postgresFileStorageResult?.committedWriteWatermark ?? null,
+        trueRpoMeasured: false
+      },
       measured: {
         recoverySlo,
         startedAt: startedAt.toISOString(),
@@ -304,6 +311,7 @@ async function main() {
         "Service startup and one restart were tested on an isolated ephemeral GitHub Actions runner, not durable hosting storage.",
         "Measured startup/restart durations are a controlled smoke-test measurement, not a production RTO commitment.",
         "The drill does not prove persistence across host replacement or authorize production cutover.",
+        "The PostgreSQL file-store watermark is restored when its snapshot is present, but no live source-side watermark is captured for a true committed-write RPO comparison.",
         ...(trueCommittedWriteRpoEvidenceAvailable ? [] : ["This legacy backup set has no committed-write watermark; backup-age is only an RPO proxy and true committed-write RPO remains unmeasured."]),
         ...(postgresFileStorageResult ? [] : ["No PostgreSQL file-store snapshot was present in this backup set; the optional PostgreSQL restore path was not exercised."])
       ]
