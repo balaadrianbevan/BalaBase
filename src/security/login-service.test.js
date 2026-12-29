@@ -75,6 +75,51 @@ async function runTests() {
       assert.ok(user.id);
     });
 
+    await test("Reject unverified email when policy is enabled", async () => {
+      const strictLogin = new BalaBaseLoginService(
+        userStore,
+        sessionManager,
+        { requireVerifiedEmail: true }
+      );
+
+      await registration.register({
+        email: "unverified-login@example.com",
+        password
+      });
+
+      await assert.rejects(
+        strictLogin.login({
+          email: "unverified-login@example.com",
+          password
+        }),
+        error =>
+          error instanceof LoginError &&
+          error.code === "INVALID_CREDENTIALS"
+      );
+    });
+
+    await test("Allow login after email verification when policy is enabled", async () => {
+      const strictLogin = new BalaBaseLoginService(
+        userStore,
+        sessionManager,
+        { requireVerifiedEmail: true }
+      );
+
+      const account = userStore.getUserByEmail(
+        "unverified-login@example.com"
+      );
+
+      userStore.verifyEmail(account.id);
+
+      const result = await strictLogin.login({
+        email: "unverified-login@example.com",
+        password
+      });
+
+      assert.equal(result.success, true);
+      assert.equal(result.user.id, account.id);
+    });
+
     await test("Successful login creates a session", async () => {
       const result = await login.login({
         email: "login@example.com",
