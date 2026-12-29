@@ -54,3 +54,7 @@ object bytes and does not establish platform-wide atomicity across separate data
 ## CI routing for the stacked Stage 5 review
 
 The Database Tests workflow now includes `fix/remote-only-file-content-storage` as an eligible pull-request base branch. This allows the quota-outcome PR stacked on that branch to receive the repository's normal database test job without retargeting it to `main` or broadening its diff. A pull-request event runs the test job only; the staging smoke/deployment checks remain restricted to push events. A successful workflow run is still required before this change is considered validated.
+
+## Reservation rollback CI finding
+
+The first pull-request Database Tests run failed in the PostgreSQL file-storage integration test during `rollbackUpload()`. The owner lookup returns its first row, so the advisory-lock argument must use `owner.owner_id`, not `owner.rows[0].owner_id`. The correction is isolated in commit `a569700697ba3177c687748bb68318de47a57dc4`. The earlier failing run remains a failure; a new CI run against the corrected head is required before this change can be accepted.
