@@ -313,8 +313,13 @@ export function createQuotaEnforcedFileStorage(options = {}) {
           const atomicSqlite =
             target.database && quota.database === target.database &&
             typeof quota.deleteFileAndQueueCleanup === "function";
+          const atomicPostgres =
+            target.metadataStore &&
+            typeof target.metadataStore.schemaName === "string" &&
+            target.metadataStore.schemaName === quota.schemaName &&
+            typeof quota.deleteFileAndQueueCleanup === "function";
 
-          if (atomicSqlite) {
+          if (atomicSqlite || atomicPostgres) {
             try {
               return await quota.deleteFileAndQueueCleanup({
                 ownerId,
