@@ -77,12 +77,16 @@ export class SQLiteRefreshTokenStore {
         this.db.exec("COMMIT");
         return { status: "invalid" };
       }
-      if (current.used_at || current.revoked_at) {
+      if (current.used_at) {
         this.db.prepare(
           "UPDATE refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE family_id = ?"
         ).run(new Date(nowMs).toISOString(), current.family_id);
         this.db.exec("COMMIT");
         return { status: "replay", userId: current.user_id, familyId: current.family_id };
+      }
+      if (current.revoked_at) {
+        this.db.exec("COMMIT");
+        return { status: "revoked" };
       }
       if (Date.parse(current.expires_at) <= nowMs) {
         this.db.prepare("UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ?")
