@@ -128,7 +128,7 @@ function refreshCookieName(secureCookies) {
 
 function setRefreshCookie(response, token, secureCookies) {
   appendCookie(response, [
-    `${refreshCookieName(secureCookies)}=${token}`, "Path=/api/auth/refresh", "HttpOnly", "SameSite=Strict",
+    `${refreshCookieName(secureCookies)}=${token}`, "Path=/api/auth", "HttpOnly", "SameSite=Strict",
     "Max-Age=2592000", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
@@ -285,7 +285,7 @@ export function createAuthenticationRoutes(
 
       // Browser state-changing requests must come from
       // the configured application origin.
-      if (method === "POST") {
+      if (method === "POST" || method === "DELETE") {
         if (!allowedOrigin) {
           return sendJSON(response, 503, {
             success: false,
@@ -342,9 +342,21 @@ export function createAuthenticationRoutes(
           return sendJSON(response, 401, { success: false, error: "Refresh token is unavailable." });
         }
         const rotated = authenticationSystem.refreshTokens.rotate(refreshToken);
+        const priorSessionToken = getCookie(request, getCookieName(secureCookies));
+        if (priorSessionToken) {
+          try { await authenticationSystem.logout.logout(priorSessionToken); } catch {}
+        }
+        const newSession = authenticationSystem.createSessionFromRefresh
+          ? await authenticationSystem.createSessionFromRefresh(rotated.userId, { userAgent: request.headers["user-agent"] })
+          : null;
+        if (!newSession) {
+          authenticationSystem.refreshTokens.revoke(rotated.token);
+          return sendJSON(response, 503, { success: false, error: "Session renewal is unavailable." });
+        }
+        setSessionCookie(response, newSession.token, secureCookies);
         setRefreshCookie(response, rotated.token, secureCookies);
         authenticationSystem.securityAudit?.record({ eventType: "auth.refresh.rotated", userId: rotated.userId });
-        return sendJSON(response, 200, { success: true, message: "Session refresh token rotated." });
+        return sendJSON(response, 200, { success: true, message: "Session renewed." });
       }
 
       // MFA ENROLLMENT AND MANAGEMENT
@@ -369,6 +381,7 @@ export function createAuthenticationRoutes(
         }
         if (route === "/api/auth/mfa/disable") {
           const result = authenticationSystem.mfa.disable(currentSession.userId, body.code);
+          authenticationSystem.refreshTokens?.revokeAllForUser(currentSession.userId);
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.disabled", userId: currentSession.userId, details: { factor: "totp" } });
           return sendJSON(response, 200, result);
         }
