@@ -230,6 +230,7 @@ export class BalaBasePasswordResetService {
 
     return {
       success: true,
+      userId: reset.userId,
       message: "Your password has been changed successfully."
     };
   }
