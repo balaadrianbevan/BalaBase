@@ -715,10 +715,8 @@ const databaseBackupTargets = [
       "project_file_usage",
       "owner_file_quotas",
       "file_upload_reservations",
-      "file_upload_reservation_outcomes",
       "file_storage_operations",
       "file_object_cleanup_outbox",
-      "file_quota_releases",
       "balabase_recovery_watermark",
       "balabase_recovery_write_history_state",
       "balabase_recovery_write_events"
