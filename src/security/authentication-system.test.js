@@ -128,6 +128,31 @@ async function runIntegrationTests() {
       assert.equal(revokedSession, null);
     });
 
+    const secondLogin = await system.login.login({ email, password });
+    const refreshCredential = system.refreshTokens.issue(
+      registration.user.id,
+      secondLogin.session.sessionId
+    );
+    const renewed = await system.renewSessionFromRefresh(refreshCredential.token, {
+      deviceName: "Integration test device"
+    });
+    const oldAccessSession = await system.sessionManager.validateSession(secondLogin.session.token);
+    const newAccessSession = await system.sessionManager.validateSession(renewed.session.token);
+
+    test("Refresh rotates access sessions while preserving the device session identity", () => {
+      assert.equal(oldAccessSession, null);
+      assert.equal(newAccessSession.userId, registration.user.id);
+      assert.equal(renewed.session.sessionId, secondLogin.session.sessionId);
+    });
+
+    const revokedDeviceTokens = system.refreshTokens.revokeForSession(
+      registration.user.id,
+      renewed.session.sessionId
+    );
+    test("Device revocation invalidates refresh credentials bound to that session", () => {
+      assert.equal(revokedDeviceTokens, 2);
+    });
+
     system.close();
     system = new BalaBaseAuthenticationSystem({
       userDatabase: path.join(directory, "verified-users.sqlite"),
