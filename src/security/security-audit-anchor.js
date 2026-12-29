@@ -62,6 +62,17 @@ export class BalaBaseSecurityAuditAnchor {
     }
     validateCheckpoint(checkpoint);
 
+    const latestExternal = await this.anchorStore.getLatestImmutableAnchor();
+    if (latestExternal) {
+      validateCheckpoint(latestExternal);
+      if (latestExternal.sequenceNumber > checkpoint.sequenceNumber) {
+        throw new SecurityAuditAnchorError(
+          "The local audit database is behind its latest external immutable anchor.",
+          "LOCAL_AUDIT_BEHIND_EXTERNAL_ANCHOR"
+        );
+      }
+    }
+
     const existing = await this.anchorStore.getImmutableAnchor(checkpoint.sequenceNumber);
     if (existing && !sameCheckpoint(existing, checkpoint)) {
       throw new SecurityAuditAnchorError(
