@@ -624,6 +624,25 @@ async function runTests() {
       assert.deepEqual(revocationOrder.slice(-2), ["refresh-token", "access-session"]);
     });
 
+    // Logout must also invalidate a renewable credential when the access
+    // cookie is already absent or expired.
+    activeRefreshToken = "r".repeat(42) + "Z";
+    const refreshOnlyLogout = await request("/api/auth/logout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "http://localhost:3000",
+        Cookie: `balabase_refresh=${activeRefreshToken}`
+      },
+      body: JSON.stringify({})
+    });
+    test("Revoke a refresh credential even when the access cookie is absent", () => {
+      assert.equal(refreshOnlyLogout.status, 200);
+      assert.equal(activeRefreshToken, null);
+      assert.ok(refreshOnlyLogout.headers.get("set-cookie").includes("Max-Age=0"));
+      assert.equal(revocationOrder.at(-1), "refresh-token");
+    });
+
     // Confirm session was revoked
     const afterLogout = await request("/api/auth/me", {
       headers: {
