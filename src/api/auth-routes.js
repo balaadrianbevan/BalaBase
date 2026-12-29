@@ -176,7 +176,7 @@ function errorStatus(error) {
 
     case "INVALID_EMAIL":
     case "INVALID_PASSWORD":
-    case "INVALID_OR_EXPIRED_VERIFICATION":
+    case "INVALID_OR_EXPIRED_VERIFICATION":\n    case "INVALID_OR_EXPIRED_RESET":\n    case "INVALID_NEW_PASSWORD":
       return 400;
 
     case "MFA_REQUIRED":
@@ -237,7 +237,9 @@ export function createAuthenticationRoutes(
         "/api/auth/refresh",
         "/api/auth/mfa/enrollment",
         "/api/auth/mfa/confirm",
-        "/api/auth/mfa/disable"
+        "/api/auth/mfa/disable",
+        "/api/auth/password-reset/request",
+        "/api/auth/password-reset/confirm"
       ];
 
       if (!knownRoutes.includes(route) && !sessionCollectionRoute && !sessionItemMatch) {
@@ -259,6 +261,8 @@ export function createAuthenticationRoutes(
         "/api/auth/mfa/enrollment": ["POST"],
         "/api/auth/mfa/confirm": ["POST"],
         "/api/auth/mfa/disable": ["POST"],
+        "/api/auth/password-reset/request": ["POST"],
+        "/api/auth/password-reset/confirm": ["POST"],
         "/api/auth/sessions": ["GET"]
       };
       if (sessionItemMatch) allowedMethods[route] = ["DELETE"];
@@ -363,6 +367,27 @@ export function createAuthenticationRoutes(
           authenticationSystem.securityAudit?.record({ eventType: "auth.mfa.disabled", userId: currentSession.userId, details: { factor: "totp" } });
           return sendJSON(response, 200, result);
         }
+      }
+
+      // PASSWORD RECOVERY
+      if (route === "/api/auth/password-reset/request") {
+        if (!authenticationSystem.passwordReset) {
+          return sendJSON(response, 503, { success: false, error: "Password recovery delivery is not configured.", code: "PASSWORD_RESET_UNAVAILABLE" });
+        }
+        const body = await readJSON(request);
+        const result = await authenticationSystem.passwordReset.requestPasswordReset(body.email);
+        return sendJSON(response, 200, result);
+      }
+      if (route === "/api/auth/password-reset/confirm") {
+        if (!authenticationSystem.passwordReset) {
+          return sendJSON(response, 503, { success: false, error: "Password recovery delivery is not configured.", code: "PASSWORD_RESET_UNAVAILABLE" });
+        }
+        const body = await readJSON(request);
+        const result = await authenticationSystem.passwordReset.completePasswordReset(body.token, body.newPassword);
+        authenticationSystem.securityAudit?.record({ eventType: "auth.password_reset.completed", userId: result.userId || null });
+        clearSessionCookie(response, secureCookies);
+        clearRefreshCookie(response, secureCookies);
+        return sendJSON(response, 200, result);
       }
 
       // REGISTER
