@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { encryptBackupArtifact } from "./backup-artifact-encryption.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -166,15 +167,18 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
   };
   const pgBytes = Buffer.from(JSON.stringify(pgSnapshot));
   const pgSha = createHash("sha256").update(pgBytes).digest("hex");
+  const encryptionKey = randomBytes(32).toString("base64");
   const postgresFileStorageBackupService = {
     async createSnapshot() {
       return { success: true, snapshotId: pgSnapshot.snapshotId, sourceSchema: pgSnapshot.sourceSchema,
         createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
     },
     async uploadSnapshot({ snapshot }) {
-      const key = "postgres-file-storage/" + snapshot.snapshotId + ".json";
-      const uploaded = await objectStorage.putObject({ key, body: snapshot.bytes });
-      return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes, verified: true };
+      const key = "postgres-file-storage/" + snapshot.snapshotId + ".enc.json";
+      const encrypted = encryptBackupArtifact(snapshot.bytes, encryptionKey);
+      const uploaded = await objectStorage.putObject({ key, body: encrypted });
+      return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes,
+        plaintextSha256: pgSha, plaintextSizeBytes: pgBytes.length, encrypted: true, verified: true };
     }
   };
   const suite = createDatabaseBackupSuite({
@@ -201,8 +205,10 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
     assert.equal(result.backupSet.verified, true);
     assert.deepEqual(result.backupSet.postgresFileStorageSnapshot, {
       snapshotId: pgSnapshot.snapshotId, sourceSchema: "balabase", createdAt: pgSnapshot.createdAt,
-      key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".json", sha256: pgSha,
-      sizeBytes: pgBytes.length, verified: true
+      key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".enc.json",
+      sha256: (await objectStorage.getObject({ key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".enc.json" })).sha256,
+      sizeBytes: (await objectStorage.getObject({ key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".enc.json" })).sizeBytes,
+      plaintextSha256: pgSha, plaintextSizeBytes: pgBytes.length, encrypted: true, verified: true
     });
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
