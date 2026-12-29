@@ -10,9 +10,13 @@ import { verifyPassword } from "./authentication.js";
 
 test("password change rejects missing refresh-token revocation service", () => {
   assert.throws(() => new BalaBaseCredentialManagementService({
-    userStore: {},
+    userStore: {
+      getUserById() {},
+      getCredentialByEmail() {},
+      updatePasswordHash() {}
+    },
     sessionManager: { async revokeAllSessions() {} }
-  }), error => error.code === "INVALID_USER_STORE");
+  }), error => error.code === "INVALID_REFRESH_TOKEN_MANAGER");
 });
 
 test("authenticated password change verifies old password and revokes all sessions and refresh tokens", async () => {
