@@ -135,6 +135,7 @@ export class BalaBaseAuthenticationSystem {
     this.securityAudit = null;
     this.passwordResetStore = null;
     this.passwordReset = null;
+    this.createSessionFromRefresh = null;
 
     try {
       // Independent user storage.
@@ -157,6 +158,9 @@ export class BalaBaseAuthenticationSystem {
         new BalaBaseSessionManager(
           this.sessionStore
         );
+
+      this.createSessionFromRefresh = (userId, metadata = {}) =>
+        rawSessionManager.createSession(userId, metadata);
 
       // Public validation interface backed by
       // the trusted security context.
