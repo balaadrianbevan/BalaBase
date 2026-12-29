@@ -177,8 +177,16 @@ export class PostgresFileStorageBackupService {
     try{
       await client.query("BEGIN");began=true;
       for(const name of Object.keys(TABLES)){
-        const count=(await client.query(`SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`)).rows[0].count;
-        if(Number(count)!==0) throw new Error("Restore target schema is not empty: "+name);
+        const count=Number((await client.query(
+          `SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`
+        )).rows[0].count);
+        const initializedSingleton = [
+          "balabase_recovery_watermark",
+          "balabase_recovery_write_history_state"
+        ].includes(name);
+        if (count !== (initializedSingleton ? 1 : 0)) {
+          throw new Error("Restore target schema is not empty or initialized safely: " + name);
+        }
       }
       // The initializer creates the singleton watermark and history baseline.
       // Replace those rows with the exact snapshot state before restoring events.
