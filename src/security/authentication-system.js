@@ -90,9 +90,6 @@ function createTrustedSessionInterfaces(rawSessionManager) {
     },
     async revokeAllSessionsForUser(userId) {
       return rawSessionManager.revokeAllSessions(userId);
-    },
-    async createSessionForUser(userId, metadata = {}) {
-      return rawSessionManager.createSession(userId, metadata);
     }
   });
 
@@ -139,7 +136,7 @@ export class BalaBaseAuthenticationSystem {
     this.passwordResetStore = null;
     this.passwordReset = null;
     this.credentialManagement = null;
-    this.createSessionFromRefresh = null;
+    this.renewSessionFromRefresh = null;
 
     try {
       // Independent user storage.
@@ -172,12 +169,34 @@ export class BalaBaseAuthenticationSystem {
         trustedSessionInterfaces.sessionManager;
       this.sessionAdministration =
         trustedSessionInterfaces.sessionAdministration;
-      this.createSessionFromRefresh = async (userId, metadata = {}) => {
-        const user = this.userStore.getUserById(userId);
+      this.renewSessionFromRefresh = async (refreshToken, metadata = {}) => {
+        const rotated = this.refreshTokens.rotate(refreshToken);
+        const user = this.userStore.getUserById(rotated.userId);
         if (!user || user.status !== "active") {
+          this.refreshTokens.revoke(rotated.token);
           throw new Error("Account is unavailable.");
         }
-        return this.sessionAdministration.createSessionForUser(userId, metadata);
+        if (rotated.sessionId) {
+          await rawSessionManager.revokeSessionById(rotated.userId, rotated.sessionId);
+        }
+        let session;
+        try {
+          session = await rawSessionManager.createSession(rotated.userId, {
+            ...metadata,
+            sessionId: rotated.sessionId || undefined
+          });
+          const bound = this.refreshTokens.bindToSession(
+            rotated.token,
+            rotated.userId,
+            session.sessionId
+          );
+          if (!bound) throw new Error("Refresh-token session binding failed.");
+        } catch (error) {
+          if (session?.token) await rawSessionManager.revokeSession(session.token);
+          this.refreshTokens.revoke(rotated.token);
+          throw error;
+        }
+        return { userId: rotated.userId, refreshToken: rotated.token, session };
       };
 
       this.securityContextAuthenticator =
@@ -406,7 +425,7 @@ export class BalaBaseAuthenticationSystem {
     this.projectAuthorization = null;
     this.sessionManager = null;
     this.sessionAdministration = null;
-    this.createSessionFromRefresh = null;
+    this.renewSessionFromRefresh = null;
     this.securityContextAuthenticator = null;
     this.registration = null;
     this.login = null;
