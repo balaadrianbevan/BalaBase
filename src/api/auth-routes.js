@@ -128,14 +128,14 @@ function refreshCookieName(secureCookies) {
 
 function setRefreshCookie(response, token, secureCookies) {
   appendCookie(response, [
-    `${refreshCookieName(secureCookies)}=${token}`, "Path=/api/auth", "HttpOnly", "SameSite=Strict",
+    `${refreshCookieName(secureCookies)}=${token}`, `Path=${secureCookies ? "/" : "/api/auth"}`, "HttpOnly", "SameSite=Strict",
     "Max-Age=2592000", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
 
 function clearRefreshCookie(response, secureCookies) {
   appendCookie(response, [
-    `${refreshCookieName(secureCookies)}=`, "Path=/api/auth", "HttpOnly", "SameSite=Strict",
+    `${refreshCookieName(secureCookies)}=`, `Path=${secureCookies ? "/" : "/api/auth"}`, "HttpOnly", "SameSite=Strict",
     "Max-Age=0", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
