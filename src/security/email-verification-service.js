@@ -17,7 +17,7 @@ export class BalaBaseEmailVerificationService {
   normalizeEmail(email) {
     if (typeof email !== "string" || email.length > 254) throw new EmailVerificationServiceError("A valid email address is required.", "INVALID_EMAIL");
     const normalized = email.trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized)) throw new EmailVerificationServiceError("A valid email address is required.", "INVALID_EMAIL");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw new EmailVerificationServiceError("A valid email address is required.", "INVALID_EMAIL");
     return normalized;
   }
   async requestVerification(email) {
