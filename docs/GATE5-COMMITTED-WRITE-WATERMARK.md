@@ -50,3 +50,7 @@ checked-out client inside `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`.
 The resulting snapshot labels this consistency mode explicitly. This establishes a
 single PostgreSQL MVCC view for those five tables; it does not include remote file
 object bytes and does not establish platform-wide atomicity across separate databases.
+
+## CI routing for the stacked Stage 5 review
+
+The Database Tests workflow now includes `fix/remote-only-file-content-storage` as an eligible pull-request base branch. This allows the quota-outcome PR stacked on that branch to receive the repository's normal database test job without retargeting it to `main` or broadening its diff. A pull-request event runs the test job only; the staging smoke/deployment checks remain restricted to push events. A successful workflow run is still required before this change is considered validated.
