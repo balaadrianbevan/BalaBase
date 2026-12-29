@@ -47,7 +47,30 @@ export class TigrisFileContentStorage {
         result.sizeBytes !== body.length || result.sha256 !== expectedSha256) {
       throw new Error("Remote file upload acknowledgement failed verification.");
     }
-    return { success: true, key, sizeBytes: body.length, sha256: expectedSha256 };
+
+    // Do not allow the metadata/quota transaction to commit until the exact
+    // remote object can be read back and independently hashed.
+    try {
+      const verified = await this.objectStorage.getObject({ key });
+      if (!Buffer.isBuffer(verified?.body) ||
+          verified.body.length !== body.length ||
+          verified.sha256 !== expectedSha256 ||
+          digest(verified.body) !== expectedSha256 ||
+          !verified.body.equals(body)) {
+        throw new Error("Remote file object read-after-write verification failed.");
+      }
+    } catch (error) {
+      try { await this.objectStorage.deleteObject({ key }); } catch {}
+      throw new Error("Remote file object could not be durably verified before metadata commit.", {
+        cause: error
+      });
+    }
+
+    return {
+      success: true, key, sizeBytes: body.length,
+      sha256: expectedSha256, verified: true,
+      verification: "remote_read_after_write_sha256"
+    };
   }
 
   async getObject({ storedName } = {}) {
