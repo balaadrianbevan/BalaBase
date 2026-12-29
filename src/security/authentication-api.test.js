@@ -116,7 +116,7 @@ async function runTests() {
         return true;
       },
       revokeForSession() { revocationOrder.push("refresh-tokens"); return 1; },
-      revokeAllForUser() { activeRefreshToken = null; return 1; }
+      revokeAllForUser() { revocationOrder.push("all-refresh-tokens"); activeRefreshToken = null; return 1; }
     },
     renewSessionFromRefresh: async token => {
       assert.equal(token, activeRefreshToken);
@@ -131,7 +131,7 @@ async function runTests() {
     sessionAdministration: {
       async listSessionsForUser() { return []; },
       async revokeSessionById() { revocationOrder.push("access-session"); return true; },
-      async revokeAllSessionsForUser() { activeToken = null; return true; }
+      async revokeAllSessionsForUser() { revocationOrder.push("all-access-sessions"); activeToken = null; return true; }
     },
     securityAudit: { record(event) { auditEvents.push(event); return { eventId: "audit-test" }; }, listForUser(userId) { assert.equal(userId, user.id); return auditEvents; } },
     credentialManagement: {
@@ -418,6 +418,26 @@ async function runTests() {
     test("Fail closed without refresh-token revocation and preserve the access session", () => {
       assert.equal(revocationWithoutRefreshStore.status, 503);
       assert.deepEqual(revocationOrder.slice(-2), ["refresh-tokens", "access-session"]);
+    });
+
+    const originalRenewSession = authenticationSystem.renewSessionFromRefresh;
+    authenticationSystem.renewSessionFromRefresh = async () => {
+      const error = new Error("Refresh token replay detected.");
+      error.code = "REFRESH_TOKEN_REPLAY_DETECTED";
+      error.userId = user.id;
+      throw error;
+    };
+    const replayResponse = await request("/api/auth/refresh", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:3000",
+        Cookie: cookie.split(", ").map(value => value.split(";")[0]).join("; ")
+      }
+    });
+    authenticationSystem.renewSessionFromRefresh = originalRenewSession;
+    test("Revoke every refresh-token family before all access sessions after replay", () => {
+      assert.equal(replayResponse.status, 401);
+      assert.deepEqual(revocationOrder.slice(-2), ["all-refresh-tokens", "all-access-sessions"]);
     });
 
     const passwordChange = await request("/api/auth/password/change", {
