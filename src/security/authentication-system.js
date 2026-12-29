@@ -297,6 +297,7 @@ export class BalaBaseAuthenticationSystem {
         userStore: this.userStore,
         refreshTokenManager: this.refreshTokens,
         sessionAdministration: this.sessionAdministration,
+        resetManager: this.passwordResetManager,
         securityAudit: this.securityAudit
       });
 
