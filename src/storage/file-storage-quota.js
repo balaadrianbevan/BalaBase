@@ -798,7 +798,7 @@ export class BalaBaseFileStorageQuota {
             fileMetadata.projectId !== reservation.project_id ||
             fileMetadata.size !== Number(reservation.size) ||
             typeof storedName !== "string" ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bin$/i.test(storedName) ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i.test(storedName) ||
             typeof contentSha256 !== "string" ||
             !/^[a-f0-9]{64}$/i.test(contentSha256)) {
           throw new FileStorageQuotaError("Staged file metadata does not match its reservation.", "INVALID_STAGED_FILE");
@@ -934,7 +934,7 @@ export class BalaBaseFileStorageQuota {
     fileId = this.validateId(fileId, "file ID");
     size = this.validateSize(size);
     if (typeof storedName !== "string" ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bin$/i.test(storedName)) {
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i.test(storedName)) {
       throw new FileStorageQuotaError("Invalid orphaned stored-object name.", "INVALID_STORED_NAME");
     }
     if (contentSha256 !== null &&
