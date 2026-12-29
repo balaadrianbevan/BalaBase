@@ -109,7 +109,9 @@ export class BalaBaseLoginService {
       !passwordMatches ||
       credentials.status !== "active"
     ) {
-      throw new LoginError();
+      const error = new LoginError();
+      error.userId = credentials.id;
+      throw error;
     }
 
     if (
