@@ -275,9 +275,18 @@ export function createQuotaEnforcedFileStorage(options = {}) {
               }
               await cancelReservation(quota, reservationId);
             } else if (uploadedFile?.id) {
-              await rollbackUploadedFile(target,input.ownerId,input.projectId,uploadedFile.id,reservationId);
+              // Release the reservation before removing the uncommitted object.
+              // The delete path is explicitly told not to release quota itself.
+              await cancelReservation(quota, reservationId);
+              await rollbackUploadedFile(
+                target,
+                input.ownerId,
+                input.projectId,
+                uploadedFile.id,
+                reservationId
+              );
             } else {
-              await cancelReservation(quota,reservationId);
+              await cancelReservation(quota, reservationId);
             }
 
             throw new FileStorageQuotaIntegrationError(
