@@ -98,6 +98,12 @@ function getCookieName(secureCookies) {
     : LOCAL_SESSION_COOKIE;
 }
 
+function appendCookie(response, cookie) {
+  const existing = response.getHeader("Set-Cookie");
+  const cookies = existing === undefined ? [] : Array.isArray(existing) ? existing : [existing];
+  response.setHeader("Set-Cookie", [...cookies, cookie]);
+}
+
 function setSessionCookie(response, token, secureCookies) {
   const cookieName = getCookieName(secureCookies);
 
@@ -113,10 +119,7 @@ function setSessionCookie(response, token, secureCookies) {
     attributes.push("Secure");
   }
 
-  response.setHeader(
-    "Set-Cookie",
-    attributes.join("; ")
-  );
+  appendCookie(response, attributes.join("; "));
 }
 
 function refreshCookieName(secureCookies) {
@@ -124,14 +127,14 @@ function refreshCookieName(secureCookies) {
 }
 
 function setRefreshCookie(response, token, secureCookies) {
-  response.setHeader("Set-Cookie", [
+  appendCookie(response, [
     `${refreshCookieName(secureCookies)}=${token}`, "Path=/api/auth/refresh", "HttpOnly", "SameSite=Strict",
     "Max-Age=2592000", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
 
 function clearRefreshCookie(response, secureCookies) {
-  response.setHeader("Set-Cookie", [
+  appendCookie(response, [
     `${refreshCookieName(secureCookies)}=`, "Path=/api/auth/refresh", "HttpOnly", "SameSite=Strict",
     "Max-Age=0", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
