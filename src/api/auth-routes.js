@@ -178,6 +178,7 @@ function errorStatus(error) {
     case "INVALID_PASSWORD":
     case "INVALID_OR_EXPIRED_VERIFICATION":
     case "INVALID_OR_EXPIRED_RESET":
+    case "INVALID_OR_EXPIRED_TOKEN":
     case "INVALID_NEW_PASSWORD":
     case "INVALID_MFA_CODE":
     case "MFA_ENROLLMENT_UNAVAILABLE":
