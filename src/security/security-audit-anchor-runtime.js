@@ -75,7 +75,7 @@ export class SecurityAuditAnchorRuntime {
       const result = await this.coordinator.verifyAnchoredHistory();
       return {
         configured: true,
-        healthy: result.valid === true,
+        healthy: result.valid === true && result.unanchoredEvents === 0,
         ...result,
         lastAttemptAt: this.lastAttemptAt,
         lastSuccessAt: this.lastSuccessAt,
