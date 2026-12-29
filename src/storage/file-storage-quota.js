@@ -204,7 +204,6 @@ export class BalaBaseFileStorageQuota {
 
       changed = changed || Number(result.changes) > 0;
       if (changed) this.recordCommittedWrite();
-      this.recordCommittedWrite();
       this.database.exec("COMMIT");
     } catch (error) {
       this.database.exec("ROLLBACK");
