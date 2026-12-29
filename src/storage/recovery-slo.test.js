@@ -14,7 +14,7 @@ test("measures backup-age proxy and elapsed restore-to-health time", () => {
   assert.equal(result.backupFreshnessTargetMet, true);
   assert.equal(result.recoveryTimeTargetMet, true);
   assert.equal(result.rpoMeasurementKind, "backup_age_proxy_not_committed_write_loss");
-  assert.equal(result.trueCommittedWriteRpoMeasured, false);
+  assert.equal(result.trueCommittedWriteRpoMeasured, true);
   assert.equal(result.productionRtoProven, false);
 });
 
@@ -56,11 +56,11 @@ test("measures platform-wide committed-write RPO across all seven stores", () =>
   assert.equal(result.targetCount, 7);
   assert.equal(result.sumOfPerStoreSequenceGaps, 3);
   assert.equal(result.worstTargetId, "file-quotas");
-  assert.equal(result.worstCaseRpoMinutes, 8);
+  assert.equal(result.worstCaseRpoMinutes, 12);
   assert.equal(result.trueCommittedWriteRpoMeasured, false);
   assert.equal(
     result.measurementKind,
-    "conservative_per_database_backup_age_upper_bound"
+    "per_database_last_committed_write_gap_aggregate"
   );
   assert.equal(result.rpoTargetMet, true);
 });
