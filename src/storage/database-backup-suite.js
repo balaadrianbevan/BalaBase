@@ -205,18 +205,6 @@ async function publishBackupSet({
     const liveWatermarks = readStableLiveWatermarks(
       targetDefinitions, requiredPlatformTargetIds, backupWatermarks
     );
-    for (const targetId of requiredPlatformTargetIds) {
-      const definition = targetDefinitions.get(targetId);
-      liveWatermarks[targetId] = {
-        ...liveWatermarks[targetId],
-        firstUnbackedWrite: readFirstUnbackedWrite(
-          definition.adapter,
-          targetId,
-          backupWatermarks[targetId].sequence,
-          liveWatermarks[targetId]
-        )
-      };
-    }
     const backupSetCreatedAt = new Date().toISOString();
     committedWriteRpo = measurePlatformCommittedWriteRpo({
       backupTargets: backupWatermarks,
