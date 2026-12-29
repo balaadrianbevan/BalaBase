@@ -33,6 +33,7 @@ import { BalaBaseMfaService } from "./mfa-service.js";
 import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
 import { BalaBaseRefreshTokenService } from "./refresh-token-service.js";
 import { SQLiteSecurityAuditStore } from "./security-audit-store.js";
+import { BalaBaseSecurityNotificationService } from "./security-notification-service.js";
 import { BalaBaseCredentialManagementService } from "./credential-management-service.js";
 import { SQLitePasswordResetStore } from "./password-reset-store.js";
 import { BalaBasePasswordResetManager } from "./password-reset-manager.js";
@@ -133,6 +134,7 @@ export class BalaBaseAuthenticationSystem {
     this.refreshTokenStore = null;
     this.refreshTokens = null;
     this.securityAudit = null;
+    this.securityNotifications = null;
     this.passwordResetStore = null;
     this.passwordReset = null;
     this.credentialManagement = null;
@@ -231,6 +233,13 @@ export class BalaBaseAuthenticationSystem {
       this.securityAudit = new SQLiteSecurityAuditStore(
         options.securityAuditDatabase || "./data/balabase-security-audit.sqlite"
       );
+
+      if (options.securityNotificationDelivery) {
+        this.securityNotifications = new BalaBaseSecurityNotificationService({
+          userStore: this.userStore,
+          delivery: options.securityNotificationDelivery
+        });
+      }
 
       // Registration service.
       this.registration =
