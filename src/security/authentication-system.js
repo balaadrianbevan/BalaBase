@@ -25,6 +25,9 @@ import { BalaBaseSessionManager } from "./session-manager.js";
 import { BalaBaseRegistrationService } from "./registration-service.js";
 import { BalaBaseLoginService } from "./login-service.js";
 import { BalaBaseLogoutService } from "./logout-service.js";
+import { SQLiteEmailVerificationStore } from "./email-verification-store.js";
+import { BalaBaseEmailVerificationManager } from "./email-verification-manager.js";
+import { BalaBaseEmailVerificationService } from "./email-verification-service.js";
 
 import {
   BalaBaseProjectAuthorization
@@ -107,6 +110,8 @@ export class BalaBaseAuthenticationSystem {
     this.registration = null;
     this.login = null;
     this.logout = null;
+    this.emailVerificationStore = null;
+    this.emailVerification = null;
 
     try {
       // Independent user storage.
@@ -161,6 +166,28 @@ export class BalaBaseAuthenticationSystem {
         new BalaBaseLogoutService(
           rawSessionManager
         );
+
+      // Email verification is enabled only when a trusted
+      // delivery adapter is explicitly supplied by the host.
+      if (options.emailVerificationDelivery) {
+        this.emailVerificationStore =
+          new SQLiteEmailVerificationStore(
+            options.emailVerificationDatabase ||
+            "./data/balabase-email-verification.sqlite"
+          );
+
+        const verificationManager =
+          new BalaBaseEmailVerificationManager(
+            this.emailVerificationStore
+          );
+
+        this.emailVerification =
+          new BalaBaseEmailVerificationService({
+            userStore: this.userStore,
+            verificationManager,
+            delivery: options.emailVerificationDelivery
+          });
+      }
 
       // Project authorization service.
       this.projectAuthorization =
@@ -229,6 +256,15 @@ export class BalaBaseAuthenticationSystem {
       this.sessionStore = null;
     }
 
+    if (this.emailVerificationStore) {
+      try {
+        this.emailVerificationStore.close();
+      } catch {
+        // Ignore an already-closed database.
+      }
+      this.emailVerificationStore = null;
+    }
+
     if (this.userStore) {
       try {
         this.userStore.close();
@@ -245,5 +281,6 @@ export class BalaBaseAuthenticationSystem {
     this.registration = null;
     this.login = null;
     this.logout = null;
+    this.emailVerification = null;
   }
 }
