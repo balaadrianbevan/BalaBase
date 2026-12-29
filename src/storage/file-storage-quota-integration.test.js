@@ -242,6 +242,10 @@ test("upload rollback queues reservation-aware deletion without releasing quota 
 
   const deleteIndex = fixture.calls.findIndex(call => call[0] === "deleteFile");
   assert.ok(deleteIndex >= 0);
+  assert.equal(
+    fixture.calls.filter(call => call[0] === "deleteFile").length,
+    1
+  );
   assert.deepEqual(fixture.calls[deleteIndex][1], {
     reservationId: "reservation-1",
     releaseQuota: false
