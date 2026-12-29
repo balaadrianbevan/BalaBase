@@ -154,7 +154,8 @@ export function measurePlatformCommittedWriteRpo({
 
     const lostCommittedWrites = live.sequence - backup.sequence;
     const expectedEvents = lostCommittedWrites;
-    const firstUnbackedWrite = live.firstUnbackedWrite ?? null;
+    const firstUnbackedHistory = live.firstUnbackedWrite ?? null;
+    const firstUnbackedWrite = firstUnbackedHistory?.firstWrite ?? null;
     let exact = lostCommittedWrites === 0;
     let rpoMinutes = 0;
     let targetMeasurementKind = "no_unbacked_committed_writes";
@@ -163,6 +164,7 @@ export function measurePlatformCommittedWriteRpo({
       const eventHistoryComplete =
         historyMetadataCompatible &&
         Number(live.eventCount) === expectedEvents &&
+        firstUnbackedHistory?.complete === true &&
         firstUnbackedWrite &&
         firstUnbackedWrite.sequence === backup.sequence + 1 &&
         typeof firstUnbackedWrite.transactionId === "string" &&
