@@ -70,9 +70,13 @@ export class BalaBaseSessionManager {
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
       throw new TypeError("Session metadata must be an object.");
     }
+    const sessionId = metadata.sessionId === undefined ? randomUUID() : metadata.sessionId;
+    if (typeof sessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)) {
+      throw new TypeError("A valid session ID is required.");
+    }
     const session = {
       userId,
-      sessionId: randomUUID(),
+      sessionId,
       deviceName: typeof metadata.deviceName === "string" ? metadata.deviceName.trim().slice(0, 80) : null,
       userAgent: typeof metadata.userAgent === "string" ? metadata.userAgent.slice(0, 512) : null,
       createdAt: new Date(now).toISOString(),
