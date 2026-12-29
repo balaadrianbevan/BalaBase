@@ -14,6 +14,8 @@
  * Raw session tokens must never be stored in the database.
  */
 
+import { randomUUID } from "node:crypto";
+
 import {
   generateSessionToken,
   hashSessionToken
@@ -57,7 +59,7 @@ export class BalaBaseSessionManager {
   /**
    * Create a new session for an authenticated user.
    */
-  async createSession(userId) {
+  async createSession(userId, metadata = {}) {
     validateUserId(userId);
 
     const token = generateSessionToken();
@@ -65,8 +67,14 @@ export class BalaBaseSessionManager {
 
     const now = Date.now();
 
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      throw new TypeError("Session metadata must be an object.");
+    }
     const session = {
       userId,
+      sessionId: randomUUID(),
+      deviceName: typeof metadata.deviceName === "string" ? metadata.deviceName.trim().slice(0, 80) : null,
+      userAgent: typeof metadata.userAgent === "string" ? metadata.userAgent.slice(0, 512) : null,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(
         now + SESSION_DURATION_MS
@@ -79,6 +87,7 @@ export class BalaBaseSessionManager {
     // The raw token is returned only once.
     return {
       token,
+      sessionId: session.sessionId,
       expiresAt: session.expiresAt
     };
   }
@@ -155,6 +164,22 @@ export class BalaBaseSessionManager {
     await this.sessionStore.deleteAllForUser(userId);
 
     return true;
+  }
+
+  async listSessionsForUser(userId) {
+    validateUserId(userId);
+    if (typeof this.sessionStore.listForUser !== "function") {
+      throw new Error("Session device listing is unavailable.");
+    }
+    return this.sessionStore.listForUser(userId);
+  }
+
+  async revokeSessionById(userId, sessionId) {
+    validateUserId(userId);
+    if (typeof this.sessionStore.deleteBySessionId !== "function") {
+      throw new Error("Session device revocation is unavailable.");
+    }
+    return this.sessionStore.deleteBySessionId(userId, sessionId);
   }
 }
 
