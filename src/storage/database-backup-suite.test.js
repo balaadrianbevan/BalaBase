@@ -33,7 +33,7 @@ test("backs up every registered SQLite store and reports exact coverage", async 
   });
   try {
     const result = await suite.runOnce();
-    assert.equal(result.success, true, JSON.stringify(result.errors));
+    assert.equal(result.success, true, "Backup suite failed: " + JSON.stringify(result.errors));
     assert.equal(Object.keys(result.results).length, 2);
     assert.equal(suite.getStatus().targetCount, 2);
     assert.equal(suite.getStatus().scope, "registered_sqlite_databases");
@@ -187,12 +187,17 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
   const postgresFileStorageBackupService = {
     async createSnapshot() {
       return { success: true, snapshotId: pgSnapshot.snapshotId, sourceSchema: pgSnapshot.sourceSchema,
-        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
+        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot,
+        recoveryWatermark: { sequence: 0, committedAt: null, historyVersion: 1, historyCompleteFromSequence: 0 } };
     },
     async uploadSnapshot({ snapshot }) {
       const key = "postgres-file-storage/" + snapshot.snapshotId + ".json";
       const uploaded = await objectStorage.putObject({ key, body: snapshot.bytes });
       return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes, verified: true };
+    },
+    async readFirstCommittedWriteAfter(sequence) {
+      assert.equal(sequence, 0);
+      return { complete: true, liveSequence: 0, historyCompleteFromSequence: 0, firstWrite: null, eventCount: 0 };
     }
   };
   const suite = createDatabaseBackupSuite({
