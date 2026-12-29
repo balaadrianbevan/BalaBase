@@ -17,7 +17,10 @@ test("refresh tokens rotate and reject replay by revoking the entire family", ()
     assert.equal(second.userId, "refresh-user");
     assert.throws(
       () => service.rotate(first.token),
-      error => error instanceof RefreshTokenError && error.code === "REFRESH_TOKEN_REPLAY_DETECTED"
+      error => error instanceof RefreshTokenError &&
+        error.code === "REFRESH_TOKEN_REPLAY_DETECTED" &&
+        error.userId === "refresh-user" &&
+        typeof error.familyId === "string"
     );
     assert.throws(() => service.rotate(second.token), error => ["INVALID_REFRESH_TOKEN", "REFRESH_TOKEN_REPLAY_DETECTED"].includes(error.code));
     assert.equal(store.checkConnection(), true);
