@@ -91,17 +91,20 @@ export class SQLiteMfaStore {
     return true;
   }
 
-  activate(userId, recoveryCodeHashes) {
+  activate(userId, recoveryCodeHashes, initialTotpCounter = null) {
     validateUserId(userId);
     if (!Array.isArray(recoveryCodeHashes) || recoveryCodeHashes.length < 1) {
       throw new TypeError("Recovery-code hashes are required.");
     }
     for (const hash of recoveryCodeHashes) validateHash(hash);
+    if (initialTotpCounter !== null && (!Number.isSafeInteger(initialTotpCounter) || initialTotpCounter < 0)) {
+      throw new TypeError("Invalid initial TOTP counter.");
+    }
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.db.prepare(
-        "UPDATE mfa_credentials SET enabled = 1, last_totp_counter = NULL, updated_at = ? WHERE user_id = ?"
-      ).run(new Date().toISOString(), userId);
+        "UPDATE mfa_credentials SET enabled = 1, last_totp_counter = ?, updated_at = ? WHERE user_id = ?"
+      ).run(initialTotpCounter, new Date().toISOString(), userId);
       if (result.changes !== 1) throw new Error("Pending MFA enrollment was not found.");
       this.deleteRecoveryStatement.run(userId);
       const insert = this.db.prepare(
