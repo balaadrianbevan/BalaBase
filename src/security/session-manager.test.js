@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Worker } from "node:worker_threads";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { randomBytes, randomUUID } from "node:crypto";
+import { SQLiteSessionStore } from "./sqlite-session-store.js";
 import { BalaBaseSessionManager, SESSION_CONFIG } from "./session-manager.js";
 
 function makeStore(record) {
@@ -43,4 +49,45 @@ test("accepts a session created within the current lifetime", async () => {
   const result = await manager.validateSession("active-session-token-12345678901234567890");
   assert.equal(result.userId, "active-user");
   assert.equal(store.deleted, false);
+});
+
+
+test("concurrent device-session revocation across independent SQLite connections has one winner", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-session-revoke-race-"));
+  const databasePath = path.join(directory, "sessions.sqlite");
+  const userId = "session-race-user";
+  const sessionId = randomUUID();
+  const seed = new SQLiteSessionStore(databasePath);
+  const tokenHash = randomBytes(32).toString("hex");
+  try {
+    await seed.create(tokenHash, {
+      userId,
+      sessionId,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString()
+    });
+    const workers = ["session-worker-a", "session-worker-b"].map(() =>
+      new Worker(new URL("./session-revocation-concurrency-worker.js", import.meta.url), {
+        workerData: { databasePath, userId, sessionId }
+      })
+    );
+    try {
+      await Promise.all(workers.map(worker => new Promise((resolve, reject) => {
+        worker.once("message", message => message.ready ? resolve() : reject(new Error("Worker did not initialize.")));
+        worker.once("error", reject);
+      })));
+      const outcomes = await Promise.all(workers.map(worker => new Promise((resolve, reject) => {
+        worker.once("message", message => message.success ? resolve(message.revoked) : reject(new Error(message.error)));
+        worker.once("error", reject);
+        worker.postMessage("revoke");
+      })));
+      assert.deepEqual(outcomes.sort(), [false, true]);
+      assert.equal(seed.listForUser(userId).length, 0);
+    } finally {
+      await Promise.all(workers.map(worker => worker.terminate().catch(() => {})));
+    }
+  } finally {
+    seed.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
