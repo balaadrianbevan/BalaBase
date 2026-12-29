@@ -71,6 +71,21 @@ export class BalaBaseSecurityAuditAnchor {
           "LOCAL_AUDIT_BEHIND_EXTERNAL_ANCHOR"
         );
       }
+      const locallyAnchoredHistory = this.auditStore.getCheckpointAt(
+        latestExternal.sequenceNumber
+      );
+      if (!locallyAnchoredHistory) {
+        throw new SecurityAuditAnchorError(
+          "The local audit database is missing history covered by its latest external anchor.",
+          "ANCHORED_HISTORY_MISSING"
+        );
+      }
+      if (!sameCheckpoint(locallyAnchoredHistory, latestExternal)) {
+        throw new SecurityAuditAnchorError(
+          "The local audit history conflicts with its latest external immutable anchor.",
+          "EXTERNAL_ANCHOR_HISTORY_MISMATCH"
+        );
+      }
     }
 
     const existing = await this.anchorStore.getImmutableAnchor(checkpoint.sequenceNumber);
