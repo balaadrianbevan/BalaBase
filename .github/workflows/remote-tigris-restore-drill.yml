@@ -56,7 +56,7 @@ jobs:
           node src/storage/sqlite-committed-write-watermark.test.js
           node src/storage/database-transaction-manager.test.js
           node src/storage/sqlite-adapter.test.js
-          node --test src/storage/database-backup-manifest.test.js src/storage/database-backup-suite.test.js src/storage/postgres-file-storage-backup.test.js
+          node --test src/storage/database-backup-manifest.test.js src/storage/database-backup-suite.test.js src/storage/postgres-file-storage-backup.test.js src/storage/backup-artifact-encryption.test.js
 
       - name: Download and verify the latest real Tigris backup set in isolation
         env:
