@@ -112,9 +112,15 @@ export function measurePlatformCommittedWriteRpo({
     }
 
     const lostCommittedWrites = live.sequence - backup.sequence;
+    const backupCreatedAt = backup.backupCreatedAt
+      ? parseWatermarkTimestamp(backup.backupCreatedAt, "backup " + targetId + ".backupCreatedAt")
+      : backupSetAt;
     const baselineAt = backup.sequence > 0
       ? parseWatermarkTimestamp(backup.committedAt, "backup " + targetId + ".committedAt")
-      : backupSetAt;
+      : backupCreatedAt;
+    if (baselineAt > backupSetAt) {
+      throw new RangeError("Backup watermark is newer than the backup set for " + targetId + ".");
+    }
     const liveAt = live.sequence > 0
       ? parseWatermarkTimestamp(live.committedAt, "live " + targetId + ".committedAt")
       : measuredAtMs;
@@ -131,6 +137,7 @@ export function measurePlatformCommittedWriteRpo({
       backupSequence: backup.sequence,
       liveSequence: live.sequence,
       lostCommittedWrites,
+      backupCreatedAt: new Date(backupCreatedAt).toISOString(),
       backupBaselineAt: new Date(baselineAt).toISOString(),
       latestLiveCommitAt: live.sequence > 0 ? new Date(liveAt).toISOString() : null,
       rpoMinutes
