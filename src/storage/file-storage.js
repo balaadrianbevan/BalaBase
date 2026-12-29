@@ -251,9 +251,6 @@ export class BalaBaseFileStorage {
       }
 
       if (deferMetadataCommit) {
-        if (this.metadataStore) {
-          throw new Error("Deferred metadata commits are only supported by the shared SQLite file store.");
-        }
         return {
           id, ownerId, projectId, name: originalName,
           contentType: normalizedContentType, size: data.length,
