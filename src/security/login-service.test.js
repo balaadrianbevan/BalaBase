@@ -120,6 +120,14 @@ async function runTests() {
       assert.equal(result.user.id, account.id);
     });
 
+    await test("Sensitive authentication settings require password reauthentication", async () => {
+      assert.equal(await login.verifyPrimaryAuthentication({ userId: user.id, password }), true);
+      await assert.rejects(
+        login.verifyPrimaryAuthentication({ userId: user.id, password: "Incorrect-Password-2026!" }),
+        error => error instanceof LoginError && error.code === "INVALID_CREDENTIALS"
+      );
+    });
+
     await test("Successful login creates a session", async () => {
       const result = await login.login({
         email: "login@example.com",
