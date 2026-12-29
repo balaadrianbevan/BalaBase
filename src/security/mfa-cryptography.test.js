@@ -13,7 +13,7 @@ import {
 const key = "11".repeat(32);
 
 test("TOTP matches RFC 6238 SHA-1 test vector at 59 seconds", () => {
-  const secret = "GEZDGNBV";
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
   assert.equal(generateTotpCode(secret, 59000), "287082");
 });
 
@@ -35,7 +35,7 @@ test("TOTP secret encryption round-trips with AES-256-GCM", () => {
 
 test("TOTP secret authentication rejects modified ciphertext", () => {
   const encrypted = encryptTotpSecret(generateTotpSecret(), key);
-  const tampered = { ...encrypted, ciphertext: encrypted.ciphertext.slice(0, -1) + "A" };
+  const tampered = { ...encrypted, ciphertext: (encrypted.ciphertext[0] === "A" ? "B" : "A") + encrypted.ciphertext.slice(1) };
   assert.throws(() => decryptTotpSecret(tampered, key));
 });
 
