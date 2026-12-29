@@ -390,6 +390,23 @@ try {
     );
   });
 
+  await test("Revoke sessions before changing password and preserve old password if credential update fails", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    const account = environment.users.get("user-001");
+    environment.userStore.updatePasswordHash = async () => {
+      throw new Error("Simulated credential-store failure");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /Simulated credential-store failure/
+    );
+    assert.deepEqual(environment.sessionsRevoked, ["user-001"]);
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.equal(account.password_hash, undefined);
+  });
+
 } finally {
   console.log("\nPASSWORD RESET SERVICE TEST RESULTS");
   console.log("-----------------------------------");
