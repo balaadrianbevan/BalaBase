@@ -202,6 +202,8 @@ export function createAuthenticationRoutes(
       response.setHeader("X-Content-Type-Options", "nosniff");
 
       // Only these authentication routes are handled here.
+      const sessionCollectionRoute = route === "/api/auth/sessions";
+      const sessionItemMatch = route.match(/^\\/api\\/auth\\/sessions\\/([A-Za-z0-9-]{16,64})$/);
       const knownRoutes = [
         "/api/auth/register",
         "/api/auth/login",
@@ -211,7 +213,7 @@ export function createAuthenticationRoutes(
         "/api/auth/verification/confirm"
       ];
 
-      if (!knownRoutes.includes(route)) {
+      if (!knownRoutes.includes(route) && !sessionCollectionRoute && !sessionItemMatch) {
         return sendJSON(response, 404, {
           success: false,
           error: "Route not found."
@@ -225,8 +227,10 @@ export function createAuthenticationRoutes(
         "/api/auth/logout": ["POST"],
         "/api/auth/me": ["GET"],
         "/api/auth/verification/request": ["POST"],
-        "/api/auth/verification/confirm": ["POST"]
+        "/api/auth/verification/confirm": ["POST"],
+        "/api/auth/sessions": ["GET"]
       };
+      if (sessionItemMatch) allowedMethods[route] = ["DELETE"];
 
       if (!allowedMethods[route].includes(method)) {
         return sendJSON(
@@ -352,6 +356,48 @@ export function createAuthenticationRoutes(
         return sendJSON(response, 200, {
           success: true,
           message: "Successfully logged out."
+        });
+      }
+
+      // SESSION / DEVICE MANAGEMENT
+      if (sessionCollectionRoute || sessionItemMatch) {
+        const cookieName = getCookieName(secureCookies);
+        const token = getCookie(request, cookieName);
+        if (!token) {
+          return sendJSON(response, 401, {
+            success: false,
+            error: "Authentication required."
+          });
+        }
+        const currentSession = await authenticationSystem.sessionManager.validateSession(token);
+        if (!currentSession) {
+          clearSessionCookie(response, secureCookies);
+          return sendJSON(response, 401, {
+            success: false,
+            error: "Session is invalid or expired."
+          });
+        }
+        if (sessionCollectionRoute) {
+          const sessions = await authenticationSystem.sessionManager.listSessionsForUser(currentSession.userId);
+          return sendJSON(response, 200, {
+            success: true,
+            sessions: sessions.map(session => ({
+              sessionId: session.sessionId,
+              createdAt: session.createdAt,
+              expiresAt: session.expiresAt,
+              deviceName: session.deviceName,
+              userAgent: session.userAgent,
+              lastSeenAt: session.lastSeenAt
+            }))
+          });
+        }
+        const revoked = await authenticationSystem.sessionManager.revokeSessionById(
+          currentSession.userId,
+          sessionItemMatch[1]
+        );
+        return sendJSON(response, revoked ? 200 : 404, {
+          success: revoked,
+          message: revoked ? "Session revoked." : "Session not found."
         });
       }
 
