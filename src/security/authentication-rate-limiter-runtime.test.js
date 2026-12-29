@@ -41,14 +41,20 @@ test("runtime initializes PostgreSQL before exposing the limiter", async () => {
   assert.equal(ended, true);
 });
 
-test("runtime fails startup rather than silently falling back when PostgreSQL initialization fails", async () => {
+test("runtime fails startup and closes its owned pool when PostgreSQL initialization fails", async () => {
+  let ended = false;
   const pool = {
-    async query() { throw new Error("database unavailable"); }
+    async query() { throw new Error("database unavailable"); },
+    async end() { ended = true; }
   };
   await assert.rejects(
-    () => createAuthenticationRateLimiter({ postgresPool: pool }),
+    () => createAuthenticationRateLimiter({
+      postgresPool: pool,
+      closePostgresPool: true
+    }),
     /database unavailable/
   );
+  assert.equal(ended, true);
 });
 
 test("runtime rejects a malformed PostgreSQL pool", async () => {
