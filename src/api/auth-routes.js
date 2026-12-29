@@ -13,6 +13,8 @@
 
 const SESSION_COOKIE = "__Host-balabase_session";
 const LOCAL_SESSION_COOKIE = "balabase_session";
+const REFRESH_COOKIE = "__Host-balabase_refresh";
+const LOCAL_REFRESH_COOKIE = "balabase_refresh";
 
 const SESSION_MAX_AGE = 7 * 24 * 60 * 60;
 const MAX_BODY_SIZE = 16 * 1024;
@@ -117,6 +119,24 @@ function setSessionCookie(response, token, secureCookies) {
   );
 }
 
+function refreshCookieName(secureCookies) {
+  return secureCookies ? REFRESH_COOKIE : LOCAL_REFRESH_COOKIE;
+}
+
+function setRefreshCookie(response, token, secureCookies) {
+  response.setHeader("Set-Cookie", [
+    `${refreshCookieName(secureCookies)}=${token}`, "Path=/api/auth/refresh", "HttpOnly", "SameSite=Strict",
+    "Max-Age=2592000", ...(secureCookies ? ["Secure"] : [])
+  ].join("; "));
+}
+
+function clearRefreshCookie(response, secureCookies) {
+  response.setHeader("Set-Cookie", [
+    `${refreshCookieName(secureCookies)}=`, "Path=/api/auth/refresh", "HttpOnly", "SameSite=Strict",
+    "Max-Age=0", ...(secureCookies ? ["Secure"] : [])
+  ].join("; "));
+}
+
 function clearSessionCookie(response, secureCookies) {
   const cookieName = getCookieName(secureCookies);
 
@@ -158,6 +178,9 @@ function errorStatus(error) {
     case "INVALID_PASSWORD":
     case "INVALID_OR_EXPIRED_VERIFICATION":
       return 400;
+
+    case "MFA_REQUIRED":
+      return 401;
 
     case "INVALID_CREDENTIALS":
     case "SESSION_NOT_FOUND":
@@ -210,7 +233,11 @@ export function createAuthenticationRoutes(
         "/api/auth/logout",
         "/api/auth/me",
         "/api/auth/verification/request",
-        "/api/auth/verification/confirm"
+        "/api/auth/verification/confirm",
+        "/api/auth/refresh",
+        "/api/auth/mfa/enrollment",
+        "/api/auth/mfa/confirm",
+        "/api/auth/mfa/disable"
       ];
 
       if (!knownRoutes.includes(route) && !sessionCollectionRoute && !sessionItemMatch) {
@@ -228,6 +255,10 @@ export function createAuthenticationRoutes(
         "/api/auth/me": ["GET"],
         "/api/auth/verification/request": ["POST"],
         "/api/auth/verification/confirm": ["POST"],
+        "/api/auth/refresh": ["POST"],
+        "/api/auth/mfa/enrollment": ["POST"],
+        "/api/auth/mfa/confirm": ["POST"],
+        "/api/auth/mfa/disable": ["POST"],
         "/api/auth/sessions": ["GET"]
       };
       if (sessionItemMatch) allowedMethods[route] = ["DELETE"];
@@ -294,6 +325,39 @@ export function createAuthenticationRoutes(
         return sendJSON(response, 200, result);
       }
 
+      // ROTATE THE HTTP-ONLY REFRESH TOKEN
+      if (route === "/api/auth/refresh") {
+        const refreshToken = getCookie(request, refreshCookieName(secureCookies));
+        if (!refreshToken) {
+          clearRefreshCookie(response, secureCookies);
+          return sendJSON(response, 401, { success: false, error: "Refresh token is unavailable." });
+        }
+        const rotated = authenticationSystem.refreshTokens.rotate(refreshToken);
+        setRefreshCookie(response, rotated.token, secureCookies);
+        return sendJSON(response, 200, { success: true, message: "Session refresh token rotated." });
+      }
+
+      // MFA ENROLLMENT AND MANAGEMENT
+      if (route.startsWith("/api/auth/mfa/")) {
+        if (!authenticationSystem.mfa) {
+          return sendJSON(response, 503, { success: false, error: "MFA is not configured by the host.", code: "MFA_UNAVAILABLE" });
+        }
+        const cookieName = getCookieName(secureCookies);
+        const token = getCookie(request, cookieName);
+        const currentSession = token ? await authenticationSystem.sessionManager.validateSession(token) : null;
+        if (!currentSession) return sendJSON(response, 401, { success: false, error: "Authentication required." });
+        const body = await readJSON(request);
+        if (route === "/api/auth/mfa/enrollment") {
+          return sendJSON(response, 200, authenticationSystem.mfa.beginEnrollment(currentSession.userId));
+        }
+        if (route === "/api/auth/mfa/confirm") {
+          return sendJSON(response, 200, authenticationSystem.mfa.confirmEnrollment(currentSession.userId, body.code));
+        }
+        if (route === "/api/auth/mfa/disable") {
+          return sendJSON(response, 200, authenticationSystem.mfa.disable(currentSession.userId, body.code));
+        }
+      }
+
       // REGISTER
       if (route === "/api/auth/register") {
         const body = await readJSON(request);
@@ -301,7 +365,9 @@ export function createAuthenticationRoutes(
         const result =
           await authenticationSystem.registration.register({
             email: body.email,
-            password: body.password
+            password: body.password,
+            mfaCode: body.mfaCode,
+            sessionMetadata: { deviceName: body.deviceName, userAgent: request.headers["user-agent"] }
           });
 
         return sendJSON(response, 201, {
@@ -326,6 +392,8 @@ export function createAuthenticationRoutes(
           result.session.token,
           secureCookies
         );
+        const refresh = authenticationSystem.refreshTokens.issue(result.user.id);
+        setRefreshCookie(response, refresh.token, secureCookies);
 
         return sendJSON(response, 200, {
           success: true,
@@ -350,8 +418,11 @@ export function createAuthenticationRoutes(
         }
 
         await authenticationSystem.logout.logout(token);
+        const refreshToken = getCookie(request, refreshCookieName(secureCookies));
+        if (refreshToken) authenticationSystem.refreshTokens.revoke(refreshToken);
 
         clearSessionCookie(response, secureCookies);
+        clearRefreshCookie(response, secureCookies);
 
         return sendJSON(response, 200, {
           success: true,
