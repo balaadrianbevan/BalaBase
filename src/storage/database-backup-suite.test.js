@@ -129,6 +129,15 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     assert.equal(manifest.committedWriteRpo.measured, true);
     assert.equal(manifest.committedWriteRpo.targetCount, 2);
     assert.equal(manifest.committedWriteRpo.worstCaseRpoMinutes, 0);
+    metadata.exec("BEGIN IMMEDIATE");
+    metadata.prepare("UPDATE balabase_recovery_watermark SET committed_sequence = 1, last_transaction_id = ?, committed_at = ? WHERE singleton_id = 1")
+      .run("tx-metadata-live", new Date().toISOString());
+    metadata.exec("COMMIT");
+    const liveRpo = suite.getStatus().committedWriteRpo;
+    assert.equal(liveRpo.measured, true);
+    assert.equal(liveRpo.lostCommittedWrites, 1);
+    assert.equal(liveRpo.worstTargetId, "file-metadata");
+    assert.ok(liveRpo.worstCaseRpoMinutes >= 0);
     assert.equal(manifest.fileSnapshot.databaseBackupKey, manifest.targets[1].key);
     assert.deepEqual(result.backupSet.fileSnapshot, manifest.fileSnapshot);
   } finally { await suite.close(); core.close(); metadata.close(); rmSync(directory, { recursive: true, force: true }); }
