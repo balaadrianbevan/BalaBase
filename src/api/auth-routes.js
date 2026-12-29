@@ -600,12 +600,18 @@ export function createAuthenticationRoutes(
             }))
           });
         }
+        // Revoke refresh credentials before deleting the access session.
+        // If refresh-token revocation fails, keep the session intact; deleting
+        // it first could leave a still-valid refresh token able to recreate it.
+        authenticationSystem.refreshTokens?.revokeForSession(
+          currentSession.userId,
+          sessionItemMatch[1]
+        );
         const revoked = await authenticationSystem.sessionAdministration.revokeSessionById(
           currentSession.userId,
           sessionItemMatch[1]
         );
         if (revoked) {
-          authenticationSystem.refreshTokens?.revokeForSession(currentSession.userId, sessionItemMatch[1]);
           authenticationSystem.securityAudit?.record({
             eventType: "auth.session.revoked",
             userId: currentSession.userId,
