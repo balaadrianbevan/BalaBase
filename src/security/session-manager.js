@@ -21,7 +21,7 @@ import {
   hashSessionToken
 } from "./authentication.js";
 
-const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_DURATION_MS = 15 * 60 * 1000;
 
 function validateUserId(userId) {
   if (
@@ -185,6 +185,6 @@ export class BalaBaseSessionManager {
 
 export const SESSION_CONFIG = Object.freeze({
   durationMilliseconds: SESSION_DURATION_MS,
-  durationDays: 7,
+  durationMinutes: 15,
   tokenStorage: "SHA-256 hash only"
 });
