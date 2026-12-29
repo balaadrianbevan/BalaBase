@@ -64,8 +64,8 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 ## Account disable and reactivation lifecycle
 
 - The trusted backend exposes `authenticationSystem.accountLifecycle.disableAccount(userId)` and `enableAccount(userId)` for internal administrative workflows. No unauthenticated public account-admin route is added.
-- Disablement changes account status to `disabled` first, so trusted session authentication and refresh renewal reject the account immediately; it then revokes all refresh families and access sessions. If a credential store is unavailable, the account remains disabled.
-- Reactivation revokes all prior refresh families and sessions before changing status to `active`. If revocation fails, the account remains disabled. If the reactivation audit event cannot be persisted, the service rolls the status back to disabled.
+- Disablement changes account status to `disabled` first, so trusted session authentication and refresh renewal reject the account immediately; it then revokes all refresh families, access sessions, and outstanding password-reset challenges. If a credential store is unavailable, the account remains disabled.
+- Reactivation revokes all prior refresh families, sessions, and outstanding password-reset challenges before changing status to `active`. If any revocation or reset-token invalidation fails, the account remains disabled. If the reactivation audit event cannot be persisted, the service rolls the status back to disabled.
 - Lifecycle operations emit allowlisted `auth.account.disabled` and `auth.account.enabled` audit events. Failure-injection tests cover revocation and audit-store failures.
 
 ## Trusted email delivery provider configuration
