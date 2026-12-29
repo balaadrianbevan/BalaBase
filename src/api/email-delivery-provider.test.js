@@ -40,6 +40,21 @@ test("email provider loader accepts only supported delivery adapters", async () 
   }
 });
 
+test("email provider loader does not expose provider factory secrets in initialization errors", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "balabase-email-provider-error-"));
+  const modulePath = path.join(directory, "provider.mjs");
+  writeFileSync(modulePath, 'export async function createEmailDelivery() { throw new Error("private-provider-secret"); }\n');
+  try {
+    await assert.rejects(
+      () => loadEmailDeliveryProvider({ modulePath }),
+      error => error.message === "The configured email delivery provider could not be initialized." &&
+        !error.message.includes("private-provider-secret")
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("email provider loader rejects modules without a supported delivery method", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-email-provider-invalid-"));
   const modulePath = path.join(directory, "provider.mjs");
