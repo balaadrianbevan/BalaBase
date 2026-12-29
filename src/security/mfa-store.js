@@ -103,8 +103,8 @@ export class SQLiteMfaStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.db.prepare(
-        "UPDATE mfa_credentials SET enabled = 1, last_totp_counter = ?, updated_at = ? WHERE user_id = ?"
-      ).run(initialTotpCounter, new Date().toISOString(), userId);
+        "UPDATE mfa_credentials SET enabled = 1, last_totp_counter = ?, updated_at = ? WHERE user_id = ? AND enabled = 0 AND (last_totp_counter IS NULL OR last_totp_counter < ?)"
+      ).run(initialTotpCounter, new Date().toISOString(), userId, initialTotpCounter ?? Number.MAX_SAFE_INTEGER);
       if (result.changes !== 1) throw new Error("Pending MFA enrollment was not found.");
       this.deleteRecoveryStatement.run(userId);
       const insert = this.db.prepare(
