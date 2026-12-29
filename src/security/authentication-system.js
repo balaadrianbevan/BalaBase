@@ -440,6 +440,7 @@ export class BalaBaseAuthenticationSystem {
     this.logout = null;
     this.emailVerification = null;
     this.passwordReset = null;
+    this.securityNotifications = null;
     this.credentialManagement = null;
     this.mfa = null;
     this.refreshTokens = null;
