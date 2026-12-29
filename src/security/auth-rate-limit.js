@@ -12,6 +12,7 @@
 import {
   BalaBaseRateLimiter
 } from "./rate-limiter.js";
+import { createTrustedProxyBlockList, resolveClientAddress } from "./trusted-proxy.js";
 
 export const AUTH_RATE_LIMITS = Object.freeze({
   login: Object.freeze({
@@ -58,6 +59,7 @@ export class BalaBaseAuthRateLimit {
     }
 
     this.policies = options.policies || AUTH_RATE_LIMITS;
+    this.trustedProxies = createTrustedProxyBlockList(options.trustedProxyCidrs || []);
   }
 
   getPolicy(path, method) {
@@ -82,16 +84,8 @@ export class BalaBaseAuthRateLimit {
   }
 
   getClientKey(request, path) {
-    const address = request.socket?.remoteAddress;
-
-    if (
-      typeof address !== "string" ||
-      address.length === 0
-    ) {
-      return null;
-    }
-
-    // Do not trust client-supplied forwarded IP headers.
+    const address = resolveClientAddress(request, this.trustedProxies);
+    if (!address) return null;
     return `${path}:${address}`;
   }
 
