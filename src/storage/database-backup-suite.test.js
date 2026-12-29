@@ -139,7 +139,8 @@ test("publishes a complete read-after-write-verified sequential backup set", asy
     const liveRpo = suite.getStatus().committedWriteRpo;
     assert.equal(liveRpo.measured, true);
     assert.equal(liveRpo.sumOfPerStoreSequenceGaps, 1);
-    assert.equal(liveRpo.trueCommittedWriteRpoMeasured, true);
+    assert.equal(liveRpo.trueCommittedWriteRpoMeasured, false);
+    assert.equal(liveRpo.measurementKind, "conservative_first_unbacked_write_record_time_upper_bound");
     assert.equal(liveRpo.worstTargetId, "file-metadata");
     assert.equal(liveRpo.targets.find(item => item.targetId === "file-metadata").firstUnbackedSequence, 1);
     assert.ok(liveRpo.worstCaseRpoMinutes >= 0);
@@ -225,7 +226,8 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
     assert.deepEqual(result.backupSet.postgresFileStorageSnapshot, {
       snapshotId: pgSnapshot.snapshotId, sourceSchema: "balabase", createdAt: pgSnapshot.createdAt,
       key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".json", sha256: pgSha,
-      sizeBytes: pgBytes.length, verified: true
+      sizeBytes: pgBytes.length, verified: true,
+      recoveryWatermark: { sequence: 0, committedAt: null, historyVersion: 1, historyCompleteFromSequence: 0 }
     });
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
