@@ -9,7 +9,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createDatabaseBackupRuntime } from "./database-backup-runtime.js";
-import { measurePlatformCommittedWriteRpo, PLATFORM_RECOVERY_TARGETS } from "./recovery-slo.js";
+import { measurePlatformCommittedWriteRpo } from "./recovery-slo.js";
 
 const TARGET_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const DEFAULT_REQUIRED_TABLES = Object.freeze({
