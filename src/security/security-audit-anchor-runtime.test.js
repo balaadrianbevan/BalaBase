@@ -124,6 +124,26 @@ test("audit anchor runtime reports no-event state without degrading readiness", 
   }
 });
 
+test("audit anchor runtime fails health if local audit history is empty but an external anchor exists", async () => {
+  const runtime = new SecurityAuditAnchorRuntime({
+    auditStore: { getLatestCheckpoint() { return null; } },
+    coordinator: {
+      async anchorLatest() { throw new Error("local history is behind"); },
+      async verifyAnchoredHistory() {
+        return { valid: false, anchored: true, reason: "ANCHORED_HISTORY_MISSING" };
+      }
+    },
+    intervalMs: 60000
+  });
+  try {
+    const health = await runtime.check();
+    assert.equal(health.healthy, false);
+    assert.equal(health.reason, "ANCHORED_HISTORY_MISSING");
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("audit anchor runtime records provider failures without exposing error messages", async () => {
   const env = createRuntime({ anchorError: Object.assign(new Error("secret provider detail"), { code: "PROVIDER_DOWN" }) });
   try {
