@@ -27,7 +27,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 4. Multi-factor authentication
    - TOTP enrollment, confirmation, verification, recovery codes, and disablement are integrated into authenticated HTTP routes. MFA-enabled accounts must provide a valid TOTP or unused recovery code during password login. Secrets use AES-256-GCM and require explicit `BALABASE_MFA_ENCRYPTION_KEY` (64 hexadecimal characters); without it, MFA remains unavailable.
    - Encrypt TOTP secrets at rest using an externally supplied key; never invent or silently generate a production key.
-   - Recent-primary-authentication enforcement for sensitive MFA operations remains outstanding; authenticated-session-only enrollment/disablement is not yet sufficient for production acceptance.
+   - MFA enrollment and management routes now require the account password to be re-entered; disabling MFA additionally requires a valid current TOTP or unused recovery code.
 5. Account recovery and protection
    - Add single-use, expiring recovery challenges.
    - Existing authentication rate limiting remains active; a persistent allowlisted security-audit store records registration, successful login/logout, MFA changes, refresh rotations, and password-reset completion without accepting secret fields. Failed-login and session-revocation audit coverage remains outstanding.
@@ -55,7 +55,7 @@ Deliver an independently operated authentication and identity system. Phase 2 bu
 - Refresh-token hash persistence, atomic rotation, replay detection, family-wide revocation, and HTTP-only refresh-cookie routes are integrated. Browser clients must call `POST /api/auth/refresh` with the refresh cookie; refresh token values are never returned in JSON.
 - Confirm refresh-token cookie rotation, replay detection, family revocation, and session invalidation under concurrency. Refresh-token families are not yet bound to individual device-session IDs, so targeted device revocation does not yet prove refresh-family revocation.
 - Password-reset routes are enabled only when the host supplies a trusted `passwordResetDelivery` adapter to the authentication system. Completion consumes one-time reset tokens, changes the password, revokes sessions and refresh-token families. The production server currently has no delivery adapter configured.
-- Recent-primary-authentication checks for MFA management, refresh-family/device binding, failed-login/session-revocation audit coverage, and security notifications.
+- Refresh-family/device binding, session-revocation audit coverage for all pathways, security notifications, and independent security review.
 - Account enumeration, timing, rate-limit, CSRF/origin, and concurrent-request behavior.
 - Cross-store migration, schema upgrades, backup/restore compatibility, and operational documentation.
 
