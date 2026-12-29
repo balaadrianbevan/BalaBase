@@ -45,6 +45,7 @@ import {
 
 import {
   BalaBaseSecurityContext,
+  SecurityContextError,
   getTrustedUserId
 } from "./security-context.js";
 
@@ -55,24 +56,53 @@ const INVALID_SESSION_CODES = new Set([
   "INVALID_SESSION_IDENTITY"
 ]);
 
-function createTrustedSessionInterfaces(rawSessionManager) {
+function createTrustedSessionInterfaces(rawSessionManager, userStore) {
   const securityContext =
     new BalaBaseSecurityContext(rawSessionManager);
 
+  const authenticateActiveSession = async token => {
+    const context = await securityContext.authenticateSession(token);
+    const userId = getTrustedUserId(context);
+    if (!userId) {
+      throw new SecurityContextError(
+        "Invalid or expired session.",
+        "INVALID_SESSION",
+        401
+      );
+    }
+
+    let user;
+    try {
+      user = await userStore.getUserById(userId);
+    } catch {
+      throw new SecurityContextError(
+        "Account status could not be verified.",
+        "USER_STATUS_UNAVAILABLE",
+        503
+      );
+    }
+
+    if (!user || user.status !== "active") {
+      throw new SecurityContextError(
+        "Invalid or expired session.",
+        "INVALID_SESSION",
+        401
+      );
+    }
+    return context;
+  };
+
   const securityContextAuthenticator = Object.freeze({
     async authenticateSession(token) {
-      return securityContext.authenticateSession(token);
+      return authenticateActiveSession(token);
     }
   });
 
   const sessionManager = Object.freeze({
     async validateSession(token) {
       try {
-        const context =
-          await securityContext.authenticateSession(token);
-
+        const context = await authenticateActiveSession(token);
         const userId = getTrustedUserId(context);
-
         if (!userId) return null;
         return Object.freeze({ userId });
       } catch (error) {
@@ -165,7 +195,7 @@ export class BalaBaseAuthenticationSystem {
       // Public validation interface backed by
       // the trusted security context.
       const trustedSessionInterfaces =
-        createTrustedSessionInterfaces(rawSessionManager);
+        createTrustedSessionInterfaces(rawSessionManager, this.userStore);
 
       this.sessionManager =
         trustedSessionInterfaces.sessionManager;
