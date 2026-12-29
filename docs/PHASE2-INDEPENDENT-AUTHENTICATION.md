@@ -91,3 +91,6 @@ Phase 2 is complete only when registration, email verification, password login, 
 
 
 - A PostgreSQL-backed fixed-window rate-limit adapter has been added. Its atomic `INSERT ... ON CONFLICT` counter update is designed for multiple application instances sharing one PostgreSQL database; keys are SHA-256 hashed and expired counters can be pruned. It accepts a host-owned PostgreSQL query pool and is deliberately not wired into the current synchronous HTTP middleware or production server. Multi-host rate limiting therefore remains unaccepted until an async middleware/runtime integration and real concurrent PostgreSQL integration tests are completed.
+
+
+- Authentication rate-limit middleware now supports awaited asynchronous limiter implementations and the HTTP server awaits that check, preserving fail-closed behavior for storage errors. The PostgreSQL adapter is still not wired into the production server because no PostgreSQL pool provider/dependency is configured for authentication rate limiting. Its current tests validate SQL construction and adapter behavior with a controlled pool stub, not real multi-host PostgreSQL contention; the distributed-rate-limit acceptance gate remains open.
