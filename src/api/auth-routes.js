@@ -252,7 +252,8 @@ export function createAuthenticationRoutes(
         "/api/auth/mfa/confirm",
         "/api/auth/mfa/disable",
         "/api/auth/password-reset/request",
-        "/api/auth/password-reset/confirm"
+        "/api/auth/password-reset/confirm",
+        "/api/auth/security-events"
       ];
 
       if (!knownRoutes.includes(route) && !sessionCollectionRoute && !sessionItemMatch) {
