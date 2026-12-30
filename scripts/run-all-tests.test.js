@@ -10,9 +10,13 @@ test("discovers nested test files in stable order", () => {
   try {
     mkdirSync(join(root, "src", "nested"), { recursive: true });
     mkdirSync(join(root, "test"), { recursive: true });
+    mkdirSync(join(root, "src", "legacy-module.js"), { recursive: true });
+    mkdirSync(join(root, "src", "nested", "src", "fixtures"), { recursive: true });
     writeFileSync(join(root, "src", "z.test.js"), "");
     writeFileSync(join(root, "src", "nested", "a.test.js"), "");
     writeFileSync(join(root, "test", "ignored.js"), "");
+    writeFileSync(join(root, "src", "legacy-module.js", "hidden.test.js"), "");
+    writeFileSync(join(root, "src", "nested", "src", "fixtures", "hidden.test.js"), "");
     assert.deepEqual(discoverTestFiles(root), [
       "src/nested/a.test.js",
       "src/z.test.js"
