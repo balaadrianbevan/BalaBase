@@ -20,6 +20,11 @@ try {
   assert.equal(created.id, "key-1");
   assert.equal(keys.getByPrefix("bb_live_prefix").token_hash, "a".repeat(64));
   assert.deepEqual(keys.listForProject(project.id)[0].scopes, ["database:read"]);
+  const usageIndex = keys.db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?"
+  ).get("idx_project_api_key_usage_project_key_time");
+  assert.equal(usageIndex?.name, "idx_project_api_key_usage_project_key_time");
+
   keys.recordUsage({
     id: "old-usage", keyId: "key-1", projectId: project.id,
     method: "GET", route: "/api/projects", createdAt: Date.now() - 91 * 86400000
