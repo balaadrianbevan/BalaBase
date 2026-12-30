@@ -196,6 +196,13 @@ test("uploads and reads back every remote payload and manifest", async () => {
     assert.equal(remote.success, true);
     assert.equal(remote.verified, true);
     assert.equal(remote.fileCount, 1);
+    const repeatedUpload = await f.service.uploadSnapshot({
+      objectStorage,
+      directoryPath: snapshot.directoryPath,
+      databaseBackupKey: "balabase/database-backups/file-metadata/backup.sqlite"
+    });
+    assert.equal(repeatedUpload.verified, true);
+    assert.equal(objectStorage.objects.size, 2);
     const verification = await f.service.verifyRemoteSnapshot({
       objectStorage,
       snapshotId: snapshot.snapshotId,
