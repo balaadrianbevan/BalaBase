@@ -31,7 +31,10 @@ test("AI Studio safely renders generated text as text rather than HTML", () => {
 });
 
 test("dashboard module script remains valid JavaScript", () => {
-  const match = html.match(/<script type="module">([\\s\\S]*?)<\\/script>/);
-  assert.ok(match, "dashboard module script exists");
-  assert.doesNotThrow(() => new Script(match[1]));
+  const opening = "<script type=\"module\">";
+  const start = html.indexOf(opening);
+  const end = html.indexOf("</script>", start + opening.length);
+  assert.notEqual(start, -1, "dashboard module script exists");
+  assert.notEqual(end, -1, "dashboard module script closes");
+  assert.doesNotThrow(() => new Script(html.slice(start + opening.length, end)));
 });
