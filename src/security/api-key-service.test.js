@@ -52,6 +52,7 @@ try {
   assert.equal(usage.length, 1);
   assert.equal(usage[0].request_count, 1);
   assert.equal(usage[0].method, "GET");
+  assert.equal(usage[0].route, "/api/database/projects/:projectId/collections");
   console.log("API key service tests passed.");
 } finally {
   store.close();
