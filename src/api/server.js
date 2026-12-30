@@ -694,6 +694,8 @@ const server = createServer(
           readinessRegistry.register("database", () => databaseStatus.connected === true);
           readinessRegistry.register("file-storage", () => fileStatus.connected === true);
           readinessRegistry.register("realtime", () => realtimeBroker.getStats().closed === false);
+          readinessRegistry.register("ai-usage", () => aiQuotaStore.checkConnection() === true);
+          readinessRegistry.register("function-job-queue", () => functionJobQueue.checkConnection() === true);
           readinessRegistry.register("file-quotas", () => quotaStatus === true);
           readinessRegistry.register("migration-audit", () => auditConnected);
           if (migrationServices !== null) {
