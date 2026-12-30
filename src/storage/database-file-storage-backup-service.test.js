@@ -148,7 +148,7 @@ test("refuses unsafe restore destinations and existing destinations", async () =
       snapshotDirectory: snapshot.directoryPath,
       destinationStoragePath: f.storagePath
     }), /separate from source storage/);
-    assert.throws(() => f.service.restoreSnapshot({
+    await assert.rejects(f.service.restoreSnapshot({
       snapshotDirectory: snapshot.directoryPath,
       destinationStoragePath: destination
     }), /already exists/);
@@ -169,7 +169,7 @@ test("detects tampered payloads before restoring", async () => {
       snapshotId: randomUUID()
     });
     writeFileSync(join(snapshot.directoryPath, f.storedName), "tampered");
-    assert.throws(() => f.service.restoreSnapshot({
+    await assert.rejects(f.service.restoreSnapshot({
       snapshotDirectory: snapshot.directoryPath,
       destinationStoragePath: destination
     }), /integrity verification failed/);
