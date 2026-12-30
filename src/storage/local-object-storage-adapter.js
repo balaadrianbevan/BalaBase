@@ -118,20 +118,22 @@ export class LocalObjectStorageAdapter {
     const found = [];
     const walk = async (directory, keyPrefix) => {
       const entries = await readdir(directory, { withFileTypes: true });
-      entries.sort((a, b) => a.name.localeCompare(b.name));
+      entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
       for (const entry of entries) {
         if (entry.isSymbolicLink()) continue;
         const full = resolve(directory, entry.name);
         const key = keyPrefix ? keyPrefix + "/" + entry.name : entry.name;
-        if (entry.isDirectory()) await walk(full, key);
-        else if (entry.isFile() && key.startsWith(prefix)) {
+        if (entry.isDirectory()) {
+          if (await walk(full, key)) return true;
+        } else if (entry.isFile() && key.startsWith(prefix)) {
           found.push({ key, size: (await stat(full)).size });
-          if (found.length >= limit) return;
+          if (found.length >= limit) return true;
         }
       }
+      return false;
     };
     await walk(this.root, "");
-    return found.sort((a, b) => a.key.localeCompare(b.key));
+    return found.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   }
 
   async checkConnection() {
