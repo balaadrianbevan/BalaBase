@@ -80,6 +80,52 @@ button { cursor:pointer; }
   border-radius:18px;
   box-shadow:var(--shadow);
 }
+.login-logo {
+  width:75px;
+  height:75px;
+  margin:0 auto 12px;
+  display:block;
+  color:var(--blue2);
+}
+.login-logo .door-frame {
+  fill:none;
+  stroke:currentColor;
+  stroke-width:3;
+  stroke-linejoin:round;
+}
+.login-logo .door-opening { fill:var(--panel-raised); }
+.login-logo .open-door {
+  fill:var(--panel-detail);
+  stroke:currentColor;
+  stroke-width:2.5;
+  transform-box:view-box;
+  transform-origin:29px 50px;
+  animation:login-door-open 1.5s ease forwards;
+}
+@keyframes login-door-open {
+  from { transform:perspective(100px) rotateY(0deg); }
+  to { transform:perspective(100px) rotateY(-48deg); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .login-logo .open-door { animation:none; transform:perspective(100px) rotateY(-48deg); }
+}
+.login-footer {
+  margin-top:25px;
+  color:var(--footer);
+  font-size:11px;
+  line-height:1.8;
+  letter-spacing:1px;
+  text-align:center;
+}
+.dashboard-footer {
+  color:var(--footer);
+  text-align:center;
+  padding:35px 10px 15px;
+  font-size:11px;
+  letter-spacing:1px;
+  line-height:1.9;
+}
+
 .brand {
   text-align:center;
   font-size:29px;
@@ -374,6 +420,11 @@ label { color:var(--label); font-size:13px; }
 
 <section id="authScreen" class="auth-screen">
   <div class="auth-card">
+    <svg class="login-logo" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A simple opening door">
+      <path class="door-opening" d="M29 85V16H75V85Z"/>
+      <path class="door-frame" d="M29 85V16H75V85"/>
+      <path class="open-door" d="M29 16L70 16L70 85L29 85Z"/>
+    </svg>
     <div class="brand">BALABASE</div>
     <div class="motto">Build With Wisdom</div>
 
@@ -402,6 +453,7 @@ label { color:var(--label); font-size:13px; }
       <button class="primary full" id="registerButton" onclick="register()">Create Account</button>
       <div class="auth-switch" onclick="showLogin()">Already have an account? Sign in</div>
     </div>
+    <div class="login-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div>
   </div>
 </section>
 
@@ -643,6 +695,7 @@ label { color:var(--label); font-size:13px; }
           <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
         </div>
       </div>
+      <div class="dashboard-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div>
     </section>
   </main>
 </div>
