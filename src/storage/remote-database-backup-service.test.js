@@ -18,6 +18,7 @@ test("publishes, verifies and restores a remote SQLite backup", async () => {
   database.close();
   const objects = new Map();
   const storage = {
+    capabilities: { conditionalCreate: true, sha256Checksums: true },
     async putFile({ key, filePath, ifAbsent }) {
       assert.equal(ifAbsent, true);
       const body = await readFile(filePath);
@@ -67,6 +68,7 @@ test("publishes, verifies and restores a remote SQLite backup", async () => {
 test("requires explicit offline confirmation and rejects incorrect backup fingerprints", async () => {
   const service = new RemoteDatabaseBackupService({
     objectStorage: {
+      capabilities: { conditionalCreate: true, sha256Checksums: true },
       async putFile() { return {}; },
       async headObject() { return null; },
       async downloadToFile() { throw new Error("should not run"); }
