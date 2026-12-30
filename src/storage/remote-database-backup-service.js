@@ -66,6 +66,11 @@ export class RemoteDatabaseBackupService {
       key: objectKey, filePath: resolve(backupPath), ifAbsent: true,
       contentType: "application/vnd.sqlite3"
     });
+    if (!uploaded || uploaded.size !== verification.sizeBytes ||
+        typeof uploaded.checksumSha256 !== "string" ||
+        uploaded.checksumSha256.toLowerCase() !== verification.sha256.toLowerCase()) {
+      throw new RemoteDatabaseBackupError("Remote upload did not confirm the local backup identity.", "REMOTE_UPLOAD_IDENTITY_MISMATCH");
+    }
     const remote = await this.objectStorage.headObject({ key: objectKey });
     if (!remote || remote.size !== verification.sizeBytes ||
         typeof remote.checksumSha256 !== "string" ||
@@ -85,6 +90,7 @@ export class RemoteDatabaseBackupService {
 
   async restoreBackup({ objectKey, destinationPath, expectedSHA256, confirmOfflineRestore = false, overwrite = false } = {}) {
     const key = normalizeObjectKey(objectKey);
+    if (!key.startsWith(`${this.keyPrefix}/`)) throw new RemoteDatabaseBackupError("Remote backup key is outside the configured backup prefix.", "INVALID_REMOTE_BACKUP_KEY");
     if (typeof destinationPath !== "string" || !destinationPath.trim()) throw new TypeError("A restore destination path is required.");
     if (confirmOfflineRestore !== true) throw new RemoteDatabaseBackupError("Offline restore confirmation is required.", "OFFLINE_CONFIRMATION_REQUIRED");
     const expected = validSha(expectedSHA256);
