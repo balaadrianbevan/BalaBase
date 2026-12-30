@@ -71,6 +71,20 @@ test("streams authorized events to SSE subscribers and releases them on disconne
   await pending;
   assert.equal(broker.getStats().subscribers, 1);
 });
+test("returns a bounded 503 response when subscriber capacity is exhausted", async () => {
+  const fullBroker = new RealtimeEventBroker({ maxSubscribers: 1 });
+  fullBroker.subscribe({ projectId: "p1", topic: "full", listener() {} });
+  const fullHandler = createRealtimeRoutes({
+    broker: fullBroker, authorizationPolicy: policy,
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({}); } }
+  });
+  const response = createResponse();
+  await fullHandler(request("/api/realtime/projects/p1/events?topic=full"), response);
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.chunks.join("").includes("SUBSCRIBER_LIMIT"), true);
+  fullBroker.close();
+});
+
 test("accepts a correctly scoped API key for realtime publishing", async () => {
   const response = createResponse();
   await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { payload: "api-key" }, "key"), response);
