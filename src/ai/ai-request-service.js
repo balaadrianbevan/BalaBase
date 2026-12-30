@@ -41,7 +41,14 @@ export class BalaBaseAiRequestService {
     }
   }
 
-  async generate({ securityContext, projectId, provider, prompt, model = null } = {}) {
+  async generate({ securityContext, projectId, provider, prompt, model = null, signal = null } = {}) {
+    if (signal !== null && (!signal || typeof signal.aborted !== "boolean" ||
+        typeof signal.addEventListener !== "function" || typeof signal.removeEventListener !== "function")) {
+      throw new AiRequestError("AI cancellation signal is invalid.", "INVALID_AI_SIGNAL");
+    }
+    if (signal?.aborted) {
+      throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
+    }
     if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) {
       throw new AiRequestError("A valid project ID is required.", "INVALID_PROJECT_ID");
     }
@@ -97,8 +104,14 @@ export class BalaBaseAiRequestService {
     }
 
     const controller = new AbortController();
+    const propagateAbort = () => controller.abort(signal?.reason);
+    if (signal?.aborted) controller.abort(signal.reason);
+    else signal?.addEventListener("abort", propagateAbort, { once: true });
     let timer;
     try {
+      if (controller.signal.aborted) {
+        throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
+      }
       const generation = Promise.resolve().then(() => adapter.generate({
         requestId,
         projectId: projectId.trim(),
@@ -122,6 +135,9 @@ export class BalaBaseAiRequestService {
       if (result.text.length > this.limits.maxOutputChars) {
         throw new AiRequestError("AI provider response exceeded the configured output limit.", "AI_OUTPUT_TOO_LARGE", 502);
       }
+      if (signal?.aborted) {
+        throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
+      }
       if (typeof this.usageStore.recordOutput === "function") {
         try {
           const recorded = await this.usageStore.recordOutput({
@@ -144,10 +160,14 @@ export class BalaBaseAiRequestService {
         usage: Object.freeze({ inputChars: prompt.length, outputChars: result.text.length })
       });
     } catch (error) {
+      if (signal?.aborted) {
+        throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
+      }
       if (error instanceof AiRequestError) throw error;
       throw new AiRequestError("AI provider request failed.", "AI_PROVIDER_FAILED", 502);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", propagateAbort);
     }
   }
 }
