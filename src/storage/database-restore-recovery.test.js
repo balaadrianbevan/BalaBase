@@ -139,7 +139,8 @@ try {
         () => restoreService.restoreDatabase({
           backupPath: missingBackupPath,
           destinationPath: restoredPath,
-          confirmOfflineRestore: true
+          confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
         }),
         /Backup file does not exist/
       );
@@ -155,7 +156,8 @@ try {
           backupPath,
           destinationPath: restoredPath,
           expectedSHA256: "invalid",
-          confirmOfflineRestore: true
+          confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
         }),
         /Expected SHA-256 fingerprint is invalid/
       );
@@ -179,7 +181,8 @@ try {
         () => restoreService.restoreDatabase({
           backupPath,
           destinationPath: destinationDirectory,
-          confirmOfflineRestore: true
+          confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
         }),
         /regular file/
       );
@@ -194,7 +197,8 @@ try {
         backupPath,
         destinationPath: restoredPath,
         expectedSHA256: backupResult.sha256,
-        confirmOfflineRestore: true
+        confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
       });
 
       assert.equal(result.success, true);
@@ -251,7 +255,8 @@ try {
         () => restoreService.restoreDatabase({
           backupPath,
           destinationPath: protectedPath,
-          confirmOfflineRestore: true
+          confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
         }),
         /already exists/
       );
@@ -285,6 +290,7 @@ try {
         destinationPath: protectedPath,
         expectedSHA256: backupResult.sha256,
         confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"],
         overwrite: true
       });
 
@@ -326,7 +332,8 @@ try {
         backupPath,
         destinationPath: secondDestination,
         expectedSHA256: backupResult.sha256,
-        confirmOfflineRestore: true
+        confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
       });
 
       assert.equal(result.success, true);
@@ -362,7 +369,8 @@ try {
         () => restoreService.restoreDatabase({
           backupPath: corruptPath,
           destinationPath: badDestination,
-          confirmOfflineRestore: true
+          confirmOfflineRestore: true,
+          requiredTables: ["recovery_records"]
         })
       );
 
