@@ -29,8 +29,7 @@
 <div class="side-label">INTELLIGENCE</div><button class="nav-button" data-page="ai">✧ AI Studio</button><div class="side-label">PLATFORM TOOLS</div><button class="nav-button" data-page="hosting">◎ Hosting</button><button class="nav-button" data-page="analytics">▥ Analytics</button><button class="nav-button" data-page="settings">⚙ Settings</button><button class="nav-button" id="signOutButton">⇥ Sign Out</button>
 </aside><main class="main"><div id="pageContent"></div><div class="bottom-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div></main></div></div>
 <script type="module">
-const API_BASE_URL = String(window.BALABASE_API_BASE_URL || "").replace(/\/+$/, "");
-const apiUrl = path => API_BASE_URL ? API_BASE_URL + path : path;
+const apiUrl = path => path;
 const loginScreen=document.getElementById("loginScreen"),dashboard=document.getElementById("dashboard"),loginMessage=document.getElementById("loginMessage"),authForm=document.getElementById("authForm"),loginButton=document.getElementById("loginButton"),registerButton=document.getElementById("registerButton"),passwordInput=document.getElementById("password"),pageContent=document.getElementById("pageContent");
 let currentUser=null,currentPage="overview",pageHistory=[],historyReady=false,handlingBack=false;
 function showMessage(value){loginMessage.textContent=value}
