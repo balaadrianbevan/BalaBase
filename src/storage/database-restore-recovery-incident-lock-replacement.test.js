@@ -12,7 +12,7 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryIncidentLock
-} from "./database-restore-recovery-incident-lock.js/database-restore-recovery-incident-lock.js";
+} from "./database-restore-recovery-incident-lock.js";
 
 test("does not delete a replacement lock during release", () => {
   const directory = mkdtempSync(
