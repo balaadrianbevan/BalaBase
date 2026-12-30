@@ -18,7 +18,7 @@ This branch advances all ten platform phases through shared, independently testa
 | 6 — Realtime | Trusted project authorization, bounded event broker, authenticated SSE subscribe/publish routes and scoped realtime API keys | Shared multi-instance transport, durable delivery/replay, backpressure and reconnect/load tests. |
 | 7 — Compute/functions | Function manifest policy and durable SQLite job queue with atomic claims, lease tokens, expiry recovery and retries | Sandboxed worker, CPU/memory/time limits, secrets isolation, scheduling and abuse controls. User code is not executed. |
 | 8 — Hosting/deployment | Deployment manifest policy and persistent deployment lifecycle state machine | Build/release provider, isolated workloads, executable rollback, logs and deployment verification. |
-| 9 — BalaAI | Provider registry, project-authorized request service, prompt/output bounds, timeouts and durable daily project request/character accounting | Enabled provider integrations, authenticated AI API, cost controls, safety/audit controls and dashboard. No provider is enabled by default. |
+| 9 — BalaAI | Provider registry, project-authorized request service, authenticated AI API, prompt/output bounds, timeouts and durable daily project request/character accounting | Enabled provider integrations, cost controls, safety/audit controls and dashboard. No provider is enabled by default. |
 | 10 — Infrastructure/operations | Health/readiness registry, provider preflight, audit anchoring and low-cardinality HTTP request metrics | External metrics export, alert delivery, backup monitoring, capacity forecasting and measured recovery. |
 
 ## Delivered engineering foundations
@@ -45,17 +45,17 @@ This is initial request-count metering, not billing-grade reconciliation. API sc
 
 `src/api/realtime-routes.js` exposes `GET` and `POST /api/realtime/projects/:projectId/events?topic=...`. GET streams Server-Sent Events; POST publishes JSON events. Session requests pass through the trusted authorization policy; bearer keys require `realtime:subscribe` or `realtime:publish`. Per-project publishing is rate-limited with bounded in-memory tracking. The in-process broker is bounded and closes during graceful shutdown. It is single-instance and non-durable: no cross-host fan-out, replay or durable delivery is claimed.
 
-### Phase 7 — durable function job queue
+### Phase 7 — durable function job queue and API
 
-`src/functions/sqlite-function-job-queue.js` stores bounded invocation metadata and provides transactional worker claims, unguessable lease tokens, expiry recovery, retry scheduling and project foreign-key isolation. It deliberately does not load or execute customer code. Execution stays disabled until a sandboxed worker and resource-isolation tests exist.
+`src/functions/sqlite-function-job-queue.js` stores bounded invocation metadata and provides transactional worker claims, unguessable lease tokens, expiry recovery, retry scheduling and project foreign-key isolation. `src/api/function-job-routes.js` exposes authenticated, origin-checked, project-authorized `POST` job submission and `GET` job listing at `/api/functions/projects/:projectId/jobs`; editor access is limited to function invoke/read permissions. This route only queues and inspects metadata. It deliberately does not load or execute customer code. Execution stays disabled until a sandboxed worker and resource-isolation tests exist.
 
 ### Phase 8 — deployment lifecycle
 
 `src/hosting/deployment-lifecycle-store.js` persists deployment metadata and enforces queued/building/deploying/ready/failed/rollback/cancelled transitions with compare-and-set checks. It validates full commit SHAs and bounded manifests. It records lifecycle state only; it does not run builds, provision hosts, publish applications or execute rollbacks.
 
-### Phase 9 — AI request and quota foundations
+### Phase 9 — authenticated AI request and quota foundations
 
-`src/ai/ai-request-service.js` requires trusted `ai:use` project permission, an explicitly enabled provider and an injected atomic quota store before provider execution. It bounds prompts and responses, applies timeouts and abort signaling, and does not log prompt content. `src/ai/ai-quota-store.js` implements the request service's persistent daily project request and character-accounting contract, with idempotent request IDs and output usage recording. The provider and quota database are not wired to an HTTP route by default.
+`src/ai/ai-request-service.js` requires trusted `ai:use` project permission, an explicitly enabled provider and an injected atomic quota store before provider execution. It bounds prompts and responses, applies timeouts and abort signaling, and does not log prompt content. `src/ai/ai-quota-store.js` implements the request service's persistent daily project request and character-accounting contract, with idempotent request IDs and output usage recording. The server exposes the authenticated `POST /api/ai/projects/:projectId/generate` route. The provider registry starts empty, so requests fail closed until an operator explicitly registers and enables a trusted provider.
 
 ### Phase 10 — readiness and request metrics
 
