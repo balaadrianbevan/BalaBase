@@ -194,6 +194,33 @@ test(
   }
 );
 
+
+test("persists verified remote backup identity alongside the local manifest entry", async () => {
+  const manifest = createManifest();
+  const entry = await manifest.recordBackup({ backupPath: createValidBackup() });
+  const remoteBackup = {
+    success: true,
+    objectKey: "balabase/database-backups/backup-remote-1.sqlite",
+    sha256: entry.sha256,
+    sizeBytes: entry.sizeBytes,
+    verifiedAt: "2026-12-30T00:00:00.000Z"
+  };
+  const updated = manifest.recordRemoteBackup(entry.id, remoteBackup);
+  assert.equal(updated.remoteBackup.objectKey, remoteBackup.objectKey);
+  const reloaded = createManifest().listBackups()[0];
+  assert.equal(reloaded.remoteBackup.sha256, entry.sha256);
+});
+
+test("rejects a remote receipt whose fingerprint does not match the local backup", async () => {
+  const manifest = createManifest();
+  const entry = await manifest.recordBackup({ backupPath: createValidBackup() });
+  assert.throws(() => manifest.recordRemoteBackup(entry.id, {
+    success: true, objectKey: "balabase/database-backups/backup.sqlite",
+    sha256: "a".repeat(64), sizeBytes: entry.sizeBytes,
+    verifiedAt: "2026-12-30T00:00:00.000Z"
+  }), /does not match/);
+});
+
 test(
   "removes manifest entries by ID",
   async () => {
