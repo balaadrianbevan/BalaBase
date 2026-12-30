@@ -11,7 +11,7 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryIncidentLock
-} from "./database-restore-recovery-incident-lock.js/database-restore-recovery-incident-lock.js";
+} from "./database-restore-recovery-incident-lock.js";
 
 test("rejects malformed lock JSON", () => {
   const directory = mkdtempSync(
