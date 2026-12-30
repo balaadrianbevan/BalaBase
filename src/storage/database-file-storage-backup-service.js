@@ -63,13 +63,21 @@ async function putAndVerifyObject(objectStorage, key, body, contentType) {
       const existing = await objectStorage.getObject({ key }).catch(() => null);
       if (!existing?.body || sha256(Buffer.from(existing.body)) !== expectedHash ||
           Buffer.from(existing.body).length !== expected.length) {
+        if (created) await objectStorage.deleteObject({ key }).catch(() => null);
         throw error;
       }
     }
   }
-  const readback = await objectStorage.getObject({ key });
+  let readback;
+  try {
+    readback = await objectStorage.getObject({ key });
+  } catch (error) {
+    if (created) await objectStorage.deleteObject({ key }).catch(() => null);
+    throw error;
+  }
   const bytes = readback?.body ? Buffer.from(readback.body) : null;
   if (!bytes || bytes.length !== expected.length || sha256(bytes) !== expectedHash) {
+    if (created) await objectStorage.deleteObject({ key }).catch(() => null);
     throw new Error(`Remote object read-after-write verification failed: ${key}`);
   }
   return { created, sizeBytes: bytes.length, sha256: expectedHash };
