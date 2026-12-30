@@ -137,6 +137,29 @@ async function runTests() {
       assert.equal(credential.password_hash, newHash);
     });
 
+    await test("Verify an email address once and preserve its original verification timestamp", () => {
+      const user = store.verifyEmail(createdUser.id);
+      const originalTimestamp = user.emailVerifiedAt;
+      const repeated = store.verifyEmail(createdUser.id);
+
+      assert.equal(user.emailVerified, true);
+      assert.ok(originalTimestamp);
+      assert.equal(repeated.emailVerifiedAt, originalTimestamp);
+    });
+
+    await test("Do not verify an inactive account", () => {
+      const inactive = store.createUser({
+        email: "inactive@example.com",
+        passwordHash
+      });
+      store.updateStatus(inactive.id, "disabled");
+
+      assert.throws(
+        () => store.verifyEmail(inactive.id),
+        error => error instanceof UserStoreError && error.code === "USER_NOT_ACTIVE"
+      );
+    });
+
     await test("Disable an account", () => {
       const user = store.updateStatus(
         createdUser.id,
@@ -154,13 +177,6 @@ async function runTests() {
         ),
         error => error.code === "INVALID_STATUS"
       );
-    });
-
-    await test("Verify an email address", () => {
-      const user = store.verifyEmail(createdUser.id);
-
-      assert.equal(user.emailVerified, true);
-      assert.ok(user.emailVerifiedAt);
     });
 
     await test("Delete a user account", () => {

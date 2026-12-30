@@ -191,6 +191,50 @@ test(
   }
 );
 
+test(
+  "disabled accounts cannot use existing access sessions",
+  async () => {
+    const environment = await createEnvironment();
+    try {
+      const login = await createLoggedInAccount(environment.system);
+      environment.system.userStore.updateStatus(login.user.id, "disabled");
+      const validated = await environment.system.sessionManager.validateSession(login.session.token);
+      assert.equal(validated, null);
+      await assert.rejects(
+        () => environment.system.securityContextAuthenticator.authenticateSession(login.session.token),
+        error => error.code === "INVALID_SESSION"
+      );
+    } finally {
+      await cleanup(environment);
+    }
+  }
+);
+
+test(
+  "account-status storage failures fail closed for trusted sessions",
+  async () => {
+    const environment = await createEnvironment();
+    try {
+      const login = await createLoggedInAccount(environment.system);
+      const original = environment.system.userStore.getUserById.bind(environment.system.userStore);
+      environment.system.userStore.getUserById = () => {
+        throw new Error("simulated account-store outage");
+      };
+      await assert.rejects(
+        () => environment.system.securityContextAuthenticator.authenticateSession(login.session.token),
+        error => error.code === "USER_STATUS_UNAVAILABLE" && error.status === 503
+      );
+      await assert.rejects(
+        () => environment.system.sessionManager.validateSession(login.session.token),
+        error => error.code === "USER_STATUS_UNAVAILABLE"
+      );
+      environment.system.userStore.getUserById = original;
+    } finally {
+      await cleanup(environment);
+    }
+  }
+);
+
 console.log(
   "\nBALABASE TRUSTED SESSION INTEGRATION TESTS"
 );

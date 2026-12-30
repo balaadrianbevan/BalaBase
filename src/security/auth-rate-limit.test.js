@@ -63,6 +63,36 @@ test("Recognize login endpoint", () => {
   assert.equal(policy.maxRequests, 5);
 });
 
+test("Preserve strict login policy when a query string is present", () => {
+  const protection = new BalaBaseAuthRateLimit();
+  const policy = protection.getPolicy("/api/auth/login?next=%2Fdashboard", "POST");
+  assert.equal(policy.maxRequests, AUTH_RATE_LIMITS.login.maxRequests);
+  assert.equal(policy.path, "/api/auth/login");
+});
+
+test("Apply explicit rate limits to all new security-sensitive auth endpoints", () => {
+  const protection = new BalaBaseAuthRateLimit();
+  for (const [route, method] of [
+    ["/api/auth/password-reset/request", "POST"],
+    ["/api/auth/password-reset/confirm", "POST"],
+    ["/api/auth/password/change", "POST"],
+    ["/api/auth/verification/request", "POST"],
+    ["/api/auth/verification/confirm", "POST"],
+    ["/api/auth/mfa/enrollment", "POST"],
+    ["/api/auth/mfa/confirm", "POST"],
+    ["/api/auth/mfa/disable", "POST"],
+    ["/api/auth/refresh", "POST"],
+    ["/api/auth/logout", "POST"],
+    ["/api/auth/sessions", "GET"]
+  ]) {
+    assert.ok(protection.getPolicy(route, method), `Missing policy for ${method} ${route}`);
+  }
+  assert.ok(protection.getPolicy("/api/auth/me", "GET"));
+  const firstDevicePolicy = protection.getPolicy("/api/auth/sessions/session-identifier-123456", "DELETE");
+  const secondDevicePolicy = protection.getPolicy("/api/auth/sessions/another-session-identifier-123", "DELETE");
+  assert.equal(firstDevicePolicy.path, secondDevicePolicy.path);
+});
+
 test("Ignore unrelated endpoints", () => {
   const protection = new BalaBaseAuthRateLimit();
 
@@ -130,6 +160,77 @@ test("Use independent client addresses", () => {
 
   assert.equal(first.limited, false);
   assert.equal(second.limited, false);
+});
+
+test("Ignore forwarded client addresses unless the socket peer is explicitly trusted", () => {
+  const protection = new BalaBaseAuthRateLimit();
+  const first = protection.getClientKey({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "192.0.2.30" },
+    headers: { "x-forwarded-for": "198.51.100.1" }
+  }, "/api/auth/login");
+  const second = protection.getClientKey({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "192.0.2.30" },
+    headers: { "x-forwarded-for": "203.0.113.2" }
+  }, "/api/auth/login");
+  assert.equal(first, second);
+  assert.match(first, /192\.0\.2\.30$/);
+});
+
+test("Use the first untrusted address in a forwarded chain from a configured proxy", () => {
+  const protection = new BalaBaseAuthRateLimit({
+    trustedProxyCidrs: ["10.0.0.0/8"]
+  });
+  const key = protection.getClientKey({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "10.0.0.2" },
+    headers: { "x-forwarded-for": "198.51.100.20, 10.0.0.1" }
+  }, "/api/auth/login");
+  assert.match(key, /198\.51\.100\.20$/);
+});
+
+test("Reject invalid trusted proxy CIDR configuration", () => {
+  assert.throws(
+    () => new BalaBaseAuthRateLimit({ trustedProxyCidrs: ["10.0.0.0/99"] }),
+    /outside its address-family range/
+  );
+});
+
+test("Fail closed when the persistent limiter throws", () => {
+  const protection = new BalaBaseAuthRateLimit({
+    limiter: { consume() { throw new Error("database unavailable"); } }
+  });
+  const result = protection.check({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "127.0.0.20" }
+  });
+  assert.equal(result.limited, true);
+  assert.equal(result.status, 503);
+  assert.equal(result.message, "Request protection is temporarily unavailable.");
+});
+
+test("Return HTTP 503 and do not call handler when limiter storage fails", async () => {
+  const protection = new BalaBaseAuthRateLimit({
+    limiter: { consume() { throw new Error("database unavailable"); } }
+  });
+  let statusCode;
+  let body;
+  let handlerCalled = false;
+  const response = {
+    writeHead(status) { statusCode = status; },
+    end(value) { body = JSON.parse(value); }
+  };
+  await protection.middleware(() => { handlerCalled = true; })({
+    url: "/api/auth/login", method: "POST", socket: { remoteAddress: "127.0.0.21" }
+  }, response);
+  assert.equal(statusCode, 503);
+  assert.equal(body.code, "RATE_LIMIT_UNAVAILABLE");
+  assert.equal(handlerCalled, false);
 });
 
 test("Reject invalid limiter configuration", () => {

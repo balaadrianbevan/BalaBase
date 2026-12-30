@@ -11,6 +11,9 @@
 
 import { verifyPassword } from "./authentication.js";
 
+const DUMMY_PASSWORD_HASH =
+  `balabase-scrypt-v1${"0".repeat(32)}${"0".repeat(128)}`;
+
 export class LoginError extends Error {
   constructor(
     message = "Invalid email or password.",
@@ -23,7 +26,7 @@ export class LoginError extends Error {
 }
 
 export class BalaBaseLoginService {
-  constructor(userStore, sessionManager) {
+  constructor(userStore, sessionManager, options = {}) {
     if (
       !userStore ||
       typeof userStore.getCredentialByEmail !== "function"
@@ -46,6 +49,8 @@ export class BalaBaseLoginService {
 
     this.userStore = userStore;
     this.sessionManager = sessionManager;
+    this.requireVerifiedEmail = options.requireVerifiedEmail === true;
+    this.mfaService = options.mfaService || null;
   }
 
   validateEmail(email) {
@@ -75,7 +80,19 @@ export class BalaBaseLoginService {
     }
   }
 
-  async login({ email, password } = {}) {
+  async verifyPrimaryAuthentication({ userId, password, mfaCode } = {}) {
+    if (typeof userId !== "string" || !userId.trim()) throw new LoginError();
+    this.validatePassword(password);
+    const user = this.userStore.getUserById(userId);
+    if (!user || user.status !== "active") throw new LoginError();
+    const credentials = this.userStore.getCredentialByEmail(user.email);
+    if (!credentials || credentials.id !== userId) throw new LoginError();
+    const matches = await verifyPassword(password, credentials.password_hash);
+    if (!matches) throw new LoginError();
+    return true;
+  }
+
+  async login({ email, password, mfaCode, sessionMetadata = {} } = {}) {
     const normalizedEmail = this.validateEmail(email);
     this.validatePassword(password);
 
@@ -83,6 +100,9 @@ export class BalaBaseLoginService {
       this.userStore.getCredentialByEmail(normalizedEmail);
 
     if (!credentials) {
+      // Perform the same scrypt work for unknown accounts so the obvious
+      // timing difference does not reveal whether an email is registered.
+      await verifyPassword(password, DUMMY_PASSWORD_HASH);
       throw new LoginError();
     }
 
@@ -95,11 +115,32 @@ export class BalaBaseLoginService {
       !passwordMatches ||
       credentials.status !== "active"
     ) {
+      const error = new LoginError();
+      error.userId = credentials.id;
+      throw error;
+    }
+
+    if (
+      this.requireVerifiedEmail &&
+      !credentials.email_verified_at
+    ) {
       throw new LoginError();
     }
 
+    if (this.mfaService) {
+      const mfaCredential = this.mfaService.store.get(credentials.id);
+      if (mfaCredential?.enabled) {
+        if (typeof mfaCode !== "string" || !this.mfaService.verifySecondFactor(credentials.id, mfaCode)) {
+          const error = new LoginError("An additional authentication factor is required.", "MFA_REQUIRED");
+          error.userId = credentials.id;
+          throw error;
+        }
+      }
+    }
+
     const session = await this.sessionManager.createSession(
-      credentials.id
+      credentials.id,
+      sessionMetadata
     );
 
     return {
@@ -111,6 +152,7 @@ export class BalaBaseLoginService {
       },
       session: {
         token: session.token,
+        sessionId: session.sessionId,
         expiresAt: session.expiresAt
       }
     };

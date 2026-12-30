@@ -14,12 +14,14 @@
  * Raw session tokens must never be stored in the database.
  */
 
+import { randomUUID } from "node:crypto";
+
 import {
   generateSessionToken,
   hashSessionToken
 } from "./authentication.js";
 
-const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_DURATION_MS = 15 * 60 * 1000;
 
 function validateUserId(userId) {
   if (
@@ -57,7 +59,7 @@ export class BalaBaseSessionManager {
   /**
    * Create a new session for an authenticated user.
    */
-  async createSession(userId) {
+  async createSession(userId, metadata = {}) {
     validateUserId(userId);
 
     const token = generateSessionToken();
@@ -65,8 +67,18 @@ export class BalaBaseSessionManager {
 
     const now = Date.now();
 
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+      throw new TypeError("Session metadata must be an object.");
+    }
+    const sessionId = metadata.sessionId === undefined ? randomUUID() : metadata.sessionId;
+    if (typeof sessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)) {
+      throw new TypeError("A valid session ID is required.");
+    }
     const session = {
       userId,
+      sessionId,
+      deviceName: typeof metadata.deviceName === "string" ? metadata.deviceName.trim().slice(0, 80) : null,
+      userAgent: typeof metadata.userAgent === "string" ? metadata.userAgent.slice(0, 512) : null,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(
         now + SESSION_DURATION_MS
@@ -79,6 +91,7 @@ export class BalaBaseSessionManager {
     // The raw token is returned only once.
     return {
       token,
+      sessionId: session.sessionId,
       expiresAt: session.expiresAt
     };
   }
@@ -108,8 +121,15 @@ export class BalaBaseSessionManager {
     }
 
     const expiry = Date.parse(session.expiresAt);
+    const createdAt = Date.parse(session.createdAt);
+    const now = Date.now();
+    const effectiveExpiry = Number.isFinite(createdAt)
+      ? Math.min(expiry, createdAt + SESSION_DURATION_MS)
+      : NaN;
 
-    if (!Number.isFinite(expiry) || expiry <= Date.now()) {
+    // Enforce the current maximum lifetime even for sessions persisted
+    // by older releases with a longer expiry timestamp.
+    if (!Number.isFinite(effectiveExpiry) || effectiveExpiry <= now) {
       await this.sessionStore.delete(tokenHash);
       return null;
     }
@@ -156,10 +176,26 @@ export class BalaBaseSessionManager {
 
     return true;
   }
+
+  async listSessionsForUser(userId) {
+    validateUserId(userId);
+    if (typeof this.sessionStore.listForUser !== "function") {
+      throw new Error("Session device listing is unavailable.");
+    }
+    return this.sessionStore.listForUser(userId);
+  }
+
+  async revokeSessionById(userId, sessionId) {
+    validateUserId(userId);
+    if (typeof this.sessionStore.deleteBySessionId !== "function") {
+      throw new Error("Session device revocation is unavailable.");
+    }
+    return this.sessionStore.deleteBySessionId(userId, sessionId);
+  }
 }
 
 export const SESSION_CONFIG = Object.freeze({
   durationMilliseconds: SESSION_DURATION_MS,
-  durationDays: 7,
+  durationMinutes: 15,
   tokenStorage: "SHA-256 hash only"
 });

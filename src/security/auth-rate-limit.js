@@ -12,6 +12,7 @@
 import {
   BalaBaseRateLimiter
 } from "./rate-limiter.js";
+import { createTrustedProxyBlockList, resolveClientAddress } from "./trusted-proxy.js";
 
 export const AUTH_RATE_LIMITS = Object.freeze({
   login: Object.freeze({
@@ -26,7 +27,18 @@ export const AUTH_RATE_LIMITS = Object.freeze({
     method: "POST",
     windowMs: 60_000,
     maxRequests: 3
-  })
+  }),
+  passwordResetRequest: Object.freeze({ path: "/api/auth/password-reset/request", method: "POST", windowMs: 60_000, maxRequests: 3 }),
+  passwordResetConfirm: Object.freeze({ path: "/api/auth/password-reset/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  passwordChange: Object.freeze({ path: "/api/auth/password/change", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  verificationRequest: Object.freeze({ path: "/api/auth/verification/request", method: "POST", windowMs: 60_000, maxRequests: 3 }),
+  verificationConfirm: Object.freeze({ path: "/api/auth/verification/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  mfaEnrollment: Object.freeze({ path: "/api/auth/mfa/enrollment", method: "POST", windowMs: 60_000, maxRequests: 3 }),
+  mfaConfirm: Object.freeze({ path: "/api/auth/mfa/confirm", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  mfaDisable: Object.freeze({ path: "/api/auth/mfa/disable", method: "POST", windowMs: 60_000, maxRequests: 5 }),
+  refresh: Object.freeze({ path: "/api/auth/refresh", method: "POST", windowMs: 60_000, maxRequests: 30 }),
+  logout: Object.freeze({ path: "/api/auth/logout", method: "POST", windowMs: 60_000, maxRequests: 10 }),
+  sessionList: Object.freeze({ path: "/api/auth/sessions", method: "GET", windowMs: 60_000, maxRequests: 60 })
 });
 
 export class BalaBaseAuthRateLimit {
@@ -47,32 +59,33 @@ export class BalaBaseAuthRateLimit {
     }
 
     this.policies = options.policies || AUTH_RATE_LIMITS;
+    this.trustedProxies = createTrustedProxyBlockList(options.trustedProxyCidrs || []);
   }
 
   getPolicy(path, method) {
+    const pathname = typeof path === "string" ? path.split("?")[0] : path;
     for (const policy of Object.values(this.policies)) {
-      if (
-        policy.path === path &&
-        policy.method === method
-      ) {
-        return policy;
-      }
+      if (policy.path === pathname && policy.method === method) return policy;
+    }
+
+    if (typeof pathname === "string" && pathname.startsWith("/api/auth/")) {
+      const rateLimitPath = pathname.startsWith("/api/auth/sessions/")
+        ? "/api/auth/sessions/:id"
+        : pathname;
+      return Object.freeze({
+        path: rateLimitPath,
+        method,
+        windowMs: 60_000,
+        maxRequests: 30
+      });
     }
 
     return null;
   }
 
   getClientKey(request, path) {
-    const address = request.socket?.remoteAddress;
-
-    if (
-      typeof address !== "string" ||
-      address.length === 0
-    ) {
-      return null;
-    }
-
-    // Do not trust client-supplied forwarded IP headers.
+    const address = resolveClientAddress(request, this.trustedProxies);
+    if (!address) return null;
     return `${path}:${address}`;
   }
 
@@ -102,10 +115,19 @@ export class BalaBaseAuthRateLimit {
       };
     }
 
-    const result = this.limiter.consume(key, {
-      windowMs: policy.windowMs,
-      maxRequests: policy.maxRequests
-    });
+    let result;
+    try {
+      result = this.limiter.consume(key, {
+        windowMs: policy.windowMs,
+        maxRequests: policy.maxRequests
+      });
+    } catch {
+      return {
+        limited: true,
+        status: 503,
+        message: "Request protection is temporarily unavailable."
+      };
+    }
 
     if (!result.allowed) {
       return {
@@ -125,6 +147,27 @@ export class BalaBaseAuthRateLimit {
     };
   }
 
+  async checkAsync(request) {
+    const policy = this.getPolicy(request.url, request.method);
+    if (!policy) return { limited: false, policy: null };
+    const key = this.getClientKey(request, policy.path);
+    if (!key) return { limited: true, status: 503, message: "Request protection is unavailable." };
+    const result = await this.limiter.consume(key, {
+      windowMs: policy.windowMs,
+      maxRequests: policy.maxRequests
+    });
+    if (!result?.allowed) {
+      return {
+        limited: true,
+        status: result ? 429 : 503,
+        message: result ? "Too many requests. Please try again later." : "Request protection is unavailable.",
+        retryAfterMs: result?.retryAfterMs ?? 0,
+        resetAt: result?.resetAt
+      };
+    }
+    return { limited: false, policy, remaining: result.remaining, resetAt: result.resetAt };
+  }
+
   middleware(handler) {
     if (typeof handler !== "function") {
       throw new TypeError(
@@ -133,7 +176,12 @@ export class BalaBaseAuthRateLimit {
     }
 
     return async (request, response) => {
-      const result = this.check(request);
+      let result;
+      try {
+        result = await this.checkAsync(request);
+      } catch {
+        result = { limited: true, status: 503, message: "Request protection is temporarily unavailable." };
+      }
 
       if (result.limited) {
         response.writeHead(result.status, {

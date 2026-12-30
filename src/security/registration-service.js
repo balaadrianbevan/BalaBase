@@ -79,6 +79,10 @@ export class BalaBaseRegistrationService {
 
     this.validatePassword(password);
 
+    // Perform password hashing before the existence check so duplicate
+    // registration attempts do not skip the dominant password-hashing cost.
+    const passwordHash = await hashPassword(password);
+
     const existingUser =
       this.userStore.getUserByEmail(normalizedEmail);
 
@@ -88,8 +92,6 @@ export class BalaBaseRegistrationService {
         "EMAIL_ALREADY_EXISTS"
       );
     }
-
-    const passwordHash = await hashPassword(password);
 
     try {
       const user = this.userStore.createUser({

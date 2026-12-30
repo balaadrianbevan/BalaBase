@@ -54,6 +54,8 @@ function createEnvironment({
 
   const resetTokens = new Map();
   const sessionsRevoked = [];
+  const refreshTokensRevoked = [];
+  const revocationOrder = [];
   const deliveredMessages = [];
 
   const userStore = {
@@ -122,9 +124,14 @@ function createEnvironment({
 
   const sessionManager = {
     async revokeAllSessions(userId) {
+      revocationOrder.push("sessions");
       sessionsRevoked.push(userId);
       return true;
     }
+  };
+
+  const refreshTokenManager = {
+    revokeAllForUser(userId) { revocationOrder.push("refresh"); refreshTokensRevoked.push(userId); return 1; }
   };
 
   const delivery = {
@@ -142,6 +149,7 @@ function createEnvironment({
     userStore,
     resetManager,
     sessionManager,
+    refreshTokenManager,
     delivery
   });
 
@@ -150,6 +158,8 @@ function createEnvironment({
     users,
     resetTokens,
     sessionsRevoked,
+    refreshTokensRevoked,
+    revocationOrder,
     deliveredMessages
   };
 }
@@ -160,6 +170,16 @@ try {
       () => new BalaBasePasswordResetService({}),
       PasswordResetServiceError
     );
+  });
+
+  await test("Reject missing refresh-token revocation service", async () => {
+    const environment = createEnvironment();
+    assert.throws(() => new BalaBasePasswordResetService({
+      userStore: environment.service.userStore,
+      resetManager: environment.service.resetManager,
+      sessionManager: environment.service.sessionManager,
+      delivery: environment.service.delivery
+    }), error => error.code === "INVALID_REFRESH_TOKEN_MANAGER");
   });
 
   await test("Reject missing delivery service", async () => {
@@ -178,7 +198,8 @@ try {
         },
         sessionManager: {
           revokeAllSessions: async () => true
-        }
+        },
+        refreshTokenManager: { revokeAllForUser: async () => true }
       }),
       PasswordResetServiceError
     );
@@ -319,6 +340,7 @@ try {
       .completePasswordReset(token, newPassword);
 
     assert.equal(result.success, true);
+    assert.equal(result.userId, "user-001");
 
     const account = environment.users.get("user-001");
 
@@ -352,6 +374,72 @@ try {
     );
   });
 
+  await test("Revoke all refresh-token families after password change", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    await environment.service.completePasswordReset(token, "A-New-Strong-Password-2026");
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+  });
+
+  await test("Revoke refresh families before sessions during password recovery", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    await environment.service.completePasswordReset(token, "A-New-Strong-Password-2026");
+    assert.deepEqual(environment.revocationOrder, ["refresh", "sessions"]);
+  });
+
+  await test("Do not revoke access sessions when refresh-token revocation fails", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    environment.service.refreshTokenManager.revokeAllForUser = async () => {
+      throw new Error("refresh store unavailable");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /refresh store unavailable/
+    );
+    assert.deepEqual(environment.sessionsRevoked, []);
+    assert.deepEqual(environment.refreshTokensRevoked, []);
+    assert.equal(environment.users.get("user-001").password_hash, undefined);
+  });
+
+  await test("Refresh families are revoked even when access-session revocation fails", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    environment.service.sessionManager.revokeAllSessions = async () => {
+      throw new Error("session store unavailable");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /session store unavailable/
+    );
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.deepEqual(environment.sessionsRevoked, []);
+    assert.equal(environment.users.get("user-001").password_hash, undefined);
+  });
+
+  await test("Do not commit a new password if outstanding reset-token invalidation fails", async () => {
+    const environment = createEnvironment();
+    const originalHash = `balabase-scrypt-v1${"a".repeat(32)}${"b".repeat(128)}`;
+    environment.users.get("user-001").password_hash = originalHash;
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    environment.service.resetManager.invalidateUserTokens = async () => {
+      throw new Error("reset token invalidation unavailable");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /reset token invalidation unavailable/
+    );
+    assert.equal(environment.users.get("user-001").password_hash, originalHash);
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.deepEqual(environment.sessionsRevoked, ["user-001"]);
+  });
+
   await test("Reject reuse of a reset token", async () => {
     const environment = createEnvironment();
 
@@ -372,6 +460,24 @@ try {
       ),
       PasswordResetServiceError
     );
+  });
+
+  await test("Revoke sessions before changing password and preserve old password if credential update fails", async () => {
+    const environment = createEnvironment();
+    await environment.service.requestPasswordReset("test@example.com");
+    const token = environment.deliveredMessages[0].token;
+    const account = environment.users.get("user-001");
+    environment.service.userStore.updatePasswordHash = async () => {
+      throw new Error("Simulated credential-store failure");
+    };
+    await assert.rejects(
+      () => environment.service.completePasswordReset(token, "A-New-Strong-Password-2026"),
+      /Simulated credential-store failure/
+    );
+    assert.deepEqual(environment.sessionsRevoked, ["user-001"]);
+    assert.deepEqual(environment.refreshTokensRevoked, ["user-001"]);
+    assert.deepEqual(environment.revocationOrder, ["refresh", "sessions"]);
+    assert.equal(account.password_hash, undefined);
   });
 
 } finally {
