@@ -108,6 +108,10 @@ The existing `src/functions/sqlite-function-job-queue.js` provides SQLite-backed
 
 `src/operations/request-metrics-registry.js` aggregates request counts, server errors, status families and latency buckets using fixed route labels and bounded series cardinality. Query strings, project identifiers and request payloads are not retained. The HTTP server records completed responses and emits an aggregate snapshot during graceful shutdown. External metrics export, alert delivery and capacity forecasting remain open.
 
+### Phase 4: S3-compatible remote object adapter
+
+`src/storage/s3-compatible-object-storage-adapter.js` implements the object-storage provider contract through an injected S3-compatible client and command constructors. It supports conditional creation, checksum calculation/verification, object metadata, deletion, bounded paginated listing and a connection preflight. No bucket, credentials or provider is configured by default; remote durability, object-lock retention, lifecycle policies, multi-instance integration and restore evidence remain open.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
