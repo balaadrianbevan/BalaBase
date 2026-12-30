@@ -113,7 +113,7 @@ export class DatabaseBackupRetentionManager {
     for (const entry of remoteEntries) {
       const objectKey = normalizeObjectKey(entry.remoteBackup.objectKey);
       const result = await this.remoteStorage.deleteObject({ key: objectKey });
-      if (result?.deleted === false) {
+      if (result?.deleted !== true) {
         throw new Error("Remote backup deletion was not confirmed.");
       }
       removedRemoteObjects.push(objectKey);
