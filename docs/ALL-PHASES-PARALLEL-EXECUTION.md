@@ -48,6 +48,17 @@ The registry is now integrated into the HTTP GET /health endpoint. The endpoint 
 
 The branch now includes an explicit local filesystem adapter implementing put, get, head, delete and list operations. It validates object keys, supports SHA-256 checksums and atomic conditional creation, uses temporary-file writes, and rejects symlinked directories during path traversal. Its runtime is opt-in and is not connected to the HTTP API. This is a development/single-host provider, not replicated production object storage; remote durability, multi-host consistency, API authorization and restore integration remain open gates. Both adapter test files are included in the full npm test sequence.
 
+## Additional cross-phase hardening delivered
+
+The current batch also tightens existing contracts across Phases 3, 6, 7, 8 and 9:
+
+- **Phase 3 / 9 — AI provider lifecycle:** provider registration rejects unknown and symbol-keyed options. Unregistration now remains effective after providers are enabled or disabled; previously the immutable registry entry replacement could make the original unregister callback stale.
+- **Phase 3 / 6 — realtime authorization:** project identifiers are validated and normalized before the trusted project-authorization call. Invalid identifiers are rejected before authorization is invoked.
+- **Phase 7 — function manifests:** declarations must be plain records; unsupported symbol fields and custom-prototype objects are rejected. This remains manifest validation only, not a code execution sandbox.
+- **Phase 8 — deployment manifests:** declarations must be plain records; unsupported symbol fields and custom-prototype objects are rejected. Region labels cannot begin or end with a hyphen or use malformed repeated separators.
+
+Regression tests for these cases are included in the existing phase-specific test files and already participate in the full `npm test` command. These changes do not enable AI providers, execute user code, deploy workloads, or create external resources.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
