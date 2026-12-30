@@ -275,9 +275,15 @@ async function runTests() {
         "file-quotas",
         "migration-audit",
         "database-backups",
-        "security-audit-anchor"
+        "security-audit-anchor",
+        "persistent-storage"
       ]);
-      assert.ok(body.readiness.services.every(service =>
+      const persistenceReadiness = body.readiness.services.at(-1);
+      assert.equal(persistenceReadiness.name, "persistent-storage");
+      assert.equal(persistenceReadiness.healthy, false);
+      assert.equal(persistenceReadiness.status, "unhealthy");
+      assert.equal(persistenceReadiness.critical, false);
+      assert.ok(body.readiness.services.slice(0, -1).every(service =>
         service.healthy === true && service.status === "healthy"
       ));
     });
