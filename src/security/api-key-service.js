@@ -19,10 +19,10 @@ function normalizeUsageRoute(route) {
     throw new ApiKeyServiceError("Invalid API usage route.", "INVALID_API_USAGE_ROUTE");
   }
   return route
-    .replace(/(\\/projects\\/)[^/]+/g, "$1:projectId")
-    .replace(/(\\/collections\\/)[^/]+/g, "$1:collectionId")
-    .replace(/(\\/records\\/)[^/]+/g, "$1:recordId")
-    .replace(/(\\/files\\/)[^/]+/g, "$1:fileId");
+    .replace(new RegExp("(/projects/)[^/]+", "g"), "$1:projectId")
+    .replace(new RegExp("(/collections/)[^/]+", "g"), "$1:collectionId")
+    .replace(new RegExp("(/records/)[^/]+", "g"), "$1:recordId")
+    .replace(new RegExp("(/files/)[^/]+", "g"), "$1:fileId")
 }
 
 
