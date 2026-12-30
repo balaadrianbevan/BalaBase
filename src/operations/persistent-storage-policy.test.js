@@ -10,7 +10,9 @@ test("reports an unconfigured optional persistence directory without claiming du
   assert.equal(result.configured, false);
   assert.equal(result.required, false);
   assert.equal(result.mountVerified, false);
-  assert.equal(result.outsidePathCount, 2);
+  assert.equal(result.outsidePathCount, 0);
+  assert.equal(result.unclassifiedPathCount, 2);
+  assert.deepEqual(result.outsidePaths, []);
 });
 
 test("allows required storage when every path is inside the declared directory", () => {
