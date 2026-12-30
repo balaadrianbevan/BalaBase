@@ -220,7 +220,8 @@ export class DatabaseBackupScheduler {
       scheduled: this.timer !== null,
       stopped: this.stopped,
       intervalMs: this.policy.intervalMs,
-      remoteBackupEnabled: this.remotePublisher !== null
+      remoteBackupEnabled: this.remotePublisher !== null,
+      remoteBackupRequired: this.policy.remoteRequired === true
     };
   }
 }
