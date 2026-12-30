@@ -73,3 +73,44 @@ test("SQLiteStorageAdapter records only committed transactions", async () => {
     adapter.close();
   }
 });
+
+
+test("SQLiteStorageAdapter rolls back the watermark when commit fails", async () => {
+  const adapter = new SQLiteStorageAdapter({ databasePath: ":memory:" });
+  try {
+    adapter.database.exec("CREATE TABLE watermark_commit_failure_probe (id TEXT PRIMARY KEY);");
+    const originalCommit = adapter.transactionAdapter.commit;
+    adapter.transactionAdapter.commit = () => {
+      throw new Error("Simulated commit failure.");
+    };
+    await assert.rejects(adapter.runInTransaction(async ({ database }) => {
+      database.prepare("INSERT INTO watermark_commit_failure_probe(id) VALUES (?)").run("not-committed");
+    }), /Simulated commit failure/);
+    adapter.transactionAdapter.commit = originalCommit;
+    assert.equal(adapter.getCommittedWriteWatermark().sequence, 0);
+    assert.equal(
+      adapter.database.prepare("SELECT COUNT(*) AS count FROM watermark_commit_failure_probe").get().count,
+      0
+    );
+  } finally {
+    adapter.close();
+  }
+});
+
+test("SQLiteStorageAdapter rolls back application writes when watermark recording fails", async () => {
+  const adapter = new SQLiteStorageAdapter({ databasePath: ":memory:" });
+  try {
+    adapter.database.exec("CREATE TABLE watermark_record_failure_probe (id TEXT PRIMARY KEY);");
+    adapter.committedWriteWatermark.clock = () => new Date(Number.NaN);
+    await assert.rejects(adapter.runInTransaction(async ({ database }) => {
+      database.prepare("INSERT INTO watermark_record_failure_probe(id) VALUES (?)").run("not-committed");
+    }), /watermark clock/);
+    assert.equal(adapter.getCommittedWriteWatermark().sequence, 0);
+    assert.equal(
+      adapter.database.prepare("SELECT COUNT(*) AS count FROM watermark_record_failure_probe").get().count,
+      0
+    );
+  } finally {
+    adapter.close();
+  }
+});
