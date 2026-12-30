@@ -213,6 +213,11 @@ function createFixture(overrides = {}) {
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService: {
+        async assess({ planId, userId, projectId }) {
+          return { planId, userId, projectId, outcome: "ASSESSMENT_COMPLETE" };
+        }
+      },
       securityContext,
       projectAuthorization,
       auditWriter,
