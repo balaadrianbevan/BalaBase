@@ -105,7 +105,7 @@ test("accepts project-scoped function API keys with invoke and read scopes", asy
   req.headers.authorization = "Bearer valid-api-key";
   await handler(req, invoke);
   assert.equal(invoke.statusCode, 202);
-  assert.equal(calls.at(-1).usage.method, "POST");
+  assert.equal(calls.findLast(item => item.usage)?.usage.method, "POST");
 
   const read = response();
   const get = request("/api/functions/projects/project-1/jobs", {
@@ -114,14 +114,14 @@ test("accepts project-scoped function API keys with invoke and read scopes", asy
   get.headers.authorization = "Bearer valid-api-key";
   await handler(get, read);
   assert.equal(read.statusCode, 200);
-  assert.equal(calls.at(-1).usage.method, "GET");
+  assert.equal(calls.findLast(item => item.usage)?.usage.method, "GET");
 });
 
 test("rejects function API keys without a valid scope", async () => {
   const deniedHandler = createFunctionJobRoutes({
     queue, allowedOrigin: "https://console.example",
     securityContextAuthenticator: { async authenticateSession() { return {}; } },
-    projectAuthorization: { projectStore: { async getProject() { return { owner_user_id: "owner-1" }; }, async requireAccess() { throw new Error("denied"); } } },
+    projectAuthorization: { projectStore: { async getProject() { return { owner_user_id: "owner-1" }; } }, async requireAccess() { throw new Error("denied"); } },
     apiKeys: { verify() { return null; } }
   });
   const req = request("/api/functions/projects/project-1/jobs", { token: null, body: { functionName: "test.run" } });
