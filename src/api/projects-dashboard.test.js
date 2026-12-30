@@ -34,3 +34,27 @@ test("Dashboard module script remains valid JavaScript",()=>{
   assert.notEqual(end,-1);
   assert.doesNotThrow(()=>new Script(html.slice(start+opening.length,end)));
 });
+
+test("Database dashboard creates collections and performs project-scoped record operations",()=>{
+  assert.match(html,/async function renderDatabase\(\)/);
+  assert.match(html,/\/api\/database\/projects\//);
+  assert.match(html,/method:"POST",body:\{name:document\.getElementById\("dbCollectionName"\)\.value\.trim\(\),fields\}/);
+  assert.match(html,/\/records\?limit=100/);
+  assert.match(html,/dbRecordForm/);
+});
+
+test("File storage dashboard uploads, lists, downloads and deletes through authenticated endpoints",()=>{
+  assert.match(html,/async function renderStorage\(\)/);
+  assert.match(html,/\/api\/storage\/projects\//);
+  assert.match(html,/X-File-Name/);
+  assert.match(html,/method:"POST",credentials:"include"/);
+  assert.match(html,/data-download/);
+  assert.match(html,/method:"DELETE"/);
+});
+
+test("Realtime dashboard connects to the authenticated SSE endpoint and publishes JSON events",()=>{
+  assert.match(html,/async function renderRealtime\(\)/);
+  assert.match(html,/new EventSource\(eventPath\(\),\{withCredentials:true\}\)/);
+  assert.match(html,/method:"POST",body:\{type:"message",payload\}/);
+  assert.match(html,/realtimeSource\.close\(\)/);
+});
