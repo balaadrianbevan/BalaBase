@@ -297,6 +297,7 @@ export class DatabaseRestoreService {
         sha256: restoredVerification.sha256,
         sizeBytes: restoredVerification.sizeBytes,
         integrityCheck: restoredVerification.integrityCheck,
+        committedWriteWatermark: restoredVerification.committedWriteWatermark ?? null,
         directorySynced,
         restoredAt: new Date().toISOString()
       };
