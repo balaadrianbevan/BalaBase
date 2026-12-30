@@ -1019,7 +1019,8 @@ const server = createServer(
             await authenticationRateLimit.checkAsync({
               url: pathname,
               method: request.method,
-              socket: request.socket
+              socket: request.socket,
+              headers: request.headers
             });
         } catch {
           sendJSON(response, 503, {

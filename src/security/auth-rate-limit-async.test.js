@@ -51,3 +51,45 @@ test("fails closed when asynchronous shared storage is unavailable", async () =>
     socket: { remoteAddress: "192.0.2.12" }
   }), /database unavailable/);
 });
+
+test("uses the forwarded client address only when the immediate socket peer is trusted", async () => {
+  const limiterKeys = [];
+  const guard = new BalaBaseAuthRateLimit({
+    trustedProxyCidrs: ["10.20.0.0/16"],
+    limiter: {
+      async consume(key, options) {
+        limiterKeys.push(key);
+        return { allowed: true, remaining: options.maxRequests - 1, resetAt: 60_000, retryAfterMs: 0 };
+      }
+    }
+  });
+  const request = {
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "10.20.1.8" },
+    headers: { "x-forwarded-for": "198.51.100.23, 10.20.1.7" }
+  };
+  const result = await guard.checkAsync(request);
+  assert.equal(result.limited, false);
+  assert.equal(limiterKeys[0], "/api/auth/login:198.51.100.23");
+});
+
+test("ignores forwarded client addresses from an untrusted socket peer", async () => {
+  const limiterKeys = [];
+  const guard = new BalaBaseAuthRateLimit({
+    trustedProxyCidrs: ["10.20.0.0/16"],
+    limiter: {
+      async consume(key) {
+        limiterKeys.push(key);
+        return { allowed: true, remaining: 4, resetAt: 60_000, retryAfterMs: 0 };
+      }
+    }
+  });
+  await guard.checkAsync({
+    url: "/api/auth/login",
+    method: "POST",
+    socket: { remoteAddress: "192.0.2.44" },
+    headers: { "x-forwarded-for": "203.0.113.99" }
+  });
+  assert.equal(limiterKeys[0], "/api/auth/login:192.0.2.44");
+});
