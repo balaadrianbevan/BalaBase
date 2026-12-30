@@ -33,7 +33,7 @@ export class DatabaseRestoreRecoveryAuthorizationRevocationStore {
       typeof evidence.operatorReference !== "string" ||
       !evidence.operatorReference.trim()
     ) {
-      throw new TypeError("Operator reference is required.");
+      throw new TypeError("operatorReference is required.");
     }
 
     const revokedAt = this.clock();
