@@ -68,7 +68,7 @@ export class DatabaseRestoreRecoveryNotificationRecovery {
       minimumAgeMs < 1
     ) {
       throw new RangeError(
-        "minimumAgeMs must be a positive safe integer"
+        "minimumAgeMs must be a positive number (safe integer)"
       );
     }
 
