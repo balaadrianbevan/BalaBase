@@ -55,6 +55,11 @@ const securityContextAuthenticator = {
 };
 
 const projectAuthorization = {
+  projectStore: {
+    async getProject(projectId) {
+      return projectExists ? { id: projectId, owner_user_id: "owner-1" } : null;
+    }
+  },
   async requireAccess({
     securityContext,
     projectId,
@@ -97,7 +102,16 @@ const projectAuthorization = {
 const handler = createFileStorageRoutes({
   fileStorage,
   securityContextAuthenticator,
-  projectAuthorization
+  projectAuthorization,
+  apiKeys: {
+    verify(token, { projectId, requiredScope }) {
+      if (token !== "bb_live_test-token" || projectId !== "project-1") return null;
+      if (requiredScope === "storage:read" || requiredScope === "storage:write") {
+        return { keyId: "api-key-1", projectId, scopes: [requiredScope] };
+      }
+      return null;
+    }
+  }
 });
 
 const server = createServer((request, response) => {
@@ -188,6 +202,34 @@ async function run() {
 
     test("Reject unsupported HTTP methods", () => {
       assert.equal(unsupportedMethod.status, 405);
+    });
+
+    // API KEY AUTHENTICATION TESTS
+
+    const apiKeyList = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      { headers: { Authorization: "Bearer bb_live_test-token" } }
+    );
+
+    test("List project files with a scoped API key", () => {
+      assert.equal(apiKeyList.status, 200);
+    });
+
+    const apiKeyUpload = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer bb_live_test-token",
+          "Content-Type": "text/plain",
+          "X-File-Name": "api-key-upload.txt"
+        },
+        body: "API key storage write"
+      }
+    );
+
+    test("Upload project files with a storage-write API key", () => {
+      assert.equal(apiKeyUpload.status, 201);
     });
 
     // PROJECT AUTHORIZATION TESTS
