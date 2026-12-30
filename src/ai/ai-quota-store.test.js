@@ -39,6 +39,20 @@ try {
   assert.equal(denied.allowed, false);
   assert.equal(denied.reason, "QUOTA_EXCEEDED");
   assert.equal(store.getUsage("project-2", 0).requests, 0);
+  assert.throws(() => store.consume({
+    projectId: "project-1", requestId: "req-1", inputChars: 31,
+    maxRequestsPerDay: 2, now: 1350, periodStart: 0
+  }), { code: "AI_USAGE_IDEMPOTENCY_CONFLICT" });
+
+  store.consume({
+    projectId: "project-2", requestId: "large-1", inputChars: Number.MAX_SAFE_INTEGER,
+    maxRequestsPerDay: 3, now: 1600, periodStart: 0
+  });
+  assert.throws(() => store.consume({
+    projectId: "project-2", requestId: "large-2", inputChars: 1,
+    maxRequestsPerDay: 3, now: 1700, periodStart: 0
+  }), { code: "AI_USAGE_OVERFLOW" });
+  assert.equal(store.getUsage("project-2", 0).requests, 1);
   assert.throws(() => store.consume({ projectId: "p", requestId: "r", inputChars: 1, maxRequestsPerDay: -1, now: 0, periodStart: 0 }), { code: "INVALID_AI_USAGE" });
   assert.equal(store.recordOutput({ projectId: "project-1", requestId: "missing", outputChars: 3 }), false);
   assert.equal(store.checkConnection(), true);
