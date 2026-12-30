@@ -125,6 +125,7 @@ function getQueryOptions(searchParams) {
     "sortDirection"
   ]);
 
+  const seen = new Set();
   for (const key of searchParams.keys()) {
     if (!allowed.has(key)) {
       throw new DatabaseRouteError(
@@ -133,12 +134,27 @@ function getQueryOptions(searchParams) {
         "INVALID_QUERY"
       );
     }
+    if (seen.has(key)) {
+      throw new DatabaseRouteError(
+        `Duplicate query parameter: ${key}`,
+        400,
+        "INVALID_QUERY"
+      );
+    }
+    seen.add(key);
   }
 
   const options = {};
 
   if (searchParams.has("search")) {
     options.search = searchParams.get("search");
+    if (options.search.length > 256) {
+      throw new DatabaseRouteError(
+        "Search text must not exceed 256 characters.",
+        400,
+        "INVALID_SEARCH"
+      );
+    }
   }
 
   if (searchParams.has("limit")) {
