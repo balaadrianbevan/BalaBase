@@ -26,11 +26,34 @@ function readBackupKey(value) {
   return Buffer.from(value, "hex");
 }
 
+function assertSeparateBackupKey(keyring, backupKey) {
+  for (const key of Object.values(keyring.keys)) {
+    if (Buffer.from(key, "hex").equals(backupKey)) {
+      throw new TypeError("The MFA backup key must be different from every MFA encryption key.");
+    }
+  }
+}
+
+function decodeBase64Url(value, label, expectedLength = null) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    throw new TypeError(`The MFA backup ${label} encoding is invalid.`);
+  }
+  const decoded = Buffer.from(value, "base64url");
+  if (decoded.toString("base64url") !== value ||
+      (expectedLength !== null && decoded.length !== expectedLength) ||
+      decoded.length === 0) {
+    throw new TypeError(`The MFA backup ${label} length or encoding is invalid.`);
+  }
+  return decoded;
+}
+
 /** Encrypts the complete keyring with a separate backup key. The backup key must be held outside the backup being protected. */
 export function createEncryptedMfaKeyringBackup(keyring, backupKey) {
   const normalized = validateKeyring(keyring);
+  const backupKeyBytes = readBackupKey(backupKey);
+  assertSeparateBackupKey(normalized, backupKeyBytes);
   const nonce = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", readBackupKey(backupKey), nonce);
+  const cipher = createCipheriv("aes-256-gcm", backupKeyBytes, nonce);
   cipher.setAAD(Buffer.from("balabase:mfa:keyring-backup:v1", "utf8"));
   const ciphertext = Buffer.concat([
     cipher.update(JSON.stringify(normalized), "utf8"),
@@ -46,21 +69,24 @@ export function createEncryptedMfaKeyringBackup(keyring, backupKey) {
 }
 
 export function restoreEncryptedMfaKeyringBackup(backup, backupKey) {
-  if (!backup || backup.version !== 1 || backup.algorithm !== "aes-256-gcm" ||
-      typeof backup.nonce !== "string" || typeof backup.ciphertext !== "string" ||
-      typeof backup.tag !== "string") {
+  if (!backup || backup.version !== 1 || backup.algorithm !== "aes-256-gcm") {
     throw new TypeError("The encrypted MFA keyring backup is invalid.");
   }
   try {
-    const decipher = createDecipheriv("aes-256-gcm", readBackupKey(backupKey),
-      Buffer.from(backup.nonce, "base64url"));
+    const backupKeyBytes = readBackupKey(backupKey);
+    const nonce = decodeBase64Url(backup.nonce, "nonce", 12);
+    const ciphertext = decodeBase64Url(backup.ciphertext, "ciphertext");
+    const tag = decodeBase64Url(backup.tag, "authentication tag", 16);
+    const decipher = createDecipheriv("aes-256-gcm", backupKeyBytes, nonce);
     decipher.setAAD(Buffer.from("balabase:mfa:keyring-backup:v1", "utf8"));
-    decipher.setAuthTag(Buffer.from(backup.tag, "base64url"));
+    decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(backup.ciphertext, "base64url")),
+      decipher.update(ciphertext),
       decipher.final()
     ]).toString("utf8");
-    return Object.freeze(validateKeyring(JSON.parse(plaintext)));
+    const keyring = validateKeyring(JSON.parse(plaintext));
+    assertSeparateBackupKey(keyring, backupKeyBytes);
+    return Object.freeze(keyring);
   } catch {
     const error = new Error("MFA keyring backup authentication or recovery failed.");
     error.code = "MFA_KEYRING_BACKUP_RECOVERY_FAILED";
