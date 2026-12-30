@@ -111,8 +111,8 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
   const backupHealthMonitor = new DatabaseBackupHealthMonitor({
     manifest,
     maxAgeMs: healthMaxAgeMs,
-    verifyBackup: backupPath => verifySQLiteBackup(backupPath, {
-      requiredTables: options.requiredTables
+    verifyBackup: (backupPath, entry) => verifySQLiteBackup(backupPath, {
+      requiredTables: entry?.requiredTables ?? options.requiredTables
     }),
     verifyRemoteBackup: remotePublisher
       ? receipt => remotePublisher.verifyRemoteBackup(receipt)
