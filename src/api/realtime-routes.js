@@ -1,0 +1,121 @@
+/*
+ * BALABASE AUTHENTICATED REALTIME HTTP TRANSPORT
+ * Server-Sent Events subscriptions and scoped project publishing.
+ * This in-process transport is single-instance and non-durable.
+ * FOR THE GLORY OF YAHUAH
+ */
+import { RealtimeAuthorizationError } from "../realtime/realtime-authorization-policy.js";
+const MAX_BODY_BYTES = 64 * 1024;
+class RealtimeRouteError extends Error {
+  constructor(message, status = 400, code = "REALTIME_API_ERROR") {
+    super(message); this.name = "RealtimeRouteError"; this.status = status; this.code = code;
+  }
+}
+function sendJSON(response, status, payload) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  response.end(JSON.stringify(payload));
+}
+function getSessionCookie(request) {
+  return (request.headers.cookie || "").split(";").map(v => v.trim()).find(v =>
+    v.startsWith("balabase_session=") || v.startsWith("__Host-balabase_session="));
+}
+function decodeId(value) {
+  try {
+    const decoded = decodeURIComponent(value);
+    if (!decoded || decoded.length > 128 || decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0") || decoded === "." || decoded === "..") throw new Error();
+    return decoded;
+  } catch { throw new RealtimeRouteError("Invalid project ID.", 400, "INVALID_PROJECT_ID"); }
+}
+async function readJSON(request) {
+  if (!(request.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
+    throw new RealtimeRouteError("Content-Type must be application/json.", 415, "UNSUPPORTED_MEDIA_TYPE");
+  }
+  const chunks = []; let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new RealtimeRouteError("Request body is too large.", 413, "BODY_TOO_LARGE");
+    chunks.push(chunk);
+  }
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch { throw new RealtimeRouteError("Invalid JSON request body.", 400, "INVALID_JSON"); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new RealtimeRouteError("A JSON object is required.", 400, "INVALID_JSON");
+  return body;
+}
+export function createRealtimeRoutes({ broker, authorizationPolicy, securityContextAuthenticator, apiKeys } = {}) {
+  if (!broker || typeof broker.subscribe !== "function" || typeof broker.publish !== "function") throw new TypeError("A valid realtime event broker is required.");
+  if (!authorizationPolicy || typeof authorizationPolicy.authorizeSubscribe !== "function" || typeof authorizationPolicy.authorizePublish !== "function") throw new TypeError("A realtime authorization policy is required.");
+  if (!securityContextAuthenticator || typeof securityContextAuthenticator.authenticateSession !== "function") throw new TypeError("A trusted session authenticator is required.");
+  return async function realtimeRoutes(request, response) {
+    try {
+      const url = new URL(request.url, "http://localhost");
+      const match = url.pathname.match(/^\/api\/realtime\/projects\/([^/]+)\/events$/);
+      if (!match) { sendJSON(response, 404, { success: false, error: "Realtime endpoint not found.", code: "ENDPOINT_NOT_FOUND" }); return; }
+      const projectId = decodeId(match[1]);
+      const method = request.method;
+      if (method !== "GET" && method !== "POST") { sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }); return; }
+      const topic = url.searchParams.get("topic");
+      if (!topic) throw new RealtimeRouteError("A topic query parameter is required.", 400, "INVALID_REALTIME_TOPIC");
+      const cookie = getSessionCookie(request);
+      const authorization = request.headers.authorization || "";
+      const bearer = typeof authorization === "string" ? authorization.match(/^Bearer ([A-Za-z0-9._~-]+)$/) : null;
+      let securityContext = null; let verifiedKey = null;
+      if (cookie) {
+        let token;
+        try { token = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1)); }
+        catch { throw new RealtimeRouteError("Invalid authentication cookie.", 401, "UNAUTHENTICATED"); }
+        try { securityContext = await securityContextAuthenticator.authenticateSession(token); }
+        catch (error) {
+          const status = error?.status === 503 ? 503 : 401;
+          throw new RealtimeRouteError(status === 503 ? "Authentication is temporarily unavailable." : "Invalid or expired session.", status, status === 503 ? "AUTHENTICATION_UNAVAILABLE" : "UNAUTHENTICATED");
+        }
+        if (!securityContext || typeof securityContext !== "object") throw new RealtimeRouteError("Invalid or expired session.", 401, "UNAUTHENTICATED");
+      } else if (bearer && apiKeys) {
+        const requiredScope = method === "GET" ? "realtime:subscribe" : "realtime:publish";
+        verifiedKey = apiKeys.verify(bearer[1], { projectId, requiredScope });
+        if (!verifiedKey) throw new RealtimeRouteError("Invalid, expired, revoked, or insufficient API key.", 401, "INVALID_API_KEY");
+      } else throw new RealtimeRouteError("Authentication required.", 401, "UNAUTHENTICATED");
+
+      if (method === "POST") {
+        const body = await readJSON(request);
+        if (Object.keys(body).some(key => !["type", "payload"].includes(key))) throw new RealtimeRouteError("Unsupported realtime event fields.", 400, "INVALID_EVENT_FIELDS");
+        if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
+        else await authorizationPolicy.authorizePublish({ securityContext, projectId, topic });
+        const result = broker.publish({ projectId, topic, type: body.type || "message", payload: body.payload });
+        sendJSON(response, 202, { success: true, eventId: result.event.id, delivered: result.delivered, failed: result.failed });
+        return;
+      }
+      if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
+      else await authorizationPolicy.authorizeSubscribe({ securityContext, projectId, topic });
+
+      response.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
+        Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
+      });
+      response.write("retry: 3000\\n: connected\\n\\n");
+      let closed = false;
+      let unsubscribe = () => false;
+      const cleanup = () => {
+        if (closed) return;
+        closed = true; unsubscribe();
+        if (!response.writableEnded) response.end();
+      };
+      unsubscribe = broker.subscribe({
+        projectId, topic,
+        listener(event) {
+          if (closed || response.writableEnded) return;
+          const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+          if (!response.write(frame)) cleanup();
+        }
+      });
+      response.on("close", cleanup);
+      request.on?.("aborted", cleanup);
+      await new Promise(resolve => { response.once("close", resolve); response.once("finish", resolve); });
+      cleanup();
+    } catch (error) {
+      if (response.headersSent) { if (!response.writableEnded) response.end(); return; }
+      const status = error instanceof RealtimeRouteError ? error.status : error instanceof RealtimeAuthorizationError ? 403 : 500;
+      sendJSON(response, status, { success: false, error: status === 500 ? "An internal realtime error occurred." : error.message, code: error.code || "REALTIME_API_ERROR" });
+    }
+  };
+}
