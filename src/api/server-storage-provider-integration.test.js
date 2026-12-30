@@ -256,7 +256,9 @@ async function runTests() {
       assert.equal(body.persistence.required, false);
       assert.equal(body.persistence.status, "unconfigured");
       assert.equal(body.persistence.mountVerified, false);
-      assert.ok(body.persistence.outsidePathCount > 0);
+      assert.ok(body.persistence.pathCount > 0);
+      assert.equal(body.persistence.outsidePathCount, 0);
+      assert.equal(body.persistence.unclassifiedPathCount, body.persistence.pathCount);
     });
 
     check("Shared readiness registry reports all critical dependencies healthy", () => {
