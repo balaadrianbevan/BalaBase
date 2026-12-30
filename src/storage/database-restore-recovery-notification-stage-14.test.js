@@ -85,11 +85,11 @@ function setup() {
   };
 }
 
-test("shutdown records a stopped execution and releases ownership", () => {
+test("shutdown records a stopped execution and releases ownership", async () => {
   const f = setup();
 
   try {
-    const started = f.coordinator.start();
+    const started = await f.coordinator.start({ principalId: "worker-1", resourceId: "notification-queue-1", operatorReference: "stage14-test" });
 
     const shutdown =
       new DatabaseRestoreRecoveryNotificationWorkerShutdown({
@@ -106,11 +106,11 @@ test("shutdown records a stopped execution and releases ownership", () => {
   }
 });
 
-test("interruption assessment is read-only", () => {
+test("interruption assessment is read-only", async () => {
   const f = setup();
 
   try {
-    f.coordinator.start();
+    await f.coordinator.start({ principalId: "worker-1", resourceId: "notification-queue-1", operatorReference: "stage14-test" });
 
     const assessor =
       new DatabaseRestoreRecoveryNotificationInterruptionAssessment({
@@ -134,11 +134,11 @@ test("interruption assessment is read-only", () => {
   }
 });
 
-test("recovery safety refuses consideration while worker lock exists", () => {
+test("recovery safety refuses consideration while worker lock exists", async () => {
   const f = setup();
 
   try {
-    f.coordinator.start();
+    await f.coordinator.start({ principalId: "worker-1", resourceId: "notification-queue-1", operatorReference: "stage14-test" });
 
     const assessor =
       new DatabaseRestoreRecoveryNotificationRecoverySafety({
@@ -158,7 +158,7 @@ test("recovery safety refuses consideration while worker lock exists", () => {
   }
 });
 
-test("recovery safety requires operator review even when no worker is active", () => {
+test("recovery safety requires operator review even when no worker is active", async () => {
   const f = setup();
 
   try {
