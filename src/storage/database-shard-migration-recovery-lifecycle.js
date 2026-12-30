@@ -364,7 +364,7 @@ export class DatabaseShardMigrationRecoveryLifecycle {
     }
   }
 
-  async start() {
+  start() {
     this.ensureOpen();
 
     if (this.startPromise) {
