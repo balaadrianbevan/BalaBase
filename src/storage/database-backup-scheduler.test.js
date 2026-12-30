@@ -95,6 +95,17 @@ test("publishes the verified manifest backup when a remote publisher is configur
   assert.equal(calls.remote[0].backupPath, calls.backups[0].destinationPath);
 });
 
+test("reports remote publication failure without leaving scheduler locked", async () => {
+  const { scheduler, calls } = createFixture({
+    remotePublisher: {
+      async publishBackup() { throw new Error("Remote upload unavailable."); }
+    }
+  });
+  await assert.rejects(() => scheduler.runOnce(), /Remote upload unavailable/);
+  assert.equal(calls.records.length, 1);
+  assert.equal(scheduler.getStatus().running, false);
+});
+
 test("does not run when backup policy is disabled", async () => {
   const policy = new DatabaseBackupPolicy({
     backupDirectory: "/tmp/balabase-test-backups",
