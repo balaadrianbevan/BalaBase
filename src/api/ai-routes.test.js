@@ -75,3 +75,37 @@ test("maps provider and quota errors without leaking internal messages", async (
   assert.equal(res.statusCode, 503);
   assert.equal(JSON.parse(res.body).error.includes("secret"), false);
 });
+
+test("passes a cancellation signal to the AI service when the client disconnects", async () => {
+  let receivedSignal;
+  const cancellable = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate(input) {
+      receivedSignal = input.signal;
+      return new Promise((resolve, reject) => input.signal.addEventListener("abort", () => reject(Object.assign(new Error("cancelled"), { code: "AI_REQUEST_CANCELLED", status: 499 })), { once: true }));
+    } }
+  });
+  const req = request("/api/ai/projects/project-1/generate", { body: { provider: "test", prompt: "hello" } });
+  const res = response();
+  const pending = cancellable(req, res);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(receivedSignal.aborted, false);
+  req.emit("aborted");
+  await pending;
+  assert.equal(receivedSignal.aborted, true);
+  assert.equal(res.statusCode, null);
+});
+
+test("does not attempt to write an error response after a client disconnect", async () => {
+  const disconnected = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate() { throw Object.assign(new Error("cancelled"), { code: "AI_REQUEST_CANCELLED", status: 499 }); } }
+  });
+  const req = request("/api/ai/projects/project-1/generate", { body: { provider: "test", prompt: "hello" } });
+  const res = response();
+  res.destroyed = true;
+  await disconnected(req, res);
+  assert.equal(res.statusCode, null);
+});
