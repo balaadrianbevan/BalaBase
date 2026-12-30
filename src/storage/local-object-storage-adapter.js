@@ -4,7 +4,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, lstat, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, lstat, readdir, realpath, stat, writeFile, link } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { normalizeObjectKey, validateObjectStorageProvider } from "./object-storage-provider-contract.js";
 
@@ -30,7 +30,6 @@ export class LocalObjectStorageAdapter {
     const target = resolve(this.root, ...segments);
     if (!isWithin(this.root, target)) throw new Error("Object path is outside the storage root.");
     const parent = dirname(target);
-    if (createParents) await mkdir(parent, { recursive: true, mode: 0o700 });
     let cursor = this.root;
     for (const segment of segments.slice(0, -1)) {
       cursor = resolve(cursor, segment);
@@ -56,11 +55,16 @@ export class LocalObjectStorageAdapter {
       await writeFile(temporary, data, { flag: "wx", mode: 0o600 });
       if (ifAbsent) {
         try {
-          await lstat(target);
-          throw Object.assign(new Error("Object already exists."), { code: "OBJECT_ALREADY_EXISTS" });
-        } catch (error) { if (error.code !== "ENOENT") throw error; }
+          await link(temporary, target);
+        } catch (error) {
+          if (error.code === "EEXIST") {
+            throw Object.assign(new Error("Object already exists."), { code: "OBJECT_ALREADY_EXISTS" });
+          }
+          throw error;
+        }
+      } else {
+        await rename(temporary, target);
       }
-      await rename(temporary, target);
       return { key, size: data.length, checksumSha256: createHash("sha256").update(data).digest("hex") };
     } finally { await rm(temporary, { force: true }).catch(() => {}); }
   }
