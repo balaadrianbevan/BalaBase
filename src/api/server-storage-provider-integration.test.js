@@ -251,6 +251,16 @@ async function runTests() {
       assert.equal(body.deployment.commitSha, "a".repeat(40));
     });
 
+    check("Health response explicitly reports unconfigured local persistence without claiming durability", () => {
+      assert.equal(body.persistence.configured, false);
+      assert.equal(body.persistence.required, false);
+      assert.equal(body.persistence.status, "unconfigured");
+      assert.equal(body.persistence.mountVerified, false);
+      assert.ok(body.persistence.pathCount > 0);
+      assert.equal(body.persistence.outsidePathCount, 0);
+      assert.equal(body.persistence.unclassifiedPathCount, body.persistence.pathCount);
+    });
+
     check("Shared readiness registry reports all critical dependencies healthy", () => {
       assert.equal(body.readiness.healthy, true);
       assert.equal(body.readiness.status, "ready");
