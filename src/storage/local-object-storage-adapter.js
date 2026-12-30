@@ -4,13 +4,29 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, lstat, readdir, realpath, stat, writeFile, link } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { mkdir, open, rename, rm, lstat, readdir, realpath, stat, writeFile, link } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 import { normalizeObjectKey, validateObjectStorageProvider } from "./object-storage-provider-contract.js";
 
 function isWithin(root, candidate) {
   const rel = relative(root, candidate);
   return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep));
+}
+
+// O_NOFOLLOW prevents reads from following a symlink swapped into an object
+// path after the parent-directory checks have completed.
+async function readRegularObject(target) {
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  const handle = await open(target, flags);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error("Object target is not a regular file.");
+    const body = await handle.readFile();
+    return { info, body };
+  } finally {
+    await handle.close();
+  }
 }
 
 export class LocalObjectStorageAdapter {
@@ -72,7 +88,7 @@ export class LocalObjectStorageAdapter {
   async getObject({ key } = {}) {
     const target = await this.pathFor(key);
     try {
-      const body = await readFile(target);
+      const { body } = await readRegularObject(target);
       return { key, body, checksumSha256: createHash("sha256").update(body).digest("hex") };
     } catch (error) { if (error.code === "ENOENT") return null; throw error; }
   }
@@ -80,8 +96,7 @@ export class LocalObjectStorageAdapter {
   async headObject({ key } = {}) {
     const target = await this.pathFor(key);
     try {
-      const [info, body] = await Promise.all([stat(target), readFile(target)]);
-      if (!info.isFile()) return null;
+      const { info, body } = await readRegularObject(target);
       return { key, size: info.size, lastModified: info.mtime.toISOString(), checksumSha256: createHash("sha256").update(body).digest("hex") };
     } catch (error) { if (error.code === "ENOENT") return null; throw error; }
   }
