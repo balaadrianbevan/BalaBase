@@ -68,7 +68,12 @@ test("persistent replay and revocation storage work together", async () => {
 
     await assert.rejects(
       replayStore.claim("auth-persistent-1", {
-        expiresAt: expiry
+        expiresAt: expiry,
+        principalId: "user-1",
+        action: "database.restore",
+        resourceId: "database-1",
+        projectId: "project-1",
+        operatorReference: "operator-1"
       }),
       /replay detected/
     );
