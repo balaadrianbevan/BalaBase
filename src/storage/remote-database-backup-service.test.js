@@ -60,6 +60,9 @@ test("publishes, verifies and restores a remote SQLite backup", async () => {
     await assert.rejects(() => service.publishBackup({
       backupPath, backupId: "backup-1"
     }), { code: "OBJECT_ALREADY_EXISTS" });
+    assert.equal((await service.verifyRemoteBackup(published)).valid, true);
+    objects.delete(published.objectKey);
+    assert.equal((await service.verifyRemoteBackup(published)).valid, false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
