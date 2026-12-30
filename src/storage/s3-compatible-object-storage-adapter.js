@@ -126,7 +126,7 @@ export class S3CompatibleObjectStorageAdapter {
       const body = response.Body;
       const writeChunk = async chunk => {
         const data = Buffer.from(chunk);
-        await handle.write(data);
+        await handle.writeFile(data);
         hash.update(data);
         size += data.length;
       };
