@@ -37,9 +37,14 @@ export class DatabaseBackupHealthMonitor {
     this.verifyBackup =
       options.verifyBackup ?? verifySQLiteBackup;
     this.verifyRemoteBackup = options.verifyRemoteBackup ?? null;
+    this.remoteRequired = options.remoteRequired ?? false;
 
     if (typeof this.clock !== "function") {
       throw new TypeError("clock must be a function.");
+    }
+
+    if (typeof this.remoteRequired !== "boolean") {
+      throw new TypeError("remoteRequired must be a boolean.");
     }
 
     if (this.verifyRemoteBackup !== null && typeof this.verifyRemoteBackup !== "function") {
@@ -111,7 +116,7 @@ export class DatabaseBackupHealthMonitor {
           continue;
         }
 
-        let remoteBackupStatus = "not-configured";
+        let remoteBackupStatus = this.remoteRequired ? "missing" : "not-configured";
         if (entry.remoteBackup) {
           remoteBackupStatus = "unverified";
           if (this.verifyRemoteBackup) {
@@ -125,7 +130,7 @@ export class DatabaseBackupHealthMonitor {
         }
         checks.push({
           backupId: entry.id,
-          status: remoteBackupStatus === "failed" ? "failed" : "healthy",
+          status: ["failed", "missing"].includes(remoteBackupStatus) ? "failed" : "healthy",
           sizeBytes: verification.sizeBytes,
           sha256: verification.sha256,
           integrityCheck: verification.integrityCheck,
@@ -172,6 +177,9 @@ export class DatabaseBackupHealthMonitor {
     const remoteUnverifiedCount = checks.filter(
       check => check.remoteBackupStatus === "unverified"
     ).length;
+    const remoteMissingCount = checks.filter(
+      check => check.remoteBackupStatus === "missing"
+    ).length;
 
     const stale =
       ageMs === null || ageMs > this.maxAgeMs;
@@ -180,7 +188,7 @@ export class DatabaseBackupHealthMonitor {
 
     if (entries.length === 0 || verifiedCount === 0) {
       status = "critical";
-    } else if (failedCount > 0 || stale || remoteUnverifiedCount > 0) {
+    } else if (failedCount > 0 || stale || remoteUnverifiedCount > 0 || remoteMissingCount > 0) {
       status = "degraded";
     }
 
@@ -191,6 +199,7 @@ export class DatabaseBackupHealthMonitor {
       verifiedCount,
       failedCount,
       remoteUnverifiedCount,
+      remoteMissingCount,
       latestBackupAt,
       ageMs,
       stale,
