@@ -50,9 +50,11 @@ test("queues a bounded project function job using trusted session context", asyn
   assert.equal(permissions.at(-1).permission, "function:invoke");
 });
 
-test("lists jobs only after project read authorization", async () => {
+test("lists jobs only after project read authorization, without requiring an unsafe-method origin header", async () => {
   const res = response();
-  await handler(request("/api/functions/projects/project-1/jobs?limit=12", { method: "GET" }), res);
+  const req = request("/api/functions/projects/project-1/jobs?limit=12", { method: "GET" });
+  delete req.headers.origin;
+  await handler(req, res);
   assert.equal(res.statusCode, 200);
   assert.equal(JSON.parse(res.body).jobs[0].limit, 12);
   assert.equal(permissions.at(-1).permission, "function:read");
