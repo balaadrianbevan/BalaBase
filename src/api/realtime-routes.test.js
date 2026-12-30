@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
+import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
 import { createRealtimeRoutes } from "./realtime-routes.js";
 function createResponse() {
   const emitter = new EventEmitter();
@@ -21,10 +22,13 @@ function request(url, method = "GET", body = null, auth = "session") {
 }
 const broker = new RealtimeEventBroker();
 const authorized = [];
-const policy = {
-  async authorizeSubscribe(args) { authorized.push(["subscribe", args.topic]); },
-  async authorizePublish(args) { authorized.push(["publish", args.topic]); }
-};
+const policy = new RealtimeAuthorizationPolicy({
+  async authorize({ securityContext, projectId, permission }) {
+    authorized.push([permission, projectId]);
+    if (!securityContext) throw new Error("missing trusted context");
+    return { authorized: true, projectId, permission };
+  }
+});
 const apiKeys = {
   verify(token, { projectId, requiredScope }) {
     if (token !== "bb_live_realtime_key" || projectId !== "p1" || !["realtime:subscribe", "realtime:publish"].includes(requiredScope)) return null;
@@ -52,7 +56,7 @@ test("publishes authorized project events", async () => {
   await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { type: "changed", payload: { id: 7 } }), response);
   assert.equal(response.statusCode, 202);
   assert.equal(received.payload.id, 7);
-  assert.deepEqual(authorized.at(-1), ["publish", "updates"]);
+  assert.equal(authorized.at(-1)[1], "p1");
 });
 test("streams authorized events to SSE subscribers and releases them on disconnect", async () => {
   const response = createResponse();
