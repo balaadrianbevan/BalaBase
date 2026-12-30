@@ -144,6 +144,9 @@ try {
       () => outbox.retry(result.notification.id),
       /Only failed notifications can be retried/
     );
+
+    outbox.claim(result.notification.id);
+    outbox.markFailed(result.notification.id, "fixture cleanup");
   });
 
   test("returns the oldest records first when limited", () => {
