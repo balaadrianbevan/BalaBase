@@ -120,7 +120,7 @@ export class DatabaseFileStorageBackupService {
     this.snapshotRoot = join(this.backupDirectory, "file-contents");
   }
 
-  createSnapshot(options = {}) {
+  async createSnapshot(options = {}) {
     if (typeof options.databaseBackupPath !== "string" || !options.databaseBackupPath.trim()) {
       throw new TypeError("A verified file metadata database backup path is required.");
     }
@@ -128,7 +128,7 @@ export class DatabaseFileStorageBackupService {
     const snapshotId = safeSnapshotId(options.snapshotId);
     if (!inside(this.backupDirectory, databaseBackupPath)) throw new Error("Metadata database backup is outside the configured backup directory.");
     regularFile(databaseBackupPath, "Metadata database backup");
-    const databaseVerification = verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
+    const databaseVerification = await verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
     if (!databaseVerification.valid) {
       throw new Error("Metadata database backup failed SQLite integrity verification.");
     }
@@ -210,7 +210,7 @@ export class DatabaseFileStorageBackupService {
     return manifestPath;
   }
 
-  verifySnapshot(snapshotDirectory) {
+  async verifySnapshot(snapshotDirectory) {
     const directory = resolve(snapshotDirectory);
     regularDirectory(this.backupDirectory, "File backup root");
     regularDirectory(this.snapshotRoot, "File snapshot root");
@@ -231,7 +231,7 @@ export class DatabaseFileStorageBackupService {
     const databaseBackupPath = resolve(manifest.databaseBackupPath);
     if (!inside(this.backupDirectory, databaseBackupPath)) throw new Error("Snapshot database backup is outside the configured backup directory.");
     regularFile(databaseBackupPath, "Metadata database backup");
-    const databaseVerification = verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
+    const databaseVerification = await verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
     if (!databaseVerification.valid || databaseVerification.sha256 !== manifest.databaseBackupSha256) {
       throw new Error("Snapshot metadata database backup failed verification.");
     }
@@ -293,7 +293,7 @@ export class DatabaseFileStorageBackupService {
       throw new TypeError("A compatible remote object-storage provider is required.");
     }
     const directory = resolve(options.directoryPath ?? "");
-    const verification = this.verifySnapshot(directory);
+    const verification = await this.verifySnapshot(directory);
     const localManifest = JSON.parse(readFileSync(join(directory, "snapshot-manifest.json"), "utf8"));
     const prefix = `${this.remotePrefix}/${localManifest.snapshotId}`;
     const uploadedKeys = [];
@@ -370,7 +370,7 @@ export class DatabaseFileStorageBackupService {
     if (typeof options.destinationStoragePath !== "string" || !options.destinationStoragePath.trim()) throw new TypeError("A restore destination is required.");
     const databaseBackupPath = resolve(options.databaseBackupPath);
     if (!inside(this.backupDirectory, databaseBackupPath)) throw new Error("Restored metadata backup must be inside the configured backup directory.");
-    const databaseVerification = verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
+    const databaseVerification = await verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
     if (!databaseVerification.valid || (options.databaseBackupSha256 && databaseVerification.sha256 !== options.databaseBackupSha256)) {
       throw new Error("Restored metadata database backup failed verification.");
     }
@@ -404,7 +404,7 @@ export class DatabaseFileStorageBackupService {
         totalBytes: remoteManifest.totalBytes,
         files: remoteManifest.files
       });
-      this.verifySnapshot(snapshotDirectory);
+      await this.verifySnapshot(snapshotDirectory);
       return this.restoreSnapshot({
         snapshotDirectory,
         destinationStoragePath: options.destinationStoragePath
@@ -454,7 +454,7 @@ export class DatabaseFileStorageBackupService {
     return { removed: removed.length, keys: removed };
   }
 
-  restoreSnapshot(options = {}) {
+  async restoreSnapshot(options = {}) {
     if (typeof options.snapshotDirectory !== "string" || !options.snapshotDirectory.trim() ||
         typeof options.destinationStoragePath !== "string" || !options.destinationStoragePath.trim()) {
       throw new TypeError("Snapshot and destination storage directories are required.");
@@ -462,7 +462,7 @@ export class DatabaseFileStorageBackupService {
     const snapshotDirectory = resolve(options.snapshotDirectory);
     const destination = resolve(options.destinationStoragePath);
     const parentDirectory = dirname(destination);
-    const verification = this.verifySnapshot(snapshotDirectory);
+    const verification = await this.verifySnapshot(snapshotDirectory);
     const overlaps = (left, right) => left === right || inside(left, right) || inside(right, left);
     if (overlaps(destination, this.storagePath) || overlaps(destination, this.backupDirectory) || overlaps(destination, snapshotDirectory)) {
       throw new Error("Restore destination must be separate from source storage and backup paths.");
@@ -494,7 +494,7 @@ export class DatabaseFileStorageBackupService {
     }
   }
 
-  findLatestSnapshot() {
+  async findLatestSnapshot() {
     if (!existsSync(this.snapshotRoot)) return null;
     const candidates = readdirSync(this.snapshotRoot, { withFileTypes: true })
       .filter(entry => entry.isDirectory() && SNAPSHOT_ID.test(entry.name))
@@ -502,7 +502,7 @@ export class DatabaseFileStorageBackupService {
     const valid = [];
     for (const directory of candidates) {
       try {
-        const result = this.verifySnapshot(directory);
+        const result = await this.verifySnapshot(directory);
         const manifest = JSON.parse(readFileSync(join(directory, "snapshot-manifest.json"), "utf8"));
         valid.push({ directoryPath: directory, createdAt: manifest.createdAt, ...result });
       } catch {}
