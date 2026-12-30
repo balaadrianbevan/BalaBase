@@ -29,6 +29,14 @@ function regularFile(path, label) {
   if (info.isSymbolicLink() || !info.isFile()) throw new Error(`${label} must be a regular non-symlink file.`);
   return info;
 }
+function regularDirectory(path, label, create = false) {
+  if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
+  const info = lstatSync(path);
+  if (info.isSymbolicLink() || !info.isDirectory() || realpathSync(path) !== path) {
+    throw new Error(`${label} must be a regular non-symlink directory.`);
+  }
+  return info;
+}
 function safeSnapshotId(value) {
   if (typeof value !== "string" || !SNAPSHOT_ID.test(value)) throw new TypeError("A valid snapshot ID is required.");
   return value;
@@ -81,18 +89,14 @@ export class DatabaseFileStorageBackupService {
       throw new Error("Metadata database backup failed integrity or fingerprint verification.");
     }
 
-    mkdirSync(this.storagePath, { recursive: true, mode: 0o700 });
-    mkdirSync(this.backupDirectory, { recursive: true, mode: 0o700 });
-    const storageInfo = lstatSync(this.storagePath);
-    if (storageInfo.isSymbolicLink() || !storageInfo.isDirectory()) throw new Error("File storage root must be a regular directory.");
-    const realStoragePath = realpathSync(this.storagePath);
-    if (realStoragePath !== this.storagePath) throw new Error("File storage root cannot resolve through a symbolic link.");
+    regularDirectory(this.storagePath, "File storage root", true);
+    regularDirectory(this.backupDirectory, "File backup root", true);
 
     const snapshotDirectory = join(this.snapshotRoot, snapshotId);
     if (!inside(this.backupDirectory, snapshotDirectory) || existsSync(snapshotDirectory)) {
       throw new Error("File snapshot destination is invalid or already exists.");
     }
-    mkdirSync(this.snapshotRoot, { recursive: true, mode: 0o700 });
+    regularDirectory(this.snapshotRoot, "File snapshot root", true);
     mkdirSync(snapshotDirectory, { recursive: false, mode: 0o700 });
 
     let database;
@@ -159,7 +163,9 @@ export class DatabaseFileStorageBackupService {
 
   verifySnapshot(snapshotDirectory) {
     const directory = resolve(snapshotDirectory);
-    if (!inside(this.backupDirectory, directory)) throw new Error("Snapshot directory is outside the configured backup directory.");
+    regularDirectory(this.backupDirectory, "File backup root");
+    regularDirectory(this.snapshotRoot, "File snapshot root");
+    if (!inside(this.backupDirectory, directory) || !inside(this.snapshotRoot, directory)) throw new Error("Snapshot directory is outside the configured backup directory.");
     const directoryInfo = lstatSync(directory);
     if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory()) throw new Error("Snapshot path must be a regular directory.");
     const manifestPath = join(directory, "snapshot-manifest.json");
@@ -342,7 +348,7 @@ export class DatabaseFileStorageBackupService {
 
     const snapshotDirectory = join(this.snapshotRoot, snapshotId);
     if (existsSync(snapshotDirectory)) throw new Error("Local snapshot destination already exists.");
-    mkdirSync(this.snapshotRoot, { recursive: true, mode: 0o700 });
+    regularDirectory(this.snapshotRoot, "File snapshot root", true);
     mkdirSync(snapshotDirectory, { recursive: false, mode: 0o700 });
     try {
       for (const file of remoteManifest.files) {
@@ -380,8 +386,7 @@ export class DatabaseFileStorageBackupService {
       throw new TypeError("retainedSnapshotIds must be an array of valid snapshot IDs.");
     }
     if (!existsSync(this.snapshotRoot)) return { removed: 0 };
-    const info = lstatSync(this.snapshotRoot);
-    if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("File snapshot root must be a regular directory.");
+    regularDirectory(this.snapshotRoot, "File snapshot root");
     const retained = new Set(options.retainedSnapshotIds);
     let removed = 0;
     for (const entry of readdirSync(this.snapshotRoot, { withFileTypes: true })) {
