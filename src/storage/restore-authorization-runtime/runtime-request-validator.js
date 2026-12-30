@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE AUTHORIZATION RUNTIME REQUEST VALIDATOR
- * Version: 1.0.0
+ * Version: 1.0.1
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -10,27 +10,25 @@ export class RestoreAuthorizationRuntimeRequestValidator {
       throw new TypeError("A restore authorization request is required.");
     }
 
-    const required = [
-      "principalId",
-      "projectId",
-      "resourceId",
-      "action",
-      "operatorReference"
-    ];
-
-    for (const key of required) {
-      if (typeof request[key] !== "string" || !request[key].trim()) {
-        throw new TypeError(`Invalid authorization request field: ${key}`);
-      }
-    }
-
     if (request.action !== "database.restore") {
       throw new Error("Unsupported restore authorization action.");
     }
 
-    if (!request.securityContext ||
-        typeof request.securityContext !== "object") {
+    if (
+      !request.securityContext ||
+      typeof request.securityContext !== "object" ||
+      Array.isArray(request.securityContext)
+    ) {
       throw new TypeError("Trusted security context is required.");
+    }
+
+    const required = [
+      "principalId", "projectId", "resourceId", "operatorReference"
+    ];
+    for (const key of required) {
+      if (typeof request[key] !== "string" || !request[key].trim()) {
+        throw new TypeError(`Invalid authorization request field: ${key}`);
+      }
     }
 
     return Object.freeze({
