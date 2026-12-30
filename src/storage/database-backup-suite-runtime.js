@@ -4,7 +4,7 @@
  * store without duplicating databases that share a file path.
  * FOR THE GLORY OF YAHUAH
  */
-import { resolve, join } from "node:path";
+import { resolve, join, dirname } from "node:path";
 import { createRemoteDatabaseBackupRuntime } from "./remote-database-backup-runtime.js";
 
 const SAFE_TARGET_NAME = /^[a-z][a-z0-9-]{0,63}$/;
@@ -47,7 +47,12 @@ export async function createDatabaseBackupSuiteRuntime(options = {}) {
   const names = new Set();
   const paths = new Set();
   const baseBackupDirectory = resolve(options.backupDirectory ?? env.BALABASE_BACKUP_DIRECTORY ?? "./data/backups");
-  const baseManifestDirectory = resolve(options.manifestDirectory ?? env.BALABASE_BACKUP_MANIFEST_DIRECTORY ?? "./data/backup-manifests");
+  const legacyCoreManifestPath = options.manifestPath ?? env.BALABASE_BACKUP_MANIFEST_PATH;
+  const baseManifestDirectory = resolve(
+    options.manifestDirectory ??
+    env.BALABASE_BACKUP_MANIFEST_DIRECTORY ??
+    (legacyCoreManifestPath ? dirname(resolve(legacyCoreManifestPath)) : "./data/backup-manifests")
+  );
   const runtimes = [];
 
   try {
@@ -71,7 +76,9 @@ export async function createDatabaseBackupSuiteRuntime(options = {}) {
         databasePath,
         requiredTables: target.requiredTables ?? [],
         backupDirectory: join(baseBackupDirectory, target.name),
-        manifestPath: join(baseManifestDirectory, `${target.name}.json`),
+        manifestPath: target.name === "core" && legacyCoreManifestPath
+          ? resolve(legacyCoreManifestPath)
+          : join(baseManifestDirectory, `${target.name}.json`),
         backupKeyPrefix: `balabase/database-backups/${target.name}`,
         runOnStart: options.runOnStart ?? true
       });
