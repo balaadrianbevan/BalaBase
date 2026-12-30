@@ -196,6 +196,7 @@ export class DatabaseBackupHealthMonitor {
       status,
       checkedAt: now.toISOString(),
       backupCount: entries.length,
+      remoteRequired: this.remoteRequired,
       verifiedCount,
       failedCount,
       remoteUnverifiedCount,
