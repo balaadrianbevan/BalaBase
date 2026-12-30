@@ -520,7 +520,9 @@ const aiRequestService = new BalaBaseAiRequestService({
 const aiHandler = createAiRoutes({
   service: aiRequestService,
   securityContextAuthenticator,
-  allowedOrigin: ALLOWED_ORIGIN
+  allowedOrigin: ALLOWED_ORIGIN,
+  projectAuthorization,
+  usageStore: aiQuotaStore
 });
 const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
 
