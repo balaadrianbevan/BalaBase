@@ -395,7 +395,8 @@ const fileStorageHandler =
   createFileStorageRoutes({
     fileStorage,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 const protectedFileStorageHandler =
