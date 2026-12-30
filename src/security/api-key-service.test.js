@@ -42,6 +42,16 @@ try {
     securityContext: context, projectId: project.id, name: "bad",
     scopes: ["admin:all"]
   }), { code: "INVALID_API_KEY_SCOPES" });
+  service.recordUsage({
+    keyId: created.key.id, projectId: project.id,
+    method: "GET", route: "/api/database/projects/project-1/collections"
+  });
+  const usage = await service.usage({
+    securityContext: context, projectId: project.id, keyId: created.key.id, since: 0
+  });
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].request_count, 1);
+  assert.equal(usage[0].method, "GET");
   console.log("API key service tests passed.");
 } finally {
   store.close();
