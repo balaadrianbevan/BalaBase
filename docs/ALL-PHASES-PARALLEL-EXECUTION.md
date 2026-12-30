@@ -96,6 +96,10 @@ The HTTP server now exposes `GET` and `POST /api/realtime/projects/:projectId/ev
 
 `src/functions/function-job-store.js` adds a SQLite-backed invocation queue with bounded JSON payloads, explicit queued/leased/completed/failed/cancelled states, transactional lease acquisition, worker ownership checks, lease-expiry recovery, bounded retries and project-scoped job listing. It stores invocation metadata only: **no user code is executed**. A sandboxed runtime, per-execution resource isolation, secret injection, scheduling policy and abuse controls remain required before function execution can be enabled.
 
+### Phase 8: persistent deployment lifecycle contract
+
+`src/hosting/deployment-lifecycle-store.js` persists deployment metadata and enforces an explicit queued/building/deploying/ready/failed/rollback/cancelled state machine with compare-and-set transitions. It validates full commit SHAs and bounded manifests. This records and audits lifecycle state only; it does not execute builds, provision hosts, publish applications or perform rollbacks. Those actions remain disabled pending isolated workloads and deployment-provider integration.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
