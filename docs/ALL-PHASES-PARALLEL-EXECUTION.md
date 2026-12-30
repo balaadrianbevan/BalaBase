@@ -16,7 +16,7 @@ This programme advances the ten product phases through shared, independently tes
 | 4 | File storage | Authenticated project file API, quotas, integrity and reconciliation | Remote object provider, lifecycle/retention controls, multi-instance consistency and recovery evidence |
 | 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes, v1 contract, project-scoped API credentials, scopes, revocation and persisted usage summaries | Usage aggregation/retention policy, SDK, published schemas and compatibility guarantees |
 | 6 | Realtime services | No realtime route/runtime was identified in the inspected server routing inventory | Authenticated connection lifecycle, project authorization, delivery guarantees, backpressure and reconnect tests |
-| 7 | Compute and functions | No user-function execution runtime was identified in the inspected server routing inventory | Isolated execution, resource limits, secrets isolation, scheduling/queues and abuse controls |
+| 7 | Compute and functions | Function manifest policy and durable SQLite job metadata queue with atomic leases/retries; no user code execution | Sandboxed worker, resource isolation, secrets injection, scheduling/cron and abuse controls |
 | 8 | Hosting and deployment | Existing server start and deployment smoke-check foundations | App build/release lifecycle, isolated workloads, rollback, logs and deployment verification |
 | 9 | BalaAI | Provider registry and project-authorized AI request service with injected atomic quotas, timeout and output bounds | Durable shared quota store, provider integrations, API route, safety/audit controls, model-cost limits and dashboard experience |
 | 10 | Infrastructure and operations | Health endpoint, provider preflight, deployment metadata and audit anchoring | Unified readiness, metrics/logging/alerts, backup monitoring, capacity and measured recovery |
@@ -65,6 +65,10 @@ The current batch also tightens existing contracts across Phases 3, 6, 7, 8 and 
 
 Regression tests for these cases are included in the existing phase-specific test files and already participate in the full `npm test` command. These changes do not enable AI providers, execute user code, deploy workloads, or create external resources.
 
+### Phase 7: durable function job metadata queue
+
+`src/functions/sqlite-function-job-queue.js` adds a SQLite-backed queue for function-job metadata. It provides atomic claims under write transactions, bounded leases, lease-token ownership checks, retry scheduling, expiry recovery, attempt limits, payload/result size limits and project foreign-key isolation. It deliberately does not load or execute customer code. A sandboxed execution worker, resource isolation, secret injection, scheduling/cron and abuse controls remain required before user functions can run.
+
 ### Phase 9: project-authorized AI request service
 
 `src/ai/ai-request-service.js` adds a provider-neutral generation boundary. It requires a trusted project permission (`ai:use`), an explicitly enabled provider from the registry, and an injected atomic quota store before executing a prompt. It validates prompt/model bounds, enforces provider timeouts with abort signaling, limits returned text, and avoids logging prompt contents. Owners and editors may use the AI permission; viewers cannot. No provider or quota database is enabled by default. A durable shared quota store, provider integrations, API route, model-cost controls and dashboard experience remain open.
@@ -104,7 +108,7 @@ The HTTP server now exposes `GET` and `POST /api/realtime/projects/:projectId/ev
 - Phase 3/5: finish SDK, schemas, compatibility guarantees and billing-grade usage reconciliation.
 - Phase 4: connect provider-neutral object storage to authorized routes with explicit opt-in configuration and integration tests.
 - Phase 6: connect the bounded broker to an authenticated network transport with reconnect/backpressure tests and multi-instance delivery.
-- Phase 7/8: define an isolated function job contract before enabling execution.
+- Phase 7: build and verify an isolated worker runtime around the durable queue; keep execution disabled until sandbox tests pass.
 - Phase 9: implement a durable shared quota store, provider adapters and authenticated AI API/dashboard workflow.
 
 No phase is declared complete by this document.
