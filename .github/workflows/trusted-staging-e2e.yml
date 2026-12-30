@@ -72,9 +72,6 @@ jobs:
       - name: Test and validate trusted staging harness
         run: node --test scripts/authenticated-staging-e2e.test.js && node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js
 
-      - name: Validate trusted staging test harness syntax
-        run: node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js
-
       - name: Run authenticated staging journey against exact deployed candidate
         env:
           BALABASE_E2E_BASE_URL: https://balabase-staging.onrender.com
