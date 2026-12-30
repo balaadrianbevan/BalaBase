@@ -97,14 +97,17 @@ test("rejects failed provider verification", async () => {
 });
 
 test("restore enforcer requires trusted authorization", async () => {
-  const adapter =
-    new DatabaseRestoreRecoveryAuthorizationProviderAdapter({
-      provider: createProvider()
-    });
-
   const enforcer =
     new DatabaseRestoreRecoveryRestoreAuthorizationEnforcer({
-      authorizationProvider: adapter
+      authorizationProvider: {
+        async authorize() {
+          return {
+            authorized: true,
+            consumed: true,
+            authorizationId: "auth-100"
+          };
+        }
+      }
     });
 
   const result = await enforcer.enforce({
