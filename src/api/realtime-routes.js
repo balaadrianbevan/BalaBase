@@ -92,7 +92,7 @@ export function createRealtimeRoutes({ broker, authorizationPolicy, securityCont
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
         Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
       });
-      response.write("retry: 3000\\n: connected\\n\\n");
+      response.write("retry: 3000\n: connected\n\n");
       let closed = false;
       let unsubscribe = () => false;
       const cleanup = () => {
@@ -104,7 +104,7 @@ export function createRealtimeRoutes({ broker, authorizationPolicy, securityCont
         projectId, topic,
         listener(event) {
           if (closed || response.writableEnded) return;
-          const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+          const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
           if (!response.write(frame)) cleanup();
         }
       });
