@@ -54,7 +54,7 @@ test("backup runtime rejects in-memory source databases", async () => {
     env: {},
     enabled: true,
     remoteRequired: false,
-    adapter: { database: {} },
+    adapter: { database: { prepare() {} } },
     databasePath: ":memory:"
   }), /persistent SQLite database path/);
 });
