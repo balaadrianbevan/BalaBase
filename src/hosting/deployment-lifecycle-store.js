@@ -44,6 +44,7 @@ export class SQLiteDeploymentLifecycleStore {
   constructor(databasePath = "./data/balabase-deployments.sqlite") {
     if (typeof databasePath !== "string" || !databasePath.trim()) throw new DeploymentLifecycleError("A deployment database path is required.", "INVALID_DATABASE_PATH");
     this.db = new DatabaseSync(databasePath);
+    this.closed = false;
     this.db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;");
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS deployments (
@@ -65,7 +66,11 @@ export class SQLiteDeploymentLifecycleStore {
     this.byId = this.db.prepare("SELECT * FROM deployments WHERE id = ?");
     this.byProject = this.db.prepare("SELECT * FROM deployments WHERE project_id = ? ORDER BY created_at DESC LIMIT ?");
   }
+  assertOpen() {
+    if (this.closed) throw new DeploymentLifecycleError("Deployment lifecycle store is closed.", "STORE_CLOSED");
+  }
   create({ id: deploymentId = randomUUID(), projectId, appId, commitSha, environment = "production", manifest = {}, now = Date.now() } = {}) {
+    this.assertOpen();
     const cleanId = id(deploymentId, "deployment ID");
     const cleanProject = id(projectId, "project ID");
     const cleanApp = id(appId, "application ID");
@@ -87,12 +92,17 @@ export class SQLiteDeploymentLifecycleStore {
     this.insert.run(cleanId, cleanProject, cleanApp, commitSha.toLowerCase(), environment, json, now, now);
     return this.get(cleanId);
   }
-  get(deploymentId) { return toDeployment(this.byId.get(id(deploymentId, "deployment ID"))); }
+  get(deploymentId) {
+    this.assertOpen();
+    return toDeployment(this.byId.get(id(deploymentId, "deployment ID")));
+  }
   listForProject(projectId, limit = 100) {
+    this.assertOpen();
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new DeploymentLifecycleError("Invalid deployment list limit.", "INVALID_DEPLOYMENT_LIMIT");
     return this.byProject.all(id(projectId, "project ID"), limit).map(toDeployment);
   }
   transition(deploymentId, nextStatus, { expectedStatus, reason = null, now = Date.now() } = {}) {
+    this.assertOpen();
     const cleanId = id(deploymentId, "deployment ID");
     if (!STATUSES.has(nextStatus) || !Number.isSafeInteger(now) || now < 0) throw new DeploymentLifecycleError("Invalid deployment transition.", "INVALID_DEPLOYMENT_TRANSITION");
     const current = this.get(cleanId);
@@ -108,6 +118,14 @@ export class SQLiteDeploymentLifecycleStore {
     `).run(nextStatus, now, failureReason, cleanId, current.status);
     return result.changes === 1;
   }
-  checkConnection() { try { this.db.prepare("SELECT 1").get(); return true; } catch { return false; } }
-  close() { this.db.close(); }
+  checkConnection() {
+    if (this.closed) return false;
+    try { this.db.prepare("SELECT 1").get(); return true; } catch { return false; }
+  }
+  close() {
+    if (this.closed) return false;
+    this.closed = true;
+    this.db.close();
+    return true;
+  }
 }
