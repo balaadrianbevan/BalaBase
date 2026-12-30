@@ -48,16 +48,19 @@ async function readBoundedJson(response) {
   if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
     throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
   }
-  let body = "";
-  let size = 0;
+  let body;
   if (response.body && typeof response.body[Symbol.asyncIterator] === "function") {
+    const chunks = [];
+    let size = 0;
     for await (const chunk of response.body) {
-      size += chunk.byteLength;
+      const buffer = Buffer.from(chunk);
+      size += buffer.byteLength;
       if (size > MAX_RESPONSE_BYTES) {
         throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
       }
-      body += Buffer.from(chunk).toString("utf8");
+      chunks.push(buffer);
     }
+    body = Buffer.concat(chunks, size).toString("utf8");
   } else {
     body = await response.text();
     if (Buffer.byteLength(body, "utf8") > MAX_RESPONSE_BYTES) {
