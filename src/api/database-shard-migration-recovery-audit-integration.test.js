@@ -185,6 +185,11 @@ function createIntegration(t, options = {}) {
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService: {
+        async assess() {
+          return { planId: PLAN_ID, outcome: "ASSESSMENT_COMPLETE" };
+        }
+      },
       securityContext,
       projectAuthorization,
       auditWriter: options.auditWriter || auditStore,
