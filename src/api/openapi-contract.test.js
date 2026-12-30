@@ -14,7 +14,9 @@ test("separates cookie-only key management from scoped bearer operations", () =>
   const keyCreate = spec.paths["/projects/{projectId}/api-keys"].post;
   assert.deepEqual(keyCreate.security, [{ cookieAuth: [] }]);
   const databaseRead = spec.paths["/database/projects/{projectId}/collections"].get;
-  assert.deepEqual(databaseRead.security, [{ cookieAuth: [] }, { bearerApiKey: ["database:read"] }]);
+  assert.deepEqual(databaseRead.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
+  assert.equal(databaseRead["x-required-scope"], "database:read");
   const realtimePublish = spec.paths["/realtime/projects/{projectId}/events"].post;
-  assert.deepEqual(realtimePublish.security, [{ cookieAuth: [] }, { bearerApiKey: ["realtime:publish"] }]);
+  assert.deepEqual(realtimePublish.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
+  assert.equal(realtimePublish["x-required-scope"], "realtime:publish");
 });
