@@ -10,6 +10,8 @@ function createFixture(overrides = {}) {
     remote: [],
     remoteRecords: [],
     retention: [],
+    additionalBackups: [],
+    additionalRetentions: [],
     errors: []
   };
 
@@ -42,6 +44,9 @@ function createFixture(overrides = {}) {
       recordRemoteBackup(id, receipt) {
         calls.remoteRecords.push({ id, receipt });
         return { id, remoteBackup: receipt };
+      },
+      listBackups() {
+        return calls.records;
       }
     },
     getAdapter: async () => ({ database: {} }),
@@ -246,4 +251,47 @@ test("reports scheduler state", () => {
   assert.equal(status.running, false);
   assert.equal(status.scheduled, false);
   assert.equal(status.stopped, true);
+});
+
+
+test("runs file-content snapshot and retention hooks around the database retention cycle", async () => {
+  const { scheduler, calls } = createFixture({
+    afterBackup: async context => {
+      calls.additionalBackups.push(context);
+      return { success: true, snapshotId: context.manifestEntry.id };
+    },
+    afterRetention: async context => {
+      calls.additionalRetentions.push(context);
+      return { success: true, pruned: 0 };
+    }
+  });
+  const result = await scheduler.runOnce();
+  assert.equal(result.success, true);
+  assert.equal(result.additionalBackup.success, true);
+  assert.equal(result.additionalRetention.success, true);
+  assert.equal(calls.additionalBackups.length, 1);
+  assert.equal(calls.additionalRetentions.length, 1);
+  assert.equal(calls.additionalBackups[0].manifestEntry.id, "test-backup-id");
+  assert.equal(calls.additionalRetentions[0].retainedEntries.length, 1);
+});
+
+test("fails the scheduled backup when file-content snapshot generation fails", async () => {
+  const { scheduler } = createFixture({
+    afterBackup: async () => { throw new Error("file snapshot failed"); }
+  });
+  await assert.rejects(scheduler.runOnce(), /file snapshot failed/);
+  assert.equal(scheduler.getStatus().running, false);
+});
+
+test("requires manifest listing when post-retention hooks are configured", () => {
+  const { scheduler } = createFixture();
+  const options = {
+    policy: scheduler.policy,
+    backupService: { createBackup: async () => ({ success: true, backupPath: "/tmp/x.sqlite" }) },
+    manifest: { recordBackup() {} },
+    getAdapter: async () => ({}),
+    getSourcePath: async () => "/tmp/source.sqlite",
+    afterRetention: async () => ({ success: true })
+  };
+  assert.throws(() => new DatabaseBackupScheduler(options), /listBackups/);
 });
