@@ -307,10 +307,14 @@ export class DatabaseShardMigrationRecoveryManager {
       !evidence.sourceExists ||
       (
         evidence.destinationExists &&
+        typeof evidence.destinationChecksum === "string" &&
+        typeof expectedChecksum === "string" &&
         evidence.destinationChecksum !== expectedChecksum
       ) ||
       (
         evidence.sourceExists &&
+        typeof evidence.sourceChecksum === "string" &&
+        typeof expectedChecksum === "string" &&
         evidence.sourceChecksum !== expectedChecksum
       ) ||
       !evidence.sourcePreserved
