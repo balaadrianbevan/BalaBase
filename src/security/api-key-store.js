@@ -81,6 +81,7 @@ export class SQLiteApiKeyStore {
       WHERE project_id = ? AND key_id = ? AND created_at >= ?
       GROUP BY day, method, route
       ORDER BY day DESC, method ASC, route ASC
+      LIMIT ?
     `);
     this.pruneUsage = this.db.prepare("DELETE FROM project_api_key_usage WHERE created_at < ?");
     // Keep operational usage telemetry bounded; API credentials and keys are unaffected.
@@ -133,13 +134,14 @@ export class SQLiteApiKeyStore {
     this.insertUsage.run(id, keyId, projectId, method, route, createdAt);
   }
 
-  getUsageSummary(projectId, keyId, since = 0) {
+  getUsageSummary(projectId, keyId, since = 0, limit = 100) {
     if (typeof projectId !== "string" || !projectId ||
         typeof keyId !== "string" || !keyId ||
-        !Number.isSafeInteger(since) || since < 0) {
+        !Number.isSafeInteger(since) || since < 0 ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
       throw new ApiKeyStoreError("Invalid API usage query.", "INVALID_API_USAGE_QUERY");
     }
-    return this.usageSummary.all(projectId, keyId, since);
+    return this.usageSummary.all(projectId, keyId, since, limit);
   }
 
   checkConnection() {
