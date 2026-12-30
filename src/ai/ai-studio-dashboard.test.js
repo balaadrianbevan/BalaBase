@@ -38,3 +38,12 @@ test("dashboard module script remains valid JavaScript", () => {
   assert.notEqual(end, -1, "dashboard module script closes");
   assert.doesNotThrow(() => new Script(html.slice(start + opening.length, end)));
 });
+
+test("AI Studio displays project daily request and character usage from the protected API", () => {
+  assert.match(html, /api\/ai\/projects\/"\+encodeURIComponent\(projectId\)\+"\/usage/);
+  assert.match(html, /Today's project usage/);
+  assert.match(html, /usage\.dailyLimit/);
+  assert.match(html, /usage\.inputChars/);
+  assert.match(html, /usage\.outputChars/);
+  assert.match(html, /await loadAiUsage\(projectId\)/);
+});

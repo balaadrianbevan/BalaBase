@@ -28,8 +28,8 @@ function cookieToken(request) {
   catch { return null; }
 }
 
-function projectIdFromPath(pathname) {
-  const match = pathname.match(/^\/api\/ai\/projects\/([^/]+)\/generate$/);
+function projectIdFromPath(pathname, action = "generate") {
+  const match = pathname.match(new RegExp("^/api/ai/projects/([^/]+)/" + action + "$"));
   if (!match) return null;
   let value;
   try { value = decodeURIComponent(match[1]); }
@@ -72,7 +72,7 @@ async function readBody(request) {
   return body;
 }
 
-export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin } = {}) {
+export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, projectAuthorization, usageStore } = {}) {
   if (!service || typeof service.generate !== "function" ||
       !securityContextAuthenticator || typeof securityContextAuthenticator.authenticateSession !== "function") {
     throw new TypeError("AI request service and trusted session authenticator are required.");
@@ -81,10 +81,12 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
   return async function aiRoutes(request, response) {
     try {
       const url = new URL(request.url, "http://localhost");
-      const projectId = projectIdFromPath(url.pathname);
+      const usageProjectId = projectIdFromPath(url.pathname, "usage");
+      const projectId = usageProjectId || projectIdFromPath(url.pathname, "generate");
       if (!projectId) { sendJSON(response, 404, { success: false, error: "AI endpoint not found.", code: "ENDPOINT_NOT_FOUND" }); return; }
-      if (request.method !== "POST") {
-        sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: "POST" });
+      const usageRequest = usageProjectId !== null;
+      if (request.method !== (usageRequest ? "GET" : "POST")) {
+        sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: usageRequest ? "GET" : "POST" });
         return;
       }
       if (typeof allowedOrigin !== "string" || !allowedOrigin ||
@@ -107,6 +109,30 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       }
       if (!securityContext || typeof securityContext !== "object") {
         sendJSON(response, 401, { success: false, error: "Invalid or expired session.", code: "UNAUTHENTICATED" });
+        return;
+      }
+      if (usageRequest) {
+        if (!projectAuthorization || typeof projectAuthorization.requireAccess !== "function" ||
+            !usageStore || typeof usageStore.getUsage !== "function") {
+          sendJSON(response, 503, { success: false, error: "AI usage reporting is unavailable.", code: "AI_USAGE_UNAVAILABLE" }); return;
+        }
+        let access;
+        try {
+          access = await projectAuthorization.requireAccess({ securityContext, projectId, permission: "ai:use" });
+        } catch {
+          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" }); return;
+        }
+        if (!access || access.authorized !== true) {
+          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" }); return;
+        }
+        const periodStart = Math.floor(Date.now() / 86400000) * 86400000;
+        const usage = usageStore.getUsage(projectId, periodStart);
+        const dailyLimit = service.limits?.maxRequestsPerDay ?? 100;
+        sendJSON(response, 200, { success: true, usage: {
+          periodStart, requests: usage.requests, inputChars: usage.inputChars,
+          outputChars: usage.outputChars, dailyLimit,
+          remaining: Math.max(0, dailyLimit - usage.requests)
+        }});
         return;
       }
       const body = await readBody(request);
