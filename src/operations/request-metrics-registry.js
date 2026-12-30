@@ -13,6 +13,8 @@ function routeLabel(pathname) {
   if (pathname.startsWith("/api/database/")) return "/api/database/*";
   if (pathname.startsWith("/api/storage/")) return "/api/storage/*";
   if (pathname.startsWith("/api/realtime/")) return "/api/realtime/*";
+  if (pathname.startsWith("/api/functions/")) return "/api/functions/*";
+  if (pathname.startsWith("/api/ai/")) return "/api/ai/*";
   if (pathname.startsWith("/api/v")) return "/api/v*";
   return "/other";
 }
