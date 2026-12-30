@@ -94,7 +94,7 @@ The HTTP server now exposes `GET` and `POST /api/realtime/projects/:projectId/ev
 
 ### Phase 7: durable function job queue foundation
 
-`src/functions/function-job-store.js` adds a SQLite-backed invocation queue with bounded JSON payloads, explicit queued/leased/completed/failed/cancelled states, transactional lease acquisition, worker ownership checks, lease-expiry recovery, bounded retries and project-scoped job listing. It stores invocation metadata only: **no user code is executed**. A sandboxed runtime, per-execution resource isolation, secret injection, scheduling policy and abuse controls remain required before function execution can be enabled.
+The existing `src/functions/sqlite-function-job-queue.js` provides SQLite-backed invocation metadata, bounded JSON payload/result sizes, transactional worker claims, unguessable lease tokens, lease expiry recovery, bounded retries and project-scoped job listing. It stores job data only: **no user code is executed**. A sandboxed runtime, per-execution resource isolation, secret injection, scheduling policy and abuse controls remain required before function execution can be enabled.
 
 ### Phase 8: persistent deployment lifecycle contract
 
