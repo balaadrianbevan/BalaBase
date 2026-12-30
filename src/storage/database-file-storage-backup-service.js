@@ -81,6 +81,8 @@ export class DatabaseFileStorageBackupService {
       throw new Error("Metadata database backup failed integrity or fingerprint verification.");
     }
 
+    mkdirSync(this.storagePath, { recursive: true, mode: 0o700 });
+    mkdirSync(this.backupDirectory, { recursive: true, mode: 0o700 });
     const storageInfo = lstatSync(this.storagePath);
     if (storageInfo.isSymbolicLink() || !storageInfo.isDirectory()) throw new Error("File storage root must be a regular directory.");
     const realStoragePath = realpathSync(this.storagePath);
@@ -244,11 +246,11 @@ export class DatabaseFileStorageBackupService {
       for (const file of localManifest.files) {
         const body = readFileSync(join(directory, file.storedName));
         const key = `${prefix}/${file.storedName}`;
+        uploadedKeys.push(key);
         const result = await objectStorage.putObject({ key, body, ifAbsent: true, contentType: "application/octet-stream" });
         const size = result?.size ?? result?.sizeBytes;
         const checksum = result?.checksumSha256 ?? result?.sha256;
         if (size !== file.sizeBytes || checksum !== file.sha256) throw new Error(`Remote file upload identity mismatch: ${file.storedName}`);
-        uploadedKeys.push(key);
         const readback = await objectStorage.getObject({ key });
         const remoteBody = readback?.body;
         if (!remoteBody || Buffer.from(remoteBody).length !== file.sizeBytes || sha256(Buffer.from(remoteBody)) !== file.sha256) {
@@ -268,6 +270,7 @@ export class DatabaseFileStorageBackupService {
       };
       const manifestBody = Buffer.from(`${JSON.stringify(remoteManifest, null, 2)}\n`);
       const manifestKey = `${prefix}/snapshot-manifest.json`;
+      uploadedKeys.push(manifestKey);
       const manifestResult = await objectStorage.putObject({
         key: manifestKey, body: manifestBody, ifAbsent: true, contentType: "application/json"
       });
@@ -275,7 +278,6 @@ export class DatabaseFileStorageBackupService {
           (manifestResult?.checksumSha256 ?? manifestResult?.sha256) !== sha256(manifestBody)) {
         throw new Error("Remote file snapshot manifest upload identity mismatch.");
       }
-      uploadedKeys.push(manifestKey);
       const manifestReadback = await objectStorage.getObject({ key: manifestKey });
       if (!manifestReadback?.body || sha256(Buffer.from(manifestReadback.body)) !== sha256(manifestBody)) {
         throw new Error("Remote file snapshot manifest read-after-write verification failed.");
@@ -462,10 +464,11 @@ export class DatabaseFileStorageBackupService {
     for (const directory of candidates) {
       try {
         const result = this.verifySnapshot(directory);
-        valid.push({ directoryPath: directory, ...result });
+        const manifest = JSON.parse(readFileSync(join(directory, "snapshot-manifest.json"), "utf8"));
+        valid.push({ directoryPath: directory, createdAt: manifest.createdAt, ...result });
       } catch {}
     }
-    valid.sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+    valid.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     return valid[0] ?? null;
   }
 }
