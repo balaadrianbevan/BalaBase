@@ -141,6 +141,24 @@ export async function waitForDeploymentSmokeCheck(
   );
 }
 
+export async function runDashboardSmokeCheck(baseUrl, fetchImplementation = fetch) {
+  const origin = validateSmokeTarget(baseUrl);
+  const response = await fetchImplementation(`${origin}/`, {
+    method: "GET",
+    headers: { accept: "text/html" },
+    signal: AbortSignal.timeout(10000),
+    redirect: "error",
+    credentials: "omit"
+  });
+  if (response.status !== 200) throw new Error(`Dashboard endpoint returned HTTP ${response.status}; expected 200.`);
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("text/html")) throw new Error("Dashboard endpoint did not return HTML.");
+  const html = await response.text();
+  if (!html.includes("BalaBase") || !html.includes("Build With Wisdom") || !html.includes("/api/auth/login")) {
+    throw new Error("Dashboard response is missing required BalaBase branding or authentication wiring.");
+  }
+  return Object.freeze({ passed: true, origin, status: response.status, contentType });
+}
 export async function runApiBoundarySmokeCheck(baseUrl, fetchImplementation = fetch) {
   const origin = validateSmokeTarget(baseUrl);
   const results = [];
@@ -516,6 +534,7 @@ if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
       attempts,
       intervalMs
     });
+    const dashboard = await runDashboardSmokeCheck(baseUrl);
     const api = await runApiBoundarySmokeCheck(baseUrl);
     let remoteBackup = null;
 
