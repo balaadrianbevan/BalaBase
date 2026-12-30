@@ -94,7 +94,7 @@ test("rejects expired replay records", async () => {
         databasePath: join(directory, "replay.sqlite")
       });
 
-    await assert.rejects(
+    assert.throws(
       () => storage.putIfAbsent("expired", {
         claimedAt: Date.now() - 10000,
         expiresAt: Date.now() - 1000,
