@@ -20,6 +20,18 @@ try {
   assert.equal(created.id, "key-1");
   assert.equal(keys.getByPrefix("bb_live_prefix").token_hash, "a".repeat(64));
   assert.deepEqual(keys.listForProject(project.id)[0].scopes, ["database:read"]);
+  keys.recordUsage({
+    id: "old-usage", keyId: "key-1", projectId: project.id,
+    method: "GET", route: "/api/projects", createdAt: Date.now() - 91 * 86400000
+  });
+  keys.recordUsage({
+    id: "recent-usage", keyId: "key-1", projectId: project.id,
+    method: "GET", route: "/api/projects", createdAt: Date.now()
+  });
+  const usage = keys.getUsageSummary(project.id, "key-1", 0);
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].request_count, 1);
+
   assert.equal(keys.revoke("key-1", project.id), true);
   assert.equal(keys.revoke("key-1", project.id), false);
   assert.equal(keys.checkConnection(), true);
