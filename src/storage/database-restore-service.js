@@ -256,7 +256,7 @@ export class DatabaseRestoreService {
        * Detect source changes during the copy operation.
        */
       const latestSourceVerification =
-        await verifySQLiteBackup(source);
+        await verifySQLiteBackup(source, { requiredTables });
 
       if (
         !latestSourceVerification.valid ||
