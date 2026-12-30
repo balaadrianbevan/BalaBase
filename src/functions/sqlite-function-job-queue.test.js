@@ -34,6 +34,7 @@ test("requires the current unexpired lease to complete or fail jobs", () => {
   try {
     const job = f.queue.enqueue({ projectId: f.project.id, functionName: "report.generate", now: 1000 });
     const claimed = f.queue.claim({ workerId: "worker-1", now: 1000, leaseMs: 5000 });
+    assert.throws(() => f.queue.complete({ id: job.id, leaseToken: "wrong", result: () => "not JSON", now: 1500 }), { code: "INVALID_JOB_JSON" });
     assert.equal(f.queue.complete({ id: job.id, leaseToken: "wrong", result: { ok: true }, now: 2000 }), false);
     assert.equal(f.queue.complete({ id: job.id, leaseToken: claimed.leaseToken, result: { ok: true }, now: 2000 }), true);
     assert.equal(f.queue.get(job.id).status, "succeeded");
