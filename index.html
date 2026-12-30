@@ -89,6 +89,10 @@ async function renderAiStudio(){
           <span id="aiUsage" aria-live="polite"></span>
         </div>
       </form>
+      <section id="aiUsagePanel" hidden style="margin-top:18px;padding:14px;border:1px solid var(--border);border-radius:8px">
+        <h3>Today's project usage</h3>
+        <div id="aiUsageSummary" role="status" aria-live="polite">Select a project to inspect usage.</div>
+      </section>
       <div id="aiStudioMessage" role="status" aria-live="polite" style="margin-top:14px"></div>
       <section id="aiResultPanel" hidden style="margin-top:18px">
         <h3>AI response</h3>
@@ -97,6 +101,18 @@ async function renderAiStudio(){
       </section>
     </section>
   `;
+  const usagePanel=document.getElementById("aiUsagePanel");
+  const usageSummary=document.getElementById("aiUsageSummary");
+  async function loadAiUsage(projectId){
+    if(!projectId){usagePanel.hidden=true;return}
+    usagePanel.hidden=false;
+    usageSummary.textContent="Loading daily AI usage…";
+    try{
+      const result=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/usage");
+      const usage=result.usage||{};
+      usageSummary.textContent=(usage.requests??0)+" / "+(usage.dailyLimit??0)+" requests used · "+(usage.remaining??0)+" remaining · Input "+(usage.inputChars??0)+" chars · Output "+(usage.outputChars??0)+" chars";
+    }catch(error){usageSummary.textContent=readableError(error)}
+  }
   const projectSelect=document.getElementById("aiProject");
   const form=document.getElementById("aiStudioForm");
   const generateButton=document.getElementById("aiGenerateButton");
@@ -109,6 +125,7 @@ async function renderAiStudio(){
       ? '<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("")
       : '<option value="">No projects found</option>';
     generateButton.disabled=projects.length===0;
+    projectSelect.addEventListener("change",()=>loadAiUsage(projectSelect.value));
     if(!projects.length)message.textContent="No projects are available to this account yet. Create a project using the BalaBase Projects API, then return here.";
   }catch(error){
     projectSelect.innerHTML='<option value="">Projects could not be loaded</option>';
@@ -133,6 +150,7 @@ async function renderAiStudio(){
       document.getElementById("aiResultMeta").textContent=[result.provider||"AI provider",result.model||"Default model",result.usage?("Input "+result.usage.inputChars+" chars · Output "+result.usage.outputChars+" chars"):null].filter(Boolean).join(" · ");
       resultPanel.hidden=false;
       message.textContent="AI response received from BalaBase.";
+      await loadAiUsage(projectId);
     }catch(error){
       message.textContent=readableError(error);
     }finally{
