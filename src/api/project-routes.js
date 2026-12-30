@@ -409,7 +409,7 @@ export function createProjectRoutes(options = {}) {
        * security context and owner permission for every operation.
        */
       const apiKeyMatch = url.pathname.match(
-        /^\/api\/projects\/([^/]+)\/api-keys(?:\/([^/]+))?$/
+        /^\/api\/projects\/([^/]+)\/api-keys(?:\/([^/]+)(?:\/(usage))?)?$/
       );
       if (apiKeyMatch) {
         if (!apiKeys) {
