@@ -14,7 +14,7 @@ This programme advances the ten product phases through shared, independently tes
 | 2 | Authentication | Registration, verification, sessions, refresh, password reset, MFA and audit modules | Live verified email, external PostgreSQL/R2 checks, staging E2E and independent review |
 | 3 | Authorization and security | Trusted security contexts, project membership/permissions, rate limits and audit | Project-scoped service credentials, security boundary tests across every new API, independent review |
 | 4 | File storage | Authenticated project file API, quotas, integrity and reconciliation | Remote object provider, lifecycle/retention controls, multi-instance consistency and recovery evidence |
-| 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes | Versioned public API contract, API credentials, usage metering, SDK and compatibility tests |
+| 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes, v1 contract and route adapter | API credentials, usage metering, SDK, published schemas and compatibility guarantees |
 | 6 | Realtime services | No realtime route/runtime was identified in the inspected server routing inventory | Authenticated connection lifecycle, project authorization, delivery guarantees, backpressure and reconnect tests |
 | 7 | Compute and functions | No user-function execution runtime was identified in the inspected server routing inventory | Isolated execution, resource limits, secrets isolation, scheduling/queues and abuse controls |
 | 8 | Hosting and deployment | Existing server start and deployment smoke-check foundations | App build/release lifecycle, isolated workloads, rollback, logs and deployment verification |
@@ -25,7 +25,7 @@ The table is an engineering inventory, not a claim that the unlisted capabilitie
 
 ### Phase 5: versioned API routing integrated
 
-`src/api/versioned-api-router.js` now maps `/api/v1/<resource>` requests onto the existing authenticated API handlers. The HTTP server applies this mapping before route dispatch, preserves query strings, rejects malformed paths and returns 404 for unsupported versions. Because the existing handlers remain in use, their trusted session, rate-limit and project-authorization checks are not bypassed. Dedicated router tests are included in the full test suite. This is initial v1 path routing; API keys, usage metering, SDKs, published schemas and compatibility guarantees remain open.
+`src/api/versioned-api-router.js` now maps `/api/v1/<resource>` requests onto the existing authenticated API handlers. The HTTP server applies this mapping before route dispatch, preserves query strings, rejects malformed paths and returns 404 for unsupported versions. Because the existing handlers remain in use, their trusted session, rate-limit and project-authorization checks are not bypassed. Dedicated router tests are included in the full test suite. The path contract now rejects decoded dot-segments, encoded path separators, malformed percent escapes, control characters and double-encoded percent sequences before forwarding to existing handlers. This is initial v1 path routing; API keys, usage metering, SDKs, published schemas and compatibility guarantees remain open.
 
 
 ## Shared engineering work started
