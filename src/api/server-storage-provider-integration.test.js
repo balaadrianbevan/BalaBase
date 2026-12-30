@@ -79,7 +79,9 @@ async function waitForServer() {
         }
       );
 
-      return response;
+      if (response.status === 200) return response;
+      lastError = new Error(`Health endpoint returned HTTP ${response.status} while readiness was being established.`);
+      await delay(200);
     } catch (error) {
       lastError = error;
       await delay(200);
@@ -246,11 +248,20 @@ async function runTests() {
         "function-job-queue",
         "file-quotas",
         "migration-audit",
+        "database-backups",
         "security-audit-anchor"
       ]);
       assert.ok(body.readiness.services.every(service =>
         service.healthy === true && service.status === "healthy"
       ));
+    });
+
+    check("Database backup health reports a verified fresh SQLite backup", () => {
+      assert.equal(body.databaseBackups.enabled, true);
+      assert.equal(body.databaseBackups.health.status, "healthy");
+      assert.equal(body.databaseBackups.health.backupCount, 1);
+      assert.equal(body.databaseBackups.health.verifiedCount, 1);
+      assert.equal(body.databaseBackups.health.failedCount, 0);
     });
 
     check("Readiness output contains no provider exception or connection details", () => {

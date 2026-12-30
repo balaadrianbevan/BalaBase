@@ -39,6 +39,10 @@ test("backup runtime composes local backup scheduler and closes idempotently", a
     assert.equal(runtime.scheduler.getStatus().running, false);
     assert.equal(runtime.manifest.listBackups().length, 1);
     assert.equal(runtime.manifest.listBackups()[0].remoteBackup, undefined);
+    const backupHealth = await runtime.inspectBackupHealth();
+    assert.equal(backupHealth.status, "healthy");
+    assert.equal(backupHealth.backupCount, 1);
+    assert.equal(backupHealth.verifiedCount, 1);
     assert.equal(await runtime.close(), true);
     assert.equal(await runtime.close(), false);
     assert.equal((await runtime.checkConnection()).connected, false);

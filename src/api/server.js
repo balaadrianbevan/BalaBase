@@ -663,7 +663,8 @@ const server = createServer(
             auditStatus,
             migrationConnectionStatus,
             auditAnchorStatus,
-            databaseBackupStatus
+            databaseBackupStatus,
+            databaseBackupHealth
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
@@ -675,7 +676,8 @@ const server = createServer(
             securityAuditAnchorRuntime
               ? securityAuditAnchorRuntime.check()
               : Promise.resolve(null),
-            databaseBackupRuntime.checkConnection()
+            databaseBackupRuntime.checkConnection(),
+            databaseBackupRuntime.inspectBackupHealth()
           ]);
 
           const fileStatus =
@@ -708,7 +710,10 @@ const server = createServer(
           readinessRegistry.register("file-quotas", () => quotaStatus === true);
           readinessRegistry.register("migration-audit", () => auditConnected);
           if (databaseBackupRuntime.policy.enabled) {
-            readinessRegistry.register("database-backups", () => databaseBackupStatus.connected === true);
+            readinessRegistry.register("database-backups", () =>
+              databaseBackupStatus.connected === true &&
+              databaseBackupHealth.status === "healthy"
+            );
           }
           if (migrationServices !== null) {
             readinessRegistry.register("database-migrations", () => migrationConnected);
@@ -734,7 +739,8 @@ const server = createServer(
                 : null,
               databaseBackups: {
                 ...databaseBackupRuntime.getStatus(),
-                connection: databaseBackupStatus
+                connection: databaseBackupStatus,
+                health: databaseBackupHealth
               },
 
               databases: {
