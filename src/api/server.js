@@ -504,7 +504,9 @@ const fileContentBackupHooks = {
     try {
       const snapshot = fileContentBackupService.createSnapshot({
         databaseBackupPath: backup.backupPath,
-        databaseBackupSha256: backup.sha256,
+        // Use the manifest's independently verified fingerprint as the
+        // canonical identity for the paired file-content snapshot.
+        databaseBackupSha256: manifestEntry.sha256,
         snapshotId: manifestEntry.id
       });
       let remoteSnapshot = null;
