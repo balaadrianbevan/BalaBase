@@ -43,7 +43,8 @@ test("MFA keyring backup rejects a wrong backup key and tampering", () => {
   const backup = createEncryptedMfaKeyringBackup(ROTATED_RING, BACKUP_KEY);
   assert.throws(() => restoreEncryptedMfaKeyringBackup(backup, "bb".repeat(32)),
     { code: "MFA_KEYRING_BACKUP_RECOVERY_FAILED" });
-  const tampered = { ...backup, ciphertext: backup.ciphertext.slice(0, -2) + "AA" };
+  const firstCharacter = backup.ciphertext[0] === "A" ? "B" : "A";
+  const tampered = { ...backup, ciphertext: firstCharacter + backup.ciphertext.slice(1) };
   assert.throws(() => restoreEncryptedMfaKeyringBackup(tampered, BACKUP_KEY),
     { code: "MFA_KEYRING_BACKUP_RECOVERY_FAILED" });
 });
