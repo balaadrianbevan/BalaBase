@@ -194,3 +194,24 @@ test(
     );
   }
 );
+
+test("does not expose verifier exception details in health output", async () => {
+  const monitor = new DatabaseBackupHealthMonitor({
+    manifest: createManifest([{
+      id: "sensitive-backup",
+      backupPath: "/private/provider/path/backup.sqlite",
+      sha256: "a".repeat(64),
+      createdAt: "2026-12-19T11:00:00.000Z"
+    }]),
+    verifyBackup: async () => {
+      throw new Error("secret://provider-token and /private/host/path");
+    },
+    clock: () => new Date("2026-12-19T12:00:00.000Z")
+  });
+  const result = await monitor.inspect();
+  const serialized = JSON.stringify(result);
+  assert.equal(result.checks[0].status, "failed");
+  assert.equal(result.checks[0].reason, "Backup verification could not be completed.");
+  assert.equal(serialized.includes("provider-token"), false);
+  assert.equal(serialized.includes("/private/host/path"), false);
+});
