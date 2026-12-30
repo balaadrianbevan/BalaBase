@@ -146,11 +146,15 @@ export class SQLiteFunctionJobStore {
   }
 
   complete(id, workerId, now = Date.now()) {
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw new FunctionJobStoreError("Invalid completion time.", "INVALID_JOB_TIME");
+    }
     const result = this.db.prepare(`
       UPDATE function_jobs SET status = 'completed', lease_owner = NULL,
         lease_expires_at = NULL, updated_at = ?
       WHERE id = ? AND status = 'leased' AND lease_owner = ?
-    `).run(now, validId(id, "job ID"), validId(workerId, "worker ID"));
+        AND lease_expires_at > ?
+    `).run(now, validId(id, "job ID"), validId(workerId, "worker ID"), now);
     return result.changes === 1;
   }
 
@@ -159,8 +163,8 @@ export class SQLiteFunctionJobStore {
       throw new FunctionJobStoreError("Invalid retry schedule.", "INVALID_RETRY_SCHEDULE");
     }
     const cleanError = String(error?.message || error || "Function job failed.").slice(0, MAX_ERROR_LENGTH);
-    const row = this.db.prepare("SELECT attempts, max_attempts FROM function_jobs WHERE id = ? AND status = 'leased' AND lease_owner = ?")
-      .get(validId(id, "job ID"), validId(workerId, "worker ID"));
+    const row = this.db.prepare("SELECT attempts, max_attempts FROM function_jobs WHERE id = ? AND status = 'leased' AND lease_owner = ? AND lease_expires_at > ?")
+      .get(validId(id, "job ID"), validId(workerId, "worker ID"), now);
     if (!row) return false;
     const retry = row.attempts < row.max_attempts;
     const result = this.db.prepare(`
