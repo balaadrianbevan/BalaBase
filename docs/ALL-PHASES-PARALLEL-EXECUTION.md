@@ -19,7 +19,7 @@ This programme advances the ten product phases through shared, independently tes
 | 7 | Compute and functions | Function manifest policy and durable SQLite job metadata queue with atomic leases/retries; no user code execution | Sandboxed worker, resource isolation, secrets injection, scheduling/cron and abuse controls |
 | 8 | Hosting and deployment | Deployment manifest policy and persistent deployment lifecycle state machine | Build/release provider, isolated workloads, executable rollback, logs and deployment verification |
 | 9 | BalaAI | Provider registry and project-authorized AI request service with injected atomic quotas, timeout and output bounds | Durable shared quota store, provider integrations, API route, safety/audit controls, model-cost limits and dashboard experience |
-| 10 | Infrastructure and operations | Health endpoint, provider preflight, deployment metadata and audit anchoring | Unified readiness, metrics/logging/alerts, backup monitoring, capacity and measured recovery |
+| 10 | Infrastructure and operations | Health/readiness registry, provider preflight, audit anchoring and low-cardinality HTTP request metrics | External metrics export, alert delivery, backup monitoring, capacity forecasting and measured recovery |
 
 The table is an engineering inventory, not a claim that the unlisted capabilities do not exist anywhere in the repository. It records what was established from the current server routing, package scripts and targeted source inspection.
 
