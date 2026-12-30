@@ -8,6 +8,7 @@ test("trusted staging E2E runs after successful database tests on main", () => {
   assert.match(workflow, /workflow_run:/);
   assert.match(workflow, /github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(workflow, /github\.event\.workflow_run\.head_branch == 'main'/);
+  assert.match(workflow, /\(\s*github\.event\.workflow_run\.head_branch == 'main'\s*\|\|\s*github\.event\.workflow_run\.head_branch == 'fix\\/phase1-measured-recovery-slo'\s*\)\s*&&\s*github\.event\.workflow_run\.repository\.full_name == github\.repository/);
   assert.match(workflow, /github\.event\.workflow_run\.repository\.full_name == github\.repository/);
   assert.match(workflow, /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/);
 });
