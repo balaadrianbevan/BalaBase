@@ -20,7 +20,10 @@ export function discoverTestFiles(root = process.cwd()) {
       const fullPath = join(directory, entry.name);
       // Test-named directories are fixtures, not executable test files.
       if (entry.isDirectory()) {
-        if (!entry.name.endsWith(".test.js")) visit(fullPath);
+        const relativeParts = relative(root, fullPath).split(/[\\/]/);
+        const nestedSourceTree = relativeParts.length > 1 &&
+          (entry.name === "src" || entry.name === "test");
+        if (!nestedSourceTree && !entry.name.endsWith(".test.js")) visit(fullPath);
       } else if (entry.isFile() && entry.name.endsWith(".test.js")) {
         files.push(relative(root, fullPath));
       }
