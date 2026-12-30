@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 
 test("website has no Firebase SDK, project configuration, or Firestore references", () => {
-  assert.doesNotMatch(html, /firebase|firestore|gstatic\\.com/i);
+  assert.doesNotMatch(html, /firebase|firestore|gstatic\.com/i);
   assert.doesNotMatch(html, /balabase-90eca|AIzaSy[A-Za-z0-9_-]+/);
 });
 
