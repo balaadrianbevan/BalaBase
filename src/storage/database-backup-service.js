@@ -61,7 +61,7 @@ export class DatabaseBackupService {
       sourcePath,
       destinationPath,
       rate = 100,
-      requiredTables
+      requiredTables = ["database_collections", "database_records"]
     } = options;
 
     if (
