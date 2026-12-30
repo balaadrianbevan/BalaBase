@@ -15,3 +15,14 @@ test("rejects unversioned, malformed and unsupported paths", () => {
   assert.throws(() => parseVersionedApiPath("/api/v2/projects"), error => error.code === "UNSUPPORTED_API_VERSION");
   assert.throws(() => parseVersionedApiPath("/api/v1/../admin"), /invalid/);
 });
+
+test("rejects duplicate or malformed supported-version configuration", () => {
+  assert.throws(
+    () => parseVersionedApiPath("/api/v1/projects", ["v1", "v1"]),
+    /Supported API versions are invalid/
+  );
+  assert.throws(
+    () => parseVersionedApiPath("/api/v1/projects", ["latest"]),
+    /Supported API versions are invalid/
+  );
+});
