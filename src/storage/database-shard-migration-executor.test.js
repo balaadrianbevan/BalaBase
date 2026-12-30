@@ -463,16 +463,6 @@ test("rejects operations after executor is closed", () => {
       }
     );
   } finally {
-    fixture.adapter.close();
-
-    rmSync(
-      path.dirname(
-        fixture.getDatabase(fixture.sourceShardId).name
-      ),
-      {
-        recursive: true,
-        force: true
-      }
-    );
+    fixture.cleanup();
   }
 });
