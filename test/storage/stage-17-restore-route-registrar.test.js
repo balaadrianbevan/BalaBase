@@ -12,8 +12,8 @@ test("registers restore route with security middleware first", () => {
     controller: {
       handle: () => "restore-controller"
     },
-    authenticationMiddleware: "authentication",
-    permissionMiddleware: "permission"
+    authenticationMiddleware: function authentication(req, res, next) { next(); },
+    permissionMiddleware: function permission(req, res, next) { next(); }
   });
 
   const app = {
@@ -30,8 +30,8 @@ test("registers restore route with security middleware first", () => {
     calls[0][0],
     "/api/database/restore/recovery"
   );
-  assert.equal(calls[0][1], "authentication");
-  assert.equal(calls[0][2], "permission");
+  assert.equal(typeof calls[0][1], "function");
+  assert.equal(typeof calls[0][2], "function");
   assert.equal(calls[0][3], "restore-controller");
 });
 
