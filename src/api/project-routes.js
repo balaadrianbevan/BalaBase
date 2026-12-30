@@ -417,6 +417,23 @@ export function createProjectRoutes(options = {}) {
         }
         const apiProjectId = decodeProjectId(apiKeyMatch[1]);
         const keyId = apiKeyMatch[2] ? decodeProjectId(apiKeyMatch[2]) : null;
+        const usageEndpoint = apiKeyMatch[3] === "usage";
+        if (method === "GET" && usageEndpoint && keyId) {
+          const since = url.searchParams.has("since")
+            ? Number(url.searchParams.get("since"))
+            : 0;
+          if (!Number.isSafeInteger(since) || since < 0) {
+            throw new ProjectRouteError("Invalid usage start time.", 400, "INVALID_USAGE_QUERY");
+          }
+          const usage = await apiKeys.usage({
+            securityContext, projectId: apiProjectId, keyId, since
+          });
+          sendJSON(response, 200, { success: true, usage });
+          return;
+        }
+        if (usageEndpoint) {
+          throw new ProjectRouteError("API key usage endpoint not found.", 404, "API_KEY_USAGE_NOT_FOUND");
+        }
         if (method === "GET" && !keyId) {
           const keys = await apiKeys.list({ securityContext, projectId: apiProjectId });
           sendJSON(response, 200, { success: true, keys });
