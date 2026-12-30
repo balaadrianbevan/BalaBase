@@ -175,7 +175,7 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStorage {
    * The primary key prevents duplicate authorization IDs.
    */
 
-  async putIfAbsent(authorizationId, record) {
+  putIfAbsent(authorizationId, record) {
     this.assertOpen();
 
     const id = this.validateId(authorizationId);
