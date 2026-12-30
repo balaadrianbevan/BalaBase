@@ -106,6 +106,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         getSourcePath: async () => databasePath,
         remotePublisher,
         retentionManager,
+        runOnStart: true,
         onError: error => console.error("BalaBase database backup failed:", error?.message ?? "unknown error")
       })
     : null;
@@ -140,6 +141,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
       if (closed) return false;
       closed = true;
       scheduler?.stop();
+      await scheduler?.waitForIdle().catch(() => false);
       if (s3Client) await s3Client.destroy();
       return true;
     },
