@@ -27,6 +27,7 @@ try {
   } = harness;
 
   const transactionCount = 100;
+  const baselineStats = manager.getStats();
 
   const results = await Promise.all(
     Array.from(
@@ -80,7 +81,7 @@ try {
   assert.equal(stats.pending, 0);
   assert.equal(stats.pendingReads, 0);
   assert.equal(stats.pendingOperations, 0);
-  assert.equal(stats.committed, transactionCount);
+  assert.equal(stats.committed - baselineStats.committed, transactionCount);
   assert.equal(stats.unavailable, false);
 
   console.log("PASS: 100 concurrent transaction requests");

@@ -27,6 +27,7 @@ try {
   } = harness;
 
   const failureCount = 20;
+  const baselineStats = manager.getStats();
 
   const failures = await Promise.allSettled(
     Array.from(
@@ -71,9 +72,9 @@ try {
 
   const stats = manager.getStats();
 
-  assert.equal(stats.started, failureCount);
-  assert.equal(stats.rolledBack, failureCount);
-  assert.equal(stats.failed, failureCount);
+  assert.equal(stats.started - baselineStats.started, failureCount);
+  assert.equal(stats.rolledBack - baselineStats.rolledBack, failureCount);
+  assert.equal(stats.failed - baselineStats.failed, failureCount);
   assert.equal(stats.rollbackFailed, 0);
   assert.equal(stats.pending, 0);
   assert.equal(stats.pendingReads, 0);

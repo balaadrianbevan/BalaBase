@@ -268,16 +268,6 @@ export function createDatabaseShardMigrationRecoveryRoutes(
   }
 
   if (
-    !recoveryAssessmentService ||
-    typeof recoveryAssessmentService.assess !== "function"
-  ) {
-    throw new DatabaseShardMigrationRecoveryRoutesError(
-      "A valid recovery assessment service is required.",
-      "RECOVERY_ASSESSMENT_SERVICE_REQUIRED"
-    );
-  }
-
-  if (
     !securityContext ||
     typeof securityContext.authenticateSession !== "function"
   ) {
@@ -304,6 +294,16 @@ export function createDatabaseShardMigrationRecoveryRoutes(
     throw new DatabaseShardMigrationRecoveryRoutesError(
       "A persistent recovery audit writer is required.",
       "AUDIT_WRITER_REQUIRED"
+    );
+  }
+
+  if (
+    !recoveryAssessmentService ||
+    typeof recoveryAssessmentService.assess !== "function"
+  ) {
+    throw new DatabaseShardMigrationRecoveryRoutesError(
+      "A valid recovery assessment service is required.",
+      "RECOVERY_ASSESSMENT_SERVICE_REQUIRED"
     );
   }
 

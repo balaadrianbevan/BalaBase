@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryCoordinatedOutbox
-} from "./database-restore-recovery-coordinated-outbox.js";
+} from "./database-restore-recovery-coordinated-outbox.js/database-restore-recovery-coordinated-outbox.js";
 
 function createOutbox() {
   return {
@@ -55,4 +55,4 @@ test("releases the lock after a synchronous operation fails", () => {
 
 import {
   DatabaseRestoreRecoveryIncidentLock
-} from "./database-restore-recovery-incident-lock.js";
+} from "./database-restore-recovery-incident-lock.js/database-restore-recovery-incident-lock.js";

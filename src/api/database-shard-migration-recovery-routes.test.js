@@ -31,6 +31,8 @@ import {
   PERMISSIONS
 } from "../security/permissions.js";
 
+import { BalaBaseSecurityContext, getTrustedUserId } from "../security/security-context.js";
+
 const USER_ID = "user-test-001";
 const OTHER_USER_ID = "user-test-002";
 
@@ -144,8 +146,8 @@ function createFixture(overrides = {}) {
     }
   };
 
-  const securityContext = {
-    async authenticateSession(token) {
+  const securityContext = new BalaBaseSecurityContext({
+    async validateSession(token) {
       calls.authenticateSession.push(token);
 
       if (overrides.invalidSession) {
@@ -156,11 +158,11 @@ function createFixture(overrides = {}) {
       }
 
       return {
-        trusted: true,
-        userId: USER_ID
+        userId: USER_ID,
+        expiresAt: Date.now() + 60_000
       };
     }
-  };
+  });
 
   const projectAuthorization = {
     async requireAccess(input) {
@@ -176,10 +178,7 @@ function createFixture(overrides = {}) {
         throw overrides.authorizationError;
       }
 
-      if (
-        !input.securityContext?.trusted ||
-        input.securityContext.userId !== USER_ID
-      ) {
+      if (getTrustedUserId(input.securityContext) !== USER_ID) {
         const error = new Error("Invalid trusted identity");
         error.code = "PROJECT_ACCESS_DENIED";
         throw error;
@@ -213,6 +212,11 @@ function createFixture(overrides = {}) {
   const handler =
     createDatabaseShardMigrationRecoveryRoutes({
       recoveryManager,
+      recoveryAssessmentService: {
+        async assess({ planId, userId, projectId }) {
+          return { planId, userId, projectId, outcome: "ASSESSMENT_COMPLETE" };
+        }
+      },
       securityContext,
       projectAuthorization,
       auditWriter,
@@ -442,7 +446,7 @@ test(
       calls.projectAuthorization[0];
 
     assert.equal(
-      authorization.securityContext.userId,
+      getTrustedUserId(authorization.securityContext),
       USER_ID
     );
 
@@ -770,8 +774,10 @@ test(
 
     assert.equal(
       calls.auditWrites.length,
-      0
+      1
     );
+
+    assert.equal(calls.auditWrites[0].decision, "DENIED");
   }
 );
 
@@ -792,11 +798,14 @@ test(
 
     assert.equal(result.statusCode, 200);
 
-    assert.equal(auditEvents.length, 1);
+    assert.equal(auditEvents.length, 2);
 
-    assert.equal(
-      auditEvents[0].eventType,
-      "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
+    assert.deepEqual(
+      auditEvents.map(event => event.eventType),
+      [
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
+      ]
     );
 
     assert.equal(
@@ -861,6 +870,16 @@ test(
         projectAuthorization:
           fixture.projectAuthorization,
         auditWriter: fixture.auditWriter,
+        recoveryAssessmentService: {
+          async assess({ planId, userId, projectId }) {
+            return {
+              planId,
+              userId,
+              projectId,
+              outcome: "ASSESSMENT_COMPLETE"
+            };
+          }
+        },
         cookieName: COOKIE_NAME
       });
 
@@ -871,7 +890,8 @@ test(
 
     assert.deepEqual(order, [
       "audit",
-      "reconcile"
+      "reconcile",
+      "audit"
     ]);
   }
 );
@@ -983,9 +1003,15 @@ test(
       "NOT_RECOVERABLE"
     );
 
-    // Current v1.1.0 records the request.
-    // Final outcome events are added in the next route update.
-    assert.equal(auditEvents.length, 1);
+    assert.equal(auditEvents.length, 2);
+
+    assert.deepEqual(
+      auditEvents.map(event => event.eventType),
+      [
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+        "DATABASE_SHARD_MIGRATION_RECOVERY_FAILED"
+      ]
+    );
   }
 );
 

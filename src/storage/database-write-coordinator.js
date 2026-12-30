@@ -47,7 +47,7 @@ export class DatabaseWriteCoordinator {
   async runTransaction(callback, options = {}) {
     if (typeof callback !== "function") {
       throw new TypeError(
-        "A database write callback is required."
+        "A database write callback must be a function."
       );
     }
 

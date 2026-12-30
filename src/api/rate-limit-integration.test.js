@@ -13,9 +13,17 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import process from "node:process";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const testDirectory = mkdtempSync(
+  path.join(os.tmpdir(), "balabase-rate-limit-test-")
+);
 
 const HOST = "127.0.0.1";
-const ORIGIN = `http://${HOST}:3000`;
+const PORT = 3000 + Math.floor(Math.random() * 1000);
+const ORIGIN = `http://${HOST}:${PORT}`;
 
 const serverProcess = spawn(
   process.execPath,
@@ -24,10 +32,12 @@ const serverProcess = spawn(
     cwd: process.cwd(),
     env: {
       ...process.env,
-      PORT: "3000",
+      PORT: String(PORT),
       HOST,
       NODE_ENV: "development",
-      BALABASE_ALLOWED_ORIGIN: ORIGIN
+      BALABASE_ALLOWED_ORIGIN: ORIGIN,
+      BALABASE_RATE_LIMIT_DATABASE_PATH:
+        path.join(testDirectory, "rate-limits.sqlite")
     },
     stdio: ["ignore", "pipe", "pipe"]
   }
@@ -154,6 +164,11 @@ async function runTests() {
       }
     }
   }
+
+  rmSync(testDirectory, {
+    recursive: true,
+    force: true
+  });
 
   console.log("\nBALABASE RATE LIMIT INTEGRATION RESULTS");
   console.log(`Passed: ${passed}`);

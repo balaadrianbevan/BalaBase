@@ -44,6 +44,10 @@ import {
 } from "./database-shard-migration-history.js";
 
 import {
+  DatabaseShardMigrationExecutionCoordinator
+} from "./database-shard-migration-execution-coordinator.js";
+
+import {
   DatabaseShardMigrationHistoryIntegration
 } from "./database-shard-migration-history-integration.js";
 
@@ -99,6 +103,8 @@ export function createDatabaseShardMigrationServices(
     sourceDatabasePath,
     historyDatabasePath =
       "./data/balabase-migration-history.sqlite",
+    executionCoordinatorDatabasePath =
+      "./data/balabase-migration-execution.sqlite",
     securityContext,
     projectAuthorization,
     auditWriter,
@@ -142,6 +148,17 @@ export function createDatabaseShardMigrationServices(
     );
   }
 
+  if (
+    typeof executionCoordinatorDatabasePath !== "string" ||
+    !executionCoordinatorDatabasePath.trim() ||
+    executionCoordinatorDatabasePath === ":memory:"
+  ) {
+    throw new DatabaseShardMigrationServicesError(
+      "A persistent execution coordinator path is required.",
+      "EXECUTION_COORDINATOR_DATABASE_PATH_REQUIRED"
+    );
+  }
+
   const sourcePath = resolve(sourceDatabasePath);
 
   const sourceConfig = shards.find(
@@ -168,6 +185,7 @@ export function createDatabaseShardMigrationServices(
   let shardedAdapter = null;
   let migrationExecutor = null;
   let historyStore = null;
+  let executionCoordinator = null;
   let historyIntegration = null;
   let migrationMonitor = null;
 
@@ -275,6 +293,15 @@ export function createDatabaseShardMigrationServices(
       });
 
     /*
+     * Persistent cross-process execution fencing and
+     * durable completion receipts.
+     */
+    executionCoordinator =
+      new DatabaseShardMigrationExecutionCoordinator({
+        databasePath: executionCoordinatorDatabasePath
+      });
+
+    /*
      * Persistent history integration.
      */
 
@@ -282,7 +309,8 @@ export function createDatabaseShardMigrationServices(
       new DatabaseShardMigrationHistoryIntegration({
         migrationManager,
         migrationExecutor,
-        historyStore
+        historyStore,
+        coordinator: executionCoordinator
       });
 
     /*
@@ -433,6 +461,7 @@ export function createDatabaseShardMigrationServices(
 
       historyIntegration.close();
       migrationExecutor.close();
+      executionCoordinator.close();
       historyStore.close();
 
       const adapterResult =
@@ -477,6 +506,7 @@ export function createDatabaseShardMigrationServices(
     closeQuietly(migrationMonitor);
     closeQuietly(historyIntegration);
     closeQuietly(migrationExecutor);
+    closeQuietly(executionCoordinator);
     closeQuietly(historyStore);
     closeQuietly(shardedAdapter);
 
