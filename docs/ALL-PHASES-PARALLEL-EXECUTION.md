@@ -18,7 +18,7 @@ This programme advances the ten product phases through shared, independently tes
 | 6 | Realtime services | No realtime route/runtime was identified in the inspected server routing inventory | Authenticated connection lifecycle, project authorization, delivery guarantees, backpressure and reconnect tests |
 | 7 | Compute and functions | No user-function execution runtime was identified in the inspected server routing inventory | Isolated execution, resource limits, secrets isolation, scheduling/queues and abuse controls |
 | 8 | Hosting and deployment | Existing server start and deployment smoke-check foundations | App build/release lifecycle, isolated workloads, rollback, logs and deployment verification |
-| 9 | BalaAI | No integrated AI runtime or model route was identified in the inspected server routing inventory | Provider abstraction, per-project authorization/quotas, safety controls, audit and cost limits |
+| 9 | BalaAI | Provider registry and project-authorized AI request service with injected atomic quotas, timeout and output bounds | Durable shared quota store, provider integrations, API route, safety/audit controls, model-cost limits and dashboard experience |
 | 10 | Infrastructure and operations | Health endpoint, provider preflight, deployment metadata and audit anchoring | Unified readiness, metrics/logging/alerts, backup monitoring, capacity and measured recovery |
 
 The table is an engineering inventory, not a claim that the unlisted capabilities do not exist anywhere in the repository. It records what was established from the current server routing, package scripts and targeted source inspection.
@@ -65,6 +65,10 @@ The current batch also tightens existing contracts across Phases 3, 6, 7, 8 and 
 
 Regression tests for these cases are included in the existing phase-specific test files and already participate in the full `npm test` command. These changes do not enable AI providers, execute user code, deploy workloads, or create external resources.
 
+### Phase 9: project-authorized AI request service
+
+`src/ai/ai-request-service.js` adds a provider-neutral generation boundary. It requires a trusted project permission (`ai:use`), an explicitly enabled provider from the registry, and an injected atomic quota store before executing a prompt. It validates prompt/model bounds, enforces provider timeouts with abort signaling, limits returned text, and avoids logging prompt contents. Owners and editors may use the AI permission; viewers cannot. No provider or quota database is enabled by default. A durable shared quota store, provider integrations, API route, model-cost controls and dashboard experience remain open.
+
 ### Phase 6: bounded realtime event broker
 
 `src/realtime/realtime-event-broker.js` adds a process-local event fan-out primitive with exact project/topic partitioning, bounded global and per-topic subscribers, JSON payload size limits, immutable event payloads, listener failure isolation, unsubscribe and close semantics. The existing trusted realtime authorization policy remains the required authorization boundary for subscribe/publish callers. This broker is not yet connected to an HTTP/WebSocket transport, does not persist events, and does not provide cross-instance delivery.
@@ -86,6 +90,6 @@ Regression tests for these cases are included in the existing phase-specific tes
 - Phase 4: connect provider-neutral object storage to authorized routes with explicit opt-in configuration and integration tests.
 - Phase 6: connect the bounded broker to an authenticated network transport with reconnect/backpressure tests and multi-instance delivery.
 - Phase 7/8: define an isolated function job contract before enabling execution.
-- Phase 9: define a provider-neutral AI interface with project quotas and disabled-by-default configuration.
+- Phase 9: implement a durable shared quota store, provider adapters and authenticated AI API/dashboard workflow.
 
 No phase is declared complete by this document.
