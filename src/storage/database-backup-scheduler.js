@@ -54,6 +54,10 @@ export class DatabaseBackupScheduler {
         typeof options.remotePublisher.publishBackup !== "function") {
       throw new TypeError("remotePublisher must provide publishBackup.");
     }
+    if (options.policy.remoteRequired === true && !options.remotePublisher) {
+      throw new TypeError("The backup policy requires a remote publisher.");
+    }
+
     if (options.remotePublisher && typeof options.manifest.recordRemoteBackup !== "function") {
       throw new TypeError("A remote publisher requires a manifest with recordRemoteBackup.");
     }
