@@ -147,3 +147,26 @@ test("preserves multibyte UTF-8 characters split across response chunks", async 
   const result = await provider.generate({ prompt: "hello", maxOutputChars: 50 });
   assert.equal(result.text, "answer 😀");
 });
+
+
+test("rejects redirects instead of forwarding prompts or credentials", async () => {
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.redirect, "error");
+      return response({}, { ok: false, status: 302 });
+    }
+  });
+  await assert.rejects(
+    provider.generate({ prompt: "private prompt", maxOutputChars: 100 }),
+    { code: "AI_PROVIDER_HTTP_ERROR" }
+  );
+  const healthProvider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.redirect, "error");
+      return response({}, { ok: false, status: 302 });
+    }
+  });
+  assert.equal(await healthProvider.checkHealth(), false);
+});
