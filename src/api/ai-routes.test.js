@@ -56,6 +56,7 @@ test("rejects wrong methods, unknown fields and malformed project paths", async 
   const wrongMethod = response();
   await handler(request("/api/ai/projects/project-1/generate", { method: "GET" }), wrongMethod);
   assert.equal(wrongMethod.statusCode, 405);
+  assert.equal(wrongMethod.headers.Allow, "POST");
   const fields = response();
   await handler(request("/api/ai/projects/project-1/generate", { body: { provider: "test", prompt: "hello", userId: "forged" } }), fields);
   assert.equal(fields.statusCode, 400);
