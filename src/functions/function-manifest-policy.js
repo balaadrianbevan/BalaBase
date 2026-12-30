@@ -17,11 +17,12 @@ export class FunctionManifestError extends Error {
 }
 
 export function validateFunctionManifest(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new FunctionManifestError("A function manifest object is required.");
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      (Object.getPrototypeOf(input) !== Object.prototype && Object.getPrototypeOf(input) !== null)) {
+    throw new FunctionManifestError("A plain function manifest object is required.");
   }
   const allowedKeys = new Set(["name", "runtime", "entrypoint", "timeoutMs", "memoryMiB", "maxConcurrency"]);
-  if (Object.keys(input).some(key => !allowedKeys.has(key))) {
+  if (Reflect.ownKeys(input).some(key => typeof key !== "string" || !allowedKeys.has(key))) {
     throw new FunctionManifestError("The function manifest contains unsupported fields.");
   }
   if (typeof input.name !== "string" || !NAME_PATTERN.test(input.name)) {
