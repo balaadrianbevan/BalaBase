@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryCoordinatedOutbox
-} from "./database-restore-recovery-coordinated-outbox.js/database-restore-recovery-coordinated-outbox.js";
+} from "./database-restore-recovery-coordinated-outbox.js";
 
 function makeOutbox(records) {
   return {
