@@ -12,6 +12,7 @@ const commands = {
 };
 const calls = [];
 let objects = new Map();
+let corruptRead = false;
 const client = {
   async send(command) {
     calls.push(command);
@@ -27,7 +28,9 @@ const client = {
     if (name === "GetObjectCommand") {
       const body = objects.get(input.Key);
       if (!body) throw Object.assign(new Error("missing"), { $metadata: { httpStatusCode: 404 } });
-      return { Body: body };
+      const { createHash } = await import("node:crypto");
+      const checksum = createHash("sha256").update(body).digest("base64");
+      return { Body: corruptRead ? Buffer.from("tampered") : body, ChecksumSHA256: checksum };
     }
     if (name === "HeadObjectCommand") {
       const body = objects.get(input.Key);
@@ -62,6 +65,15 @@ test("rejects conditional overwrite and returns missing objects safely", async (
   await assert.rejects(() => adapter.putObject({ key: "backups/db.sqlite", body: Buffer.from("other"), ifAbsent: true }), { code: "OBJECT_ALREADY_EXISTS" });
   assert.equal(await adapter.getObject({ key: "missing.sqlite" }), null);
   assert.equal(await adapter.headObject({ key: "missing.sqlite" }), null);
+});
+
+test("rejects remote objects whose returned checksum does not match the bytes", async () => {
+  corruptRead = true;
+  await assert.rejects(
+    () => adapter.getObject({ key: "backups/db.sqlite" }),
+    { code: "OBJECT_CHECKSUM_MISMATCH" }
+  );
+  corruptRead = false;
 });
 
 test("lists within configured prefix and deletes objects", async () => {
