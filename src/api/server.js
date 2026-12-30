@@ -25,6 +25,7 @@
 import { createServer } from "node:http";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
 import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
+import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
 import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
 
@@ -492,6 +493,10 @@ if (migrationConfigurationRequested) {
 }
 
 const requestMetrics = new RequestMetricsRegistry();
+const prometheusMetricsHandler = createPrometheusMetricsHandler({
+  registry: requestMetrics,
+  token: process.env.BALABASE_METRICS_SCRAPE_TOKEN
+});
 
 let shuttingDown = false;
 
@@ -617,6 +622,12 @@ const server = createServer(
           });
           return;
         }
+      }
+
+      // PRIVATE PROMETHEUS SCRAPE ENDPOINT (disabled without an operator token)
+      if (pathname === "/metrics") {
+        prometheusMetricsHandler(request, response);
+        return;
       }
 
       // HEALTH CHECK
