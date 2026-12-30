@@ -68,6 +68,7 @@ function createManager(report, notifications, events) {
 }
 
 async function test(name, callback) {
+  rmSync(filePath, { force: true });
   await callback();
   process.stdout.write(`PASS ${name}\n`);
 }
