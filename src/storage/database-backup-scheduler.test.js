@@ -201,6 +201,42 @@ test("prevents overlapping backup executions", async () => {
   await first;
 });
 
+test("runs an initial backup immediately when configured to do so", async () => {
+  const { scheduler, calls } = createFixture({ runOnStart: true });
+  assert.equal(scheduler.start(), true);
+  await scheduler.waitForIdle();
+  assert.equal(calls.backups.length, 1);
+  assert.equal(calls.records.length, 1);
+  assert.equal(scheduler.getStatus().running, false);
+  scheduler.stop();
+});
+
+test("waits for an active backup before reporting idle", async () => {
+  let releaseBackup;
+  const { scheduler } = createFixture({
+    backupService: {
+      createBackup() {
+        return new Promise(resolve => {
+          releaseBackup = () => resolve({ success: true, backupPath: "/tmp/balabase-test-backups/wait.sqlite" });
+        });
+      }
+    }
+  });
+  const first = scheduler.runOnce();
+  await new Promise(resolve => setImmediate(resolve));
+  let idleResolved = false;
+  const idle = scheduler.waitForIdle().then(value => {
+    idleResolved = true;
+    return value;
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(idleResolved, false);
+  releaseBackup();
+  await first;
+  assert.equal(await idle, true);
+  assert.equal(idleResolved, true);
+});
+
 test("reports scheduler state", () => {
   const { scheduler } = createFixture();
 

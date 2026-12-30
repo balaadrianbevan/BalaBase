@@ -78,6 +78,8 @@ export class DatabaseBackupScheduler {
 
     this.clock = options.clock ?? (() => new Date());
     this.onError = options.onError ?? (() => {});
+    this.runOnStart = options.runOnStart === true;
+    this.activeRun = null;
 
     this.timerApi = options.timerApi ?? {
       setInterval,
@@ -89,113 +91,48 @@ export class DatabaseBackupScheduler {
     this.stopped = true;
   }
 
-  async runOnce() {
-    if (!this.policy.enabled) {
-      return {
-        success: false,
-        skipped: true,
-        reason: "Backup policy is disabled."
-      };
-    }
-
-    if (this.running) {
-      return {
-        success: false,
-        skipped: true,
-        reason: "A backup is already running."
-      };
-    }
-
+  runOnce() {
+    if (!this.policy.enabled) return Promise.resolve({ success: false, skipped: true, reason: "Backup policy is disabled." });
+    if (this.running) return Promise.resolve({ success: false, skipped: true, reason: "A backup is already running." });
     this.running = true;
+    const operation = this.executeBackup();
+    this.activeRun = operation;
+    return operation;
+  }
 
+  async executeBackup() {
     try {
       const adapter = await this.getAdapter();
       const sourcePath = await this.getSourcePath();
-
-      if (typeof sourcePath !== "string" || !sourcePath.trim()) {
-        throw new Error("A valid source database path is required.");
-      }
-
+      if (typeof sourcePath !== "string" || !sourcePath.trim()) throw new Error("A valid source database path is required.");
       const createdAt = this.clock();
-
-      if (!(createdAt instanceof Date) ||
-          !Number.isFinite(createdAt.getTime())) {
-        throw new Error("The scheduler clock returned an invalid date.");
-      }
-
-      const filename =
-        `balabase-${createdAt.getTime()}-${randomUUID()}.sqlite`;
-
-      const destinationPath = resolve(
-        this.policy.backupDirectory,
-        filename
-      );
-
-      if (!isInsideDirectory(
-        resolve(this.policy.backupDirectory),
-        destinationPath
-      )) {
-        throw new Error("Backup destination is outside its configured directory.");
-      }
-
-      const backupResult = await this.backupService.createBackup({
-        adapter,
-        sourcePath,
-        destinationPath,
-        rate: this.policy.rate
-      });
-
-      if (
-        !backupResult ||
-        backupResult.success !== true ||
-        typeof backupResult.backupPath !== "string"
-      ) {
-        throw new Error("Backup service returned an invalid result.");
-      }
-
-      const manifestEntry = await this.manifest.recordBackup({
-        backupPath: backupResult.backupPath,
-        sourcePath,
-        createdAt: backupResult.createdAt ?? createdAt.toISOString()
-      });
-
+      if (!(createdAt instanceof Date) || !Number.isFinite(createdAt.getTime())) throw new Error("The scheduler clock returned an invalid date.");
+      const filename = `balabase-${createdAt.getTime()}-${randomUUID()}.sqlite`;
+      const destinationPath = resolve(this.policy.backupDirectory, filename);
+      if (!isInsideDirectory(resolve(this.policy.backupDirectory), destinationPath)) throw new Error("Backup destination is outside its configured directory.");
+      const backupResult = await this.backupService.createBackup({ adapter, sourcePath, destinationPath, rate: this.policy.rate });
+      if (!backupResult || backupResult.success !== true || typeof backupResult.backupPath !== "string") throw new Error("Backup service returned an invalid result.");
+      const manifestEntry = await this.manifest.recordBackup({ backupPath: backupResult.backupPath, sourcePath, createdAt: backupResult.createdAt ?? createdAt.toISOString() });
       const remoteBackup = this.remotePublisher
-        ? await this.remotePublisher.publishBackup({
-            backupPath: backupResult.backupPath,
-            backupId: manifestEntry.id,
-            expectedSHA256: manifestEntry.sha256,
-            expectedSizeBytes: manifestEntry.sizeBytes
-          })
+        ? await this.remotePublisher.publishBackup({ backupPath: backupResult.backupPath, backupId: manifestEntry.id, expectedSHA256: manifestEntry.sha256, expectedSizeBytes: manifestEntry.sizeBytes })
         : null;
-
-      if (remoteBackup) {
-        await this.manifest.recordRemoteBackup(manifestEntry.id, remoteBackup);
-      }
-
+      if (remoteBackup) await this.manifest.recordRemoteBackup(manifestEntry.id, remoteBackup);
       const retention = this.retentionManager
         ? await (typeof this.retentionManager.pruneWithRemote === "function"
-            ? this.retentionManager.pruneWithRemote({
-                keepLast: this.policy.keepLast,
-                maxAgeDays: this.policy.maxAgeDays,
-                now: createdAt
-              })
-            : this.retentionManager.prune({
-                keepLast: this.policy.keepLast,
-                maxAgeDays: this.policy.maxAgeDays,
-                now: createdAt
-              }))
+            ? this.retentionManager.pruneWithRemote({ keepLast: this.policy.keepLast, maxAgeDays: this.policy.maxAgeDays, now: createdAt })
+            : this.retentionManager.prune({ keepLast: this.policy.keepLast, maxAgeDays: this.policy.maxAgeDays, now: createdAt }))
         : null;
-
-      return {
-        success: true,
-        backup: backupResult,
-        manifestEntry,
-        remoteBackup,
-        retention
-      };
+      return { success: true, backup: backupResult, manifestEntry, remoteBackup, retention };
     } finally {
       this.running = false;
+      this.activeRun = null;
     }
+  }
+
+  async waitForIdle() {
+    const activeRun = this.activeRun;
+    if (activeRun) await activeRun;
+    return !this.running;
   }
 
   start() {
@@ -218,6 +155,16 @@ export class DatabaseBackupScheduler {
         }
       });
     }, this.policy.intervalMs);
+
+    if (this.runOnStart) {
+      this.runOnce().catch((error) => {
+        try {
+          this.onError(error);
+        } catch {
+          // Error reporting must not break the scheduler.
+        }
+      });
+    }
 
     return true;
   }
