@@ -131,7 +131,7 @@ function createStore() {
 function createSessionManager() {
   return {
     async validateSession(token) {
-      if (token !== "valid-test-session-token") {
+      if (token !== "valid-test-session-token-1234567890") {
         return null;
       }
 
