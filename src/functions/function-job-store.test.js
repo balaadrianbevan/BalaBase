@@ -44,7 +44,7 @@ try {
 
   assert.throws(() => store.create({ projectId: "p", functionId: "f", payload: [] }), { code: "INVALID_FUNCTION_PAYLOAD" });
   assert.throws(() => store.create({ projectId: "p", functionId: "f", payload: { value: "x".repeat(70_000) } }), { code: "FUNCTION_PAYLOAD_TOO_LARGE" });
-  assert.equal(store.listForProject("project-1").length, 3);
+  assert.equal(store.listForProject("project-1").length, 4);
   assert.equal(store.checkConnection(), true);
   store.close();
   store = new SQLiteFunctionJobStore(path);
