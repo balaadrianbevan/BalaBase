@@ -70,7 +70,7 @@ jobs:
           node-version: 22
 
       - name: Test and validate trusted staging harness
-        run: node --test scripts/authenticated-staging-e2e.test.js && node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js
+        run: node --test scripts/authenticated-staging-e2e.test.js scripts/staging-health-diagnostics.test.js && node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js && node --check scripts/staging-health-diagnostics.js
 
       - name: Run authenticated staging journey against exact deployed candidate
         env:
@@ -86,3 +86,9 @@ jobs:
             exit 1
           fi
           node scripts/authenticated-staging-e2e.js
+
+      - name: Diagnose staging readiness after authenticated journey
+        if: always()
+        env:
+          BALABASE_DIAGNOSTICS_BASE_URL: https://balabase-staging.onrender.com
+        run: node scripts/staging-health-diagnostics.js
