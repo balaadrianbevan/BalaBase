@@ -36,9 +36,14 @@ export class DatabaseBackupHealthMonitor {
     this.clock = options.clock ?? (() => new Date());
     this.verifyBackup =
       options.verifyBackup ?? verifySQLiteBackup;
+    this.verifyRemoteBackup = options.verifyRemoteBackup ?? null;
 
     if (typeof this.clock !== "function") {
       throw new TypeError("clock must be a function.");
+    }
+
+    if (this.verifyRemoteBackup !== null && typeof this.verifyRemoteBackup !== "function") {
+      throw new TypeError("verifyRemoteBackup must be a function.");
     }
 
     if (typeof this.verifyBackup !== "function") {
@@ -106,13 +111,27 @@ export class DatabaseBackupHealthMonitor {
           continue;
         }
 
+        let remoteBackupStatus = "not-configured";
+        if (entry.remoteBackup) {
+          remoteBackupStatus = "unverified";
+          if (this.verifyRemoteBackup) {
+            try {
+              const remoteVerification = await this.verifyRemoteBackup(entry.remoteBackup, entry);
+              remoteBackupStatus = remoteVerification?.valid === true ? "healthy" : "failed";
+            } catch {
+              remoteBackupStatus = "failed";
+            }
+          }
+        }
         checks.push({
           backupId: entry.id,
-          status: "healthy",
+          status: remoteBackupStatus === "failed" ? "failed" :
+            remoteBackupStatus === "unverified" ? "degraded" : "healthy",
           sizeBytes: verification.sizeBytes,
           sha256: verification.sha256,
           integrityCheck: verification.integrityCheck,
-          hashMatches: true
+          hashMatches: true,
+          remoteBackupStatus
         });
       } catch {
         // Verification exceptions may contain filesystem paths or provider
