@@ -45,7 +45,7 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       principalId: request.principalId,
       action: request.action,
       resourceId: request.resourceId,
-      projectId: request.projectId ?? null,
+      projectId: request.projectId,
       operatorReference: request.operatorReference
     });
 
