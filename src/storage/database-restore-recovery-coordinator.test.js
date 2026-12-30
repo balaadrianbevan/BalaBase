@@ -84,7 +84,15 @@ function createCoordinator(
     },
     policy,
     journal,
-    lock
+    lock,
+    authorizationEnforcer: {
+      async enforce() {
+        return {
+          authorized: true,
+          authorizationId: "test-restore-authorization"
+        };
+      }
+    }
   });
 
   return {
@@ -97,7 +105,11 @@ function createCoordinator(
 const validOptions = {
   backupPath: join(root, "backup.sqlite"),
   destinationPath: join(root, "destination.sqlite"),
-  confirmOfflineRestore: true
+  confirmOfflineRestore: true,
+  explicitlyRequested: true,
+  principalId: "operator-test",
+  resourceId: "database-test",
+  operatorReference: "test-restore-operation"
 };
 
 async function run() {
