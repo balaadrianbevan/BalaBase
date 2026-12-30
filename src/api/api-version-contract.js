@@ -35,9 +35,28 @@ export function parseVersionedApiPath(pathname, supportedVersions = DEFAULT_SUPP
   if (!supportedVersions.includes(version)) {
     throw new ApiVersionError("The requested API version is not supported.", "UNSUPPORTED_API_VERSION");
   }
-  const resourcePath = "/" + segments.slice(3).join("/");
-  if (resourcePath === "/" || resourcePath.includes("//") || resourcePath.split("/").some(part => part === "." || part === "..")) {
+  const resourceSegments = segments.slice(3);
+  if (resourceSegments.length === 0 || resourceSegments.some(part => part.length === 0)) {
     throw new ApiVersionError("The API resource path is invalid.");
   }
+
+  // Validate decoded segments before forwarding the path to an existing
+  // handler. Encoded separators and dot segments must not bypass routing
+  // boundaries; malformed escapes fail closed.
+  for (const segment of resourceSegments) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      throw new ApiVersionError("The API resource path contains malformed encoding.");
+    }
+    if (decoded === "." || decoded === ".." ||
+        decoded.includes("/") || decoded.includes("\\") ||
+        decoded.includes("%") || /[\\u0000-\\u001f\\u007f]/.test(decoded)) {
+      throw new ApiVersionError("The API resource path is invalid.");
+    }
+  }
+
+  const resourcePath = "/" + resourceSegments.join("/");
   return Object.freeze({ version, resourcePath });
 }
