@@ -45,10 +45,13 @@ export class S3CompatibleObjectStorageAdapter {
     if (typeof prefix !== "string" || (prefix && normalizeObjectKey(prefix.replace(/\/$/, "")) !== prefix.replace(/\/$/, ""))) {
       throw new TypeError("The object storage prefix is invalid.");
     }
+    if (capabilities.immutableRetention === true || capabilities.versionedObjects === true) {
+      throw new TypeError("This adapter does not yet implement object-lock retention or version-aware operations.");
+    }
     const declared = {
       conditionalCreate: true,
-      immutableRetention: capabilities.immutableRetention === true,
-      versionedObjects: capabilities.versionedObjects === true,
+      immutableRetention: false,
+      versionedObjects: false,
       sha256Checksums: true
     };
     this.client = client;
