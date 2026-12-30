@@ -204,6 +204,15 @@ async function run() {
       assert.equal(unsupportedMethod.status, 405);
     });
 
+    const traversalFileId = await fetch(
+      `${baseURL}/api/storage/projects/project-1/files/%2e%2e%2fsecret`,
+      { headers }
+    );
+
+    test("Reject encoded path traversal in file identifiers", () => {
+      assert.equal(traversalFileId.status, 400);
+    });
+
     // API KEY AUTHENTICATION TESTS
 
     const apiKeyList = await fetch(
