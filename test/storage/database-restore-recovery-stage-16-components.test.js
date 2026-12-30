@@ -183,7 +183,11 @@ test("batch validator rejects inconsistent counters", () => {
 
 test("recovery gate rejects missing authorization", () => {
   const gate =
-    new DatabaseRestoreRecoveryExecutionGate();
+    new DatabaseRestoreRecoveryExecutionGate({
+      authorizationVerifier: {
+        verify: () => false
+      }
+    });
 
   const result = gate.assess({
     explicitlyRequested: true,
@@ -204,7 +208,11 @@ test("recovery gate rejects missing authorization", () => {
 
 test("recovery gate permits consideration with all evidence", () => {
   const gate =
-    new DatabaseRestoreRecoveryExecutionGate();
+    new DatabaseRestoreRecoveryExecutionGate({
+      authorizationVerifier: {
+        verify: () => true
+      }
+    });
 
   const result = gate.assess({
     explicitlyRequested: true,
