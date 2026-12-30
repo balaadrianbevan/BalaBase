@@ -99,6 +99,7 @@ import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.j
 import { createFunctionJobRoutes } from "./function-job-routes.js";
 import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
+import { assessPersistentStorageConfiguration } from "../operations/persistent-storage-policy.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -189,6 +190,40 @@ const MIGRATION_SOURCE_SHARD_ID =
 const MIGRATION_HISTORY_PATH =
   process.env.BALABASE_MIGRATION_HISTORY_PATH ||
   "./data/balabase-migration-history.sqlite";
+
+const persistentStorageRequiredValue = process.env.BALABASE_REQUIRE_PERSISTENT_STORAGE;
+if (persistentStorageRequiredValue !== undefined &&
+    persistentStorageRequiredValue !== "true" &&
+    persistentStorageRequiredValue !== "false") {
+  throw new Error("BALABASE_REQUIRE_PERSISTENT_STORAGE must be true or false.");
+}
+const persistentStorageAssessment = assessPersistentStorageConfiguration({
+  directory: process.env.BALABASE_PERSISTENT_DATA_DIRECTORY,
+  required: persistentStorageRequiredValue === "true",
+  paths: {
+    database: DATABASE_PATH,
+    users: USERS_DATABASE_PATH,
+    sessions: SESSIONS_DATABASE_PATH,
+    refreshTokens: REFRESH_TOKEN_DATABASE_PATH,
+    passwordResets: PASSWORD_RESET_DATABASE_PATH,
+    emailVerification: EMAIL_VERIFICATION_DATABASE_PATH,
+    mfa: MFA_DATABASE_PATH,
+    securityAudit: SECURITY_AUDIT_DATABASE_PATH,
+    aiUsage: AI_USAGE_DATABASE_PATH,
+    rateLimits: AUTH_RATE_LIMIT_DATABASE_PATH,
+    projects: PROJECTS_PATH,
+    fileMetadata: FILES_DATABASE_PATH,
+    fileContent: FILES_STORAGE_PATH,
+    fileQuotas: FILE_QUOTAS_DATABASE_PATH,
+    migrationRecoveryAudit: MIGRATION_RECOVERY_AUDIT_PATH,
+    migrationHistory: MIGRATION_HISTORY_PATH,
+    backups: process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
+    backupManifest: process.env.BALABASE_BACKUP_MANIFEST_PATH || "./data/backup-manifest.json"
+  }
+});
+if (persistentStorageAssessment.required && !persistentStorageAssessment.configured) {
+  throw new Error("Persistent storage is required, but one or more BalaBase data paths are not contained by BALABASE_PERSISTENT_DATA_DIRECTORY.");
+}
 
 const migrationConfigurationRequested =
   Boolean(
@@ -917,6 +952,7 @@ const server = createServer(
               deployment: deploymentCommitSha
                 ? { commitSha: deploymentCommitSha.toLowerCase() }
                 : null,
+              persistence: persistentStorageAssessment,
               databaseBackups: {
                 ...databaseBackupRuntime.getStatus(),
                 connection: databaseBackupStatus,
