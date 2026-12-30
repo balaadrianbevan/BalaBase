@@ -70,15 +70,17 @@ export class ServiceHealthRegistry {
         let timer;
         let status = "error";
         let healthy = false;
+        const controller = new AbortController();
 
         try {
           const result = await Promise.race([
-            Promise.resolve().then(() => entry.check()),
+            Promise.resolve().then(() => entry.check(controller.signal)),
             new Promise((_, reject) => {
               timer = setTimeout(() => {
                 const error = new Error("Health check timed out.");
                 error.code = "HEALTH_CHECK_TIMEOUT";
                 reject(error);
+                controller.abort(error);
               }, entry.timeoutMs);
             })
           ]);
