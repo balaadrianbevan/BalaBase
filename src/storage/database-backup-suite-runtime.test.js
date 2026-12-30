@@ -26,6 +26,7 @@ test("backup suite creates isolated target paths and aggregates health", async (
     targets: [target("core"), target("users")],
     backupDirectory: "/tmp/suite-backups",
     manifestDirectory: "/tmp/suite-manifests",
+    manifestPath: "/tmp/legacy/core-manifest.json",
     createRuntime: async options => {
       created.push(options);
       return {
@@ -42,6 +43,7 @@ test("backup suite creates isolated target paths and aggregates health", async (
   assert.equal(created[0].backupDirectory, "/tmp/suite-backups/core");
   assert.equal(created[1].manifestPath, "/tmp/suite-manifests/users.json");
   assert.equal(created[0].backupKeyPrefix, "balabase/database-backups/core");
+  assert.equal(created[0].manifestPath, "/tmp/legacy/core-manifest.json");
   assert.equal((await runtime.checkConnection()).connected, true);
   const health = await runtime.inspectBackupHealth();
   assert.equal(health.status, "healthy");
