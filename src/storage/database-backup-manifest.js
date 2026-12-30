@@ -25,6 +25,7 @@ import {
 
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { normalizeObjectKey } from "./object-storage-provider-contract.js";
 
 import {
   verifySQLiteBackup
@@ -255,6 +256,43 @@ export class DatabaseBackupManifest {
     }
 
     return { removedCount };
+  }
+
+  recordRemoteBackup(id, remoteBackup) {
+    if (typeof id !== "string" || !id.trim()) {
+      throw new TypeError("A backup ID is required.");
+    }
+    if (!remoteBackup || remoteBackup.success !== true ||
+        typeof remoteBackup.objectKey !== "string" ||
+        typeof remoteBackup.sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(remoteBackup.sha256) ||
+        !Number.isSafeInteger(remoteBackup.sizeBytes) || remoteBackup.sizeBytes < 1 ||
+        !validDate(remoteBackup.verifiedAt)) {
+      throw new TypeError("A verified remote backup receipt is required.");
+    }
+    const objectKey = normalizeObjectKey(remoteBackup.objectKey);
+    const manifest = this.readManifest();
+    const entry = manifest.backups.find(backup => backup.id === id);
+    if (!entry) throw new Error("Backup entry was not found.");
+    if (entry.sha256.toLowerCase() !== remoteBackup.sha256.toLowerCase() ||
+        entry.sizeBytes !== remoteBackup.sizeBytes) {
+      throw new Error("Remote backup identity does not match the local manifest entry.");
+    }
+    const receipt = {
+      objectKey,
+      sha256: remoteBackup.sha256.toLowerCase(),
+      sizeBytes: remoteBackup.sizeBytes,
+      verifiedAt: new Date(remoteBackup.verifiedAt).toISOString()
+    };
+    if (entry.remoteBackup &&
+        (entry.remoteBackup.objectKey !== receipt.objectKey ||
+         entry.remoteBackup.sha256 !== receipt.sha256 ||
+         entry.remoteBackup.sizeBytes !== receipt.sizeBytes)) {
+      throw new Error("A different remote backup receipt is already recorded.");
+    }
+    entry.remoteBackup = receipt;
+    writeJsonAtomically(this.manifestPath, manifest);
+    return { ...entry, remoteBackup: { ...receipt } };
   }
 
   async verifyEntry(id) {
