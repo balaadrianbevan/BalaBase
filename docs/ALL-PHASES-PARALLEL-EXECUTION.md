@@ -92,6 +92,10 @@ Regression tests for these cases are included in the existing phase-specific tes
 
 The HTTP server now exposes `GET` and `POST /api/realtime/projects/:projectId/events?topic=...`. GET streams Server-Sent Events; POST publishes JSON events. Session requests pass through the trusted realtime authorization policy, while bearer keys must carry `realtime:subscribe` or `realtime:publish`. The in-process broker applies subscriber and payload bounds and is closed during graceful shutdown. It is deliberately described as **single-instance and non-durable**: it does not provide cross-host fan-out, durable queues, replay guarantees or a multi-instance consistency contract.
 
+### Phase 7: durable function job queue foundation
+
+`src/functions/function-job-store.js` adds a SQLite-backed invocation queue with bounded JSON payloads, explicit queued/leased/completed/failed/cancelled states, transactional lease acquisition, worker ownership checks, lease-expiry recovery, bounded retries and project-scoped job listing. It stores invocation metadata only: **no user code is executed**. A sandboxed runtime, per-execution resource isolation, secret injection, scheduling policy and abuse controls remain required before function execution can be enabled.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
