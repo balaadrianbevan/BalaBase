@@ -38,7 +38,8 @@ export const PERMISSIONS = Object.freeze({
   DATABASE_RESTORE: "database:restore",
   API_KEY_MANAGE: "api-key:manage",
   REALTIME_SUBSCRIBE: "realtime:subscribe",
-  REALTIME_PUBLISH: "realtime:publish"
+  REALTIME_PUBLISH: "realtime:publish",
+  AI_USE: "ai:use"
 });
 
 export const ROLES = Object.freeze({
@@ -62,7 +63,8 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.RECORD_UPDATE,
     PERMISSIONS.RECORD_DELETE,
     PERMISSIONS.REALTIME_SUBSCRIBE,
-    PERMISSIONS.REALTIME_PUBLISH
+    PERMISSIONS.REALTIME_PUBLISH,
+    PERMISSIONS.AI_USE
   ]),
 
   [ROLES.VIEWER]: Object.freeze([
