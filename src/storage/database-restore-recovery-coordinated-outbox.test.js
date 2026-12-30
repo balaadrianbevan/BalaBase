@@ -142,7 +142,7 @@ try {
     assert.equal(recovery.recovered, 0);
   });
 
-  test("recovers old processing notifications after confirmation", () => {
+  test("marks old processing notifications failed pending review after confirmation", () => {
     const result = outbox.enqueue({
       dedupeKey: "old-processing",
       type: "recovery-alert",
@@ -169,7 +169,7 @@ try {
     assert.equal(recovery.recovered, 1);
     assert.equal(
       outbox.getById(result.notification.id).status,
-      "pending"
+      "failed"
     );
   });
 
