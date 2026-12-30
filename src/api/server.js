@@ -94,6 +94,7 @@ import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
 import { createAiRoutes } from "./ai-routes.js";
 import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
 import { createFunctionJobRoutes } from "./function-job-routes.js";
+import { createRemoteDatabaseBackupRuntime } from "../storage/remote-database-backup-runtime.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -298,6 +299,12 @@ const databaseRuntime =
   });
 
 const database = databaseRuntime.database;
+
+// Durable backups are opt-in; configured remote storage is validated at startup.
+const databaseBackupRuntime = await createRemoteDatabaseBackupRuntime({
+  adapter: databaseRuntime.provider,
+  databasePath: DATABASE_PATH
+});
 
 // FILE STORAGE
 
@@ -655,7 +662,8 @@ const server = createServer(
             databaseStatus,
             auditStatus,
             migrationConnectionStatus,
-            auditAnchorStatus
+            auditAnchorStatus,
+            databaseBackupStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
@@ -666,7 +674,8 @@ const server = createServer(
               : Promise.resolve(null),
             securityAuditAnchorRuntime
               ? securityAuditAnchorRuntime.check()
-              : Promise.resolve(null)
+              : Promise.resolve(null),
+            databaseBackupRuntime.checkConnection()
           ]);
 
           const fileStatus =
@@ -698,6 +707,9 @@ const server = createServer(
           readinessRegistry.register("function-job-queue", () => functionJobQueue.checkConnection() === true);
           readinessRegistry.register("file-quotas", () => quotaStatus === true);
           readinessRegistry.register("migration-audit", () => auditConnected);
+          if (databaseBackupRuntime.policy.enabled) {
+            readinessRegistry.register("database-backups", () => databaseBackupStatus.connected === true);
+          }
           if (migrationServices !== null) {
             readinessRegistry.register("database-migrations", () => migrationConnected);
           }
@@ -720,6 +732,10 @@ const server = createServer(
               deployment: deploymentCommitSha
                 ? { commitSha: deploymentCommitSha.toLowerCase() }
                 : null,
+              databaseBackups: {
+                ...databaseBackupRuntime.getStatus(),
+                connection: databaseBackupStatus
+              },
 
               databases: {
                 users: authenticationStatus.users,
@@ -998,6 +1014,10 @@ async function shutdown(signal) {
      */
 
     const services = [
+      [
+        "Database backup scheduler and remote storage",
+        () => databaseBackupRuntime.close()
+      ],
       [
         "Realtime broker",
         () => realtimeBroker.close()
