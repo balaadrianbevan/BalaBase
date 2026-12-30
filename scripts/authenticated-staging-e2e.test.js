@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+
+const source = readFileSync(new URL("./authenticated-staging-e2e.js", import.meta.url), "utf8");
+
+test("authenticated staging E2E requires an explicit URL, test identity, origin and exact commit", () => {
+  for (const setting of ["BALABASE_E2E_BASE_URL", "BALABASE_E2E_EMAIL", "BALABASE_E2E_PASSWORD", "BALABASE_E2E_ORIGIN", "BALABASE_EXPECTED_COMMIT"]) {
+    assert.ok(source.includes(setting), `Missing required E2E setting: ${setting}`);
+  }
+  assert.match(source, /validateExpectedCommit\(expectedCommit\)/);
+  assert.match(source, /waitForDeploymentSmokeCheck\(baseUrl, expectedCommit/);
+});
+
+test("authenticated staging E2E refuses to provision identities and requires an active verified test account", () => {
+  assert.match(source, /pre-provisioned, active test identity/);
+  assert.match(source, /complete email verification/);
+  assert.doesNotMatch(source, /registration\/register/);
+});
+
+test("authenticated staging E2E exercises auth, projects, database and file storage", () => {
+  for (const path of ["/api/auth/login", "/api/auth/me", "/api/projects", "/api/database/", "/api/storage/"]) {
+    assert.ok(source.includes(path), `Missing E2E path coverage: ${path}`);
+  }
+  assert.match(source, /Downloaded file content did not match/);
+});
+
+test("authenticated staging E2E attempts cleanup and logout even after test failure", () => {
+  assert.match(source, /finally \{/);
+  assert.match(source, /file cleanup/);
+  assert.match(source, /collection cleanup/);
+  assert.match(source, /project cleanup/);
+  assert.match(source, /logout\/session invalidation/);
+});
