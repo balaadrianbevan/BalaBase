@@ -9,7 +9,7 @@ import {
   DatabaseRestoreRecoveryAuthorizationReplayStorage
 } from "../../src/storage/database-restore-recovery-authorization-replay-storage.js";
 
-test("accepts the first replay claim and rejects a duplicate", () => {
+test("accepts the first replay claim and rejects a duplicate", async () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-replay-"));
 
   try {
@@ -28,12 +28,12 @@ test("accepts the first replay claim and rejects a duplicate", () => {
     };
 
     assert.equal(
-      storage.putIfAbsent("authorization-1", record),
+      await storage.putIfAbsent("authorization-1", record),
       true
     );
 
     assert.equal(
-      storage.putIfAbsent("authorization-1", record),
+      await storage.putIfAbsent("authorization-1", record),
       false
     );
 
@@ -43,7 +43,7 @@ test("accepts the first replay claim and rejects a duplicate", () => {
   }
 });
 
-test("retains replay claims after reopening storage", () => {
+test("retains replay claims after reopening storage", async () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-replay-"));
   const filePath = join(directory, "replay.sqlite");
 
@@ -52,7 +52,7 @@ test("retains replay claims after reopening storage", () => {
       new DatabaseRestoreRecoveryAuthorizationReplayStorage({ filePath });
 
     assert.equal(
-      first.putIfAbsent("authorization-2", {
+      await first.putIfAbsent("authorization-2", {
         claimedAt: Date.now(),
         expiresAt: Date.now() + 60000,
         principalId: "user-1",
@@ -69,7 +69,7 @@ test("retains replay claims after reopening storage", () => {
       new DatabaseRestoreRecoveryAuthorizationReplayStorage({ filePath });
 
     assert.equal(
-      second.putIfAbsent("authorization-2", {
+      await second.putIfAbsent("authorization-2", {
         claimedAt: Date.now(),
         expiresAt: Date.now() + 60000,
         principalId: "user-1",
@@ -85,7 +85,7 @@ test("retains replay claims after reopening storage", () => {
   }
 });
 
-test("rejects expired replay records", () => {
+test("rejects expired replay records", async () => {
   const directory = mkdtempSync(join(tmpdir(), "balabase-replay-"));
 
   try {
@@ -95,7 +95,7 @@ test("rejects expired replay records", () => {
       });
 
     assert.throws(
-      () => storage.putIfAbsent("expired", {
+      async () => storage.putIfAbsent("expired", {
         claimedAt: Date.now() - 10000,
         expiresAt: Date.now() - 1000,
         principalId: "user-1",
