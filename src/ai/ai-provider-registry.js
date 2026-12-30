@@ -18,6 +18,9 @@ export class AiProviderRegistry {
   #providers = new Map();
 
   register(name, adapter, options = {}) {
+    if (!options || typeof options !== "object" || Array.isArray(options)) {
+      throw new AiProviderRegistryError("AI provider options are invalid.", "INVALID_PROVIDER_OPTIONS");
+    }
     if (typeof name !== "string" || !PROVIDER_NAME.test(name)) {
       throw new AiProviderRegistryError("AI provider name is invalid.", "INVALID_PROVIDER_NAME");
     }
@@ -34,7 +37,13 @@ export class AiProviderRegistry {
     }
     const entry = Object.freeze({ adapter, enabled: options.enabled === true });
     this.#providers.set(name, entry);
-    return () => this.#providers.delete(name);
+    let registered = true;
+    return () => {
+      if (!registered) return false;
+      registered = false;
+      if (this.#providers.get(name) !== entry) return false;
+      return this.#providers.delete(name);
+    };
   }
 
   get(name) {
