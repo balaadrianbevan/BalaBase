@@ -20,6 +20,12 @@ if (!baseUrl || !email || !password || !origin || !expectedCommit) {
   throw new Error("Authenticated staging E2E configuration is incomplete.");
 }
 
+// This deployment serves the dashboard and API from one origin. Refuse to
+// send the dedicated test identity if the E2E Origin drifts from that host.
+if (new URL(origin).origin !== new URL(baseUrl).origin) {
+  throw new Error("Authenticated staging E2E must use the same origin as the deployed dashboard and API.");
+}
+
 validateExpectedCommit(expectedCommit);
 
 const runId = randomUUID();
