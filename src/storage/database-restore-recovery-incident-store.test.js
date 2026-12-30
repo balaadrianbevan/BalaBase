@@ -33,6 +33,7 @@ function createStore(options = {}) {
 }
 
 function test(name, callback) {
+  rmSync(filePath, { force: true });
   callback();
   process.stdout.write(`PASS ${name}\n`);
 }
