@@ -359,6 +359,7 @@ export function createDatabaseRoutes(options = {}) {
         if (!verifiedKey) {
           throw new DatabaseRouteError("Invalid, expired, revoked, or insufficient API key.", 401, "INVALID_API_KEY");
         }
+        apiKeyAccess = verifiedKey;
         const projectStore = projectAuthorization.projectStore;
         if (!projectStore || typeof projectStore.getProject !== "function") {
           throw new DatabaseRouteError("Project ownership could not be verified.", 503, "PROJECT_LOOKUP_UNAVAILABLE");
@@ -388,6 +389,11 @@ export function createDatabaseRoutes(options = {}) {
       // Use the trusted project owner's ID for storage.
       // Never accept this ID from the HTTP request.
       const storageOwnerId = validateId(access.ownerId, "project owner ID");
+      if (apiKeyAccess) {
+        apiKeys.recordUsage?.({
+          keyId: apiKeyAccess.keyId, projectId, method, route: url.pathname
+        });
+      }
 
       // 4. Handle collection endpoints.
       if (!collectionId) {
