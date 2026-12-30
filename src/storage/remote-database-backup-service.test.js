@@ -80,4 +80,8 @@ test("requires explicit offline confirmation and rejects incorrect backup finger
     objectKey: "backup.sqlite", destinationPath: "/tmp/restore.sqlite",
     expectedSHA256: "bad", confirmOfflineRestore: true
   }), { code: "INVALID_BACKUP_SHA256" });
+  await assert.rejects(() => service.restoreBackup({
+    objectKey: "other-prefix/backup.sqlite", destinationPath: "/tmp/restore.sqlite",
+    expectedSHA256: "a".repeat(64), confirmOfflineRestore: true
+  }), { code: "INVALID_REMOTE_BACKUP_KEY" });
 });
