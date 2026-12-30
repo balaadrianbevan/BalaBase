@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryIncidentLock
-} from "./database-restore-recovery-incident-lock.js/database-restore-recovery-incident-lock.js";
+} from "./database-restore-recovery-incident-lock.js";
 
 test("independent instances cannot simultaneously own one lock path", () => {
   const directory = mkdtempSync(
