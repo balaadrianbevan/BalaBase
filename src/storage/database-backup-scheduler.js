@@ -50,6 +50,12 @@ export class DatabaseBackupScheduler {
       throw new TypeError("getSourcePath must be a function.");
     }
 
+    if (options.remotePublisher !== undefined && options.remotePublisher !== null &&
+        typeof options.remotePublisher.publishBackup !== "function") {
+      throw new TypeError("remotePublisher must provide publishBackup.");
+    }
+
+    this.remotePublisher = options.remotePublisher ?? null;
     this.backupService = options.backupService;
     this.manifest = options.manifest;
     this.policy = options.policy;
@@ -139,10 +145,20 @@ export class DatabaseBackupScheduler {
         createdAt: backupResult.createdAt ?? createdAt.toISOString()
       });
 
+      const remoteBackup = this.remotePublisher
+        ? await this.remotePublisher.publishBackup({
+            backupPath: backupResult.backupPath,
+            backupId: manifestEntry.id,
+            expectedSHA256: manifestEntry.sha256,
+            expectedSizeBytes: manifestEntry.sizeBytes
+          })
+        : null;
+
       return {
         success: true,
         backup: backupResult,
-        manifestEntry
+        manifestEntry,
+        remoteBackup
       };
     } finally {
       this.running = false;
@@ -192,7 +208,8 @@ export class DatabaseBackupScheduler {
       running: this.running,
       scheduled: this.timer !== null,
       stopped: this.stopped,
-      intervalMs: this.policy.intervalMs
+      intervalMs: this.policy.intervalMs,
+      remoteBackupEnabled: this.remotePublisher !== null
     };
   }
 }
