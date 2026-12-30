@@ -96,7 +96,8 @@ export class DatabaseBackupHealthMonitor {
 
       try {
         const verification = await this.verifyBackup(
-          entry.backupPath
+          entry.backupPath,
+          { requiredTables: entry.requiredTables }
         );
 
         const hashMatches =

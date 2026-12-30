@@ -106,7 +106,8 @@ export class DatabaseRestoreService {
       destinationPath,
       expectedSHA256,
       confirmOfflineRestore = false,
-      overwrite = false
+      overwrite = false,
+      requiredTables
     } = options;
 
     if (
@@ -180,7 +181,7 @@ export class DatabaseRestoreService {
       );
     }
 
-    const verification = await verifySQLiteBackup(source);
+    const verification = await verifySQLiteBackup(source, { requiredTables });
 
     if (!verification.valid) {
       throw new Error(
@@ -240,7 +241,7 @@ export class DatabaseRestoreService {
       syncFile(temporaryPath);
 
       const restoredVerification =
-        await verifySQLiteBackup(temporaryPath);
+        await verifySQLiteBackup(temporaryPath, { requiredTables });
 
       if (
         !restoredVerification.valid ||
@@ -255,7 +256,7 @@ export class DatabaseRestoreService {
        * Detect source changes during the copy operation.
        */
       const latestSourceVerification =
-        await verifySQLiteBackup(source);
+        await verifySQLiteBackup(source, { requiredTables });
 
       if (
         !latestSourceVerification.valid ||

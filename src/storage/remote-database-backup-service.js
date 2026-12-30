@@ -52,10 +52,10 @@ export class RemoteDatabaseBackupService {
     this.clock = clock;
   }
 
-  async publishBackup({ backupPath, backupId, expectedSHA256, expectedSizeBytes } = {}) {
+  async publishBackup({ backupPath, backupId, expectedSHA256, expectedSizeBytes, requiredTables } = {}) {
     if (typeof backupPath !== "string" || !backupPath.trim()) throw new TypeError("A local backup path is required.");
     const id = validBackupId(backupId);
-    const verification = await this.verifyBackup(resolve(backupPath));
+    const verification = await this.verifyBackup(resolve(backupPath), { requiredTables });
     if (!verification?.valid || typeof verification.sha256 !== "string" || !Number.isSafeInteger(verification.sizeBytes)) {
       throw new RemoteDatabaseBackupError("Local backup failed SQLite integrity verification.", "LOCAL_BACKUP_INVALID");
     }
@@ -114,7 +114,7 @@ export class RemoteDatabaseBackupService {
     };
   }
 
-  async restoreBackup({ objectKey, destinationPath, expectedSHA256, confirmOfflineRestore = false, overwrite = false } = {}) {
+  async restoreBackup({ objectKey, destinationPath, expectedSHA256, confirmOfflineRestore = false, overwrite = false, requiredTables } = {}) {
     if (confirmOfflineRestore !== true) throw new RemoteDatabaseBackupError("Offline restore confirmation is required.", "OFFLINE_CONFIRMATION_REQUIRED");
     const key = normalizeObjectKey(objectKey);
     if (!key.startsWith(`${this.keyPrefix}/`)) throw new RemoteDatabaseBackupError("Remote backup key is outside the configured backup prefix.", "INVALID_REMOTE_BACKUP_KEY");
@@ -126,7 +126,7 @@ export class RemoteDatabaseBackupService {
       const downloaded = await this.objectStorage.downloadToFile({
         key, destinationPath: localBackupPath, expectedChecksum: expected
       });
-      const verification = await this.verifyBackup(localBackupPath);
+      const verification = await this.verifyBackup(localBackupPath, { requiredTables });
       if (!verification?.valid || verification.sha256.toLowerCase() !== expected ||
           verification.sizeBytes !== downloaded.size) {
         throw new RemoteDatabaseBackupError("Downloaded remote backup failed SQLite integrity or fingerprint verification.", "REMOTE_RESTORE_VERIFICATION_FAILED");
@@ -136,7 +136,8 @@ export class RemoteDatabaseBackupService {
         destinationPath: resolve(destinationPath),
         expectedSHA256: expected,
         confirmOfflineRestore: true,
-        overwrite
+        overwrite,
+        requiredTables
       });
       const now = this.clock();
       if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new RemoteDatabaseBackupError("Remote restore clock is invalid.", "INVALID_BACKUP_CLOCK");

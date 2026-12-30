@@ -61,7 +61,7 @@ function getDiagnostics() {
 async function waitForServer() {
   let lastError = null;
 
-  for (let attempt = 0; attempt < 50; attempt++) {
+  for (let attempt = 0; attempt < 150; attempt++) {
     if (
       serverProcess.exitCode !== null ||
       serverProcess.signalCode !== null
@@ -80,7 +80,19 @@ async function waitForServer() {
       );
 
       if (response.status === 200) return response;
-      lastError = new Error(`Health endpoint returned HTTP ${response.status} while readiness was being established.`);
+      let readinessDetails = "";
+      if (response.status === 503) {
+        try {
+          const body = await response.json();
+          readinessDetails = JSON.stringify({
+            readiness: body.readiness,
+            databaseBackups: body.databaseBackups?.health
+          });
+        } catch {}
+      }
+      lastError = new Error(
+        `Health endpoint returned HTTP ${response.status} while readiness was being established.${readinessDetails ? ` Readiness: ${readinessDetails}` : ""}`
+      );
       await delay(200);
     } catch (error) {
       lastError = error;
@@ -263,9 +275,15 @@ async function runTests() {
     check("Database backup health reports a verified fresh SQLite backup", () => {
       assert.equal(body.databaseBackups.enabled, true);
       assert.equal(body.databaseBackups.health.status, "healthy");
-      assert.equal(body.databaseBackups.health.backupCount, 1);
-      assert.equal(body.databaseBackups.health.verifiedCount, 1);
+      assert.ok(body.databaseBackups.targetCount >= 1);
+      assert.equal(body.databaseBackups.health.backupCount, body.databaseBackups.targetCount);
+      assert.equal(body.databaseBackups.health.verifiedCount, body.databaseBackups.targetCount);
       assert.equal(body.databaseBackups.health.failedCount, 0);
+      assert.equal(body.databaseBackups.health.targets.length, body.databaseBackups.targetCount);
+      assert.ok(body.databaseBackups.health.targets.every(target =>
+        target.status === "healthy" && target.backupCount === 1 &&
+        target.verifiedCount === 1 && target.failedCount === 0
+      ));
     });
 
     check("Readiness output contains no provider exception or connection details", () => {

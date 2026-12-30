@@ -23,6 +23,7 @@
  */
 
 import { createServer } from "node:http";
+import { resolve } from "node:path";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
 import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
 import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
@@ -94,7 +95,7 @@ import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
 import { createAiRoutes } from "./ai-routes.js";
 import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
 import { createFunctionJobRoutes } from "./function-job-routes.js";
-import { createRemoteDatabaseBackupRuntime } from "../storage/remote-database-backup-runtime.js";
+import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -119,6 +120,42 @@ if (deploymentCommitSha !== null &&
 const DATABASE_PATH =
   process.env.BALABASE_DATABASE_PATH ||
   "./data/balabase-database.sqlite";
+
+const USERS_DATABASE_PATH =
+  process.env.BALABASE_USERS_DATABASE_PATH ||
+  "./data/balabase-users.sqlite";
+
+const SESSIONS_DATABASE_PATH =
+  process.env.BALABASE_SESSIONS_DATABASE_PATH ||
+  "./data/balabase-sessions.sqlite";
+
+const REFRESH_TOKEN_DATABASE_PATH =
+  process.env.BALABASE_REFRESH_TOKEN_DATABASE_PATH ||
+  "./data/balabase-refresh-tokens.sqlite";
+
+const PASSWORD_RESET_DATABASE_PATH =
+  process.env.BALABASE_PASSWORD_RESET_DATABASE_PATH ||
+  "./data/balabase-password-resets.sqlite";
+
+const EMAIL_VERIFICATION_DATABASE_PATH =
+  process.env.BALABASE_EMAIL_VERIFICATION_DATABASE_PATH ||
+  "./data/balabase-email-verification.sqlite";
+
+const MFA_DATABASE_PATH =
+  process.env.BALABASE_MFA_DATABASE_PATH ||
+  "./data/balabase-mfa.sqlite";
+
+const SECURITY_AUDIT_DATABASE_PATH =
+  process.env.BALABASE_SECURITY_AUDIT_DATABASE_PATH ||
+  "./data/balabase-security-audit.sqlite";
+
+const AI_USAGE_DATABASE_PATH =
+  process.env.BALABASE_AI_USAGE_DATABASE_PATH ||
+  "./data/balabase-ai-usage.sqlite";
+
+const AUTH_RATE_LIMIT_DATABASE_PATH =
+  process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
+  "./data/balabase-rate-limits.sqlite";
 
 const PROJECTS_PATH =
   process.env.BALABASE_PROJECTS_PATH ||
@@ -239,10 +276,15 @@ if (requireVerifiedEmail &&
 
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
+    userDatabase: USERS_DATABASE_PATH,
+    sessionDatabase: SESSIONS_DATABASE_PATH,
     projectDatabase: PROJECTS_PATH,
     mfaEncryptionKey: process.env.BALABASE_MFA_ENCRYPTION_KEY,
-    mfaDatabase: process.env.BALABASE_MFA_DATABASE_PATH,
-    refreshTokenDatabase: process.env.BALABASE_REFRESH_TOKEN_DATABASE_PATH,
+    mfaDatabase: MFA_DATABASE_PATH,
+    refreshTokenDatabase: REFRESH_TOKEN_DATABASE_PATH,
+    passwordResetDatabase: PASSWORD_RESET_DATABASE_PATH,
+    emailVerificationDatabase: EMAIL_VERIFICATION_DATABASE_PATH,
+    securityAuditDatabase: SECURITY_AUDIT_DATABASE_PATH,
     requireVerifiedEmail,
     emailVerificationDelivery:
       typeof emailDeliveryProvider?.sendEmailVerification === "function"
@@ -300,12 +342,6 @@ const databaseRuntime =
 
 const database = databaseRuntime.database;
 
-// Durable backups are opt-in; configured remote storage is validated at startup.
-const databaseBackupRuntime = await createRemoteDatabaseBackupRuntime({
-  adapter: databaseRuntime.provider,
-  databasePath: DATABASE_PATH
-});
-
 // FILE STORAGE
 
 const rawFileStorage =
@@ -343,8 +379,7 @@ const postgresRateLimitPool = await loadPostgreSQLRateLimitPool({
 
 const authenticationRateLimitRuntime = await createAuthenticationRateLimiter({
   postgresPool: postgresRateLimitPool,
-  sqliteDatabasePath: process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
-    "./data/balabase-rate-limits.sqlite",
+  sqliteDatabasePath: AUTH_RATE_LIMIT_DATABASE_PATH,
   closePostgresPool: Boolean(postgresRateLimitPool)
 });
 
@@ -434,10 +469,7 @@ const realtimeHandler = createRealtimeRoutes({
 // AI API — provider registry starts empty; external inference stays disabled
 // until an operator explicitly registers and enables a trusted adapter.
 const aiProviderRegistry = new AiProviderRegistry();
-const aiQuotaStore = new SQLiteAiQuotaStore(
-  process.env.BALABASE_AI_USAGE_DATABASE_PATH ||
-  "./data/balabase-ai-usage.sqlite"
-);
+const aiQuotaStore = new SQLiteAiQuotaStore(AI_USAGE_DATABASE_PATH);
 const aiRequestService = new BalaBaseAiRequestService({
   registry: aiProviderRegistry,
   projectAuthorization,
@@ -449,6 +481,52 @@ const aiHandler = createAiRoutes({
   allowedOrigin: ALLOWED_ORIGIN
 });
 const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
+
+// Every persistent SQLite store is included once. Project metadata and
+// function jobs share PROJECTS_PATH, so path-based de-duplication prevents
+// inconsistent duplicate snapshots of the same live database.
+const databaseBackupTargets = [];
+const backupTargetPaths = new Set();
+function addDatabaseBackupTarget(name, databasePath, database, requiredTables = []) {
+  if (!database) return;
+  const normalizedPath = resolve(databasePath);
+  if (normalizedPath === resolve(":memory:") || backupTargetPaths.has(normalizedPath)) return;
+  if (typeof database.prepare !== "function") {
+    throw new TypeError(`Backup target ${name} is not an active SQLite database.`);
+  }
+  backupTargetPaths.add(normalizedPath);
+  databaseBackupTargets.push({
+    name,
+    databasePath: normalizedPath,
+    adapter: { database },
+    requiredTables
+  });
+}
+
+addDatabaseBackupTarget("core", DATABASE_PATH, databaseRuntime.provider.database, [
+  "database_collections",
+  "database_records"
+]);
+addDatabaseBackupTarget("users", USERS_DATABASE_PATH, authenticationSystem.userStore?.db);
+addDatabaseBackupTarget("sessions", SESSIONS_DATABASE_PATH, authenticationSystem.sessionStore?.db);
+addDatabaseBackupTarget("projects-and-functions", PROJECTS_PATH, authenticationSystem.projectStore?.db);
+addDatabaseBackupTarget("refresh-tokens", REFRESH_TOKEN_DATABASE_PATH, authenticationSystem.refreshTokenStore?.db);
+addDatabaseBackupTarget("password-resets", PASSWORD_RESET_DATABASE_PATH, authenticationSystem.passwordResetStore?.db);
+addDatabaseBackupTarget("email-verification", EMAIL_VERIFICATION_DATABASE_PATH, authenticationSystem.emailVerificationStore?.db);
+addDatabaseBackupTarget("mfa", MFA_DATABASE_PATH, authenticationSystem.mfaStore?.db);
+addDatabaseBackupTarget("security-audit", SECURITY_AUDIT_DATABASE_PATH, authenticationSystem.securityAudit?.db);
+addDatabaseBackupTarget("file-metadata", FILES_DATABASE_PATH, rawFileStorage.database);
+addDatabaseBackupTarget("file-quotas", FILE_QUOTAS_DATABASE_PATH, fileStorageQuota.database);
+addDatabaseBackupTarget("migration-recovery-audit", MIGRATION_RECOVERY_AUDIT_PATH, migrationRecoveryAuditStore.database);
+addDatabaseBackupTarget("ai-usage", AI_USAGE_DATABASE_PATH, aiQuotaStore.db);
+if (authenticationRateLimitRuntime.provider === "sqlite") {
+  addDatabaseBackupTarget("authentication-rate-limits", AUTH_RATE_LIMIT_DATABASE_PATH, authenticationRateLimitRuntime.limiter.db);
+}
+
+const databaseBackupRuntime = await createDatabaseBackupSuiteRuntime({
+  targets: databaseBackupTargets
+});
+
 const functionJobHandler = createFunctionJobRoutes({
   queue: functionJobQueue,
   securityContextAuthenticator,

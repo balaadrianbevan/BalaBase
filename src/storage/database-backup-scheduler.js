@@ -75,6 +75,7 @@ export class DatabaseBackupScheduler {
     this.policy = options.policy;
     this.getAdapter = options.getAdapter;
     this.getSourcePath = options.getSourcePath;
+    this.requiredTables = options.requiredTables;
 
     this.clock = options.clock ?? (() => new Date());
     this.onError = options.onError ?? (() => {});
@@ -110,11 +111,22 @@ export class DatabaseBackupScheduler {
       const filename = `balabase-${createdAt.getTime()}-${randomUUID()}.sqlite`;
       const destinationPath = resolve(this.policy.backupDirectory, filename);
       if (!isInsideDirectory(resolve(this.policy.backupDirectory), destinationPath)) throw new Error("Backup destination is outside its configured directory.");
-      const backupResult = await this.backupService.createBackup({ adapter, sourcePath, destinationPath, rate: this.policy.rate });
+      const backupResult = await this.backupService.createBackup({
+        adapter, sourcePath, destinationPath, rate: this.policy.rate,
+        requiredTables: this.requiredTables
+      });
       if (!backupResult || backupResult.success !== true || typeof backupResult.backupPath !== "string") throw new Error("Backup service returned an invalid result.");
-      const manifestEntry = await this.manifest.recordBackup({ backupPath: backupResult.backupPath, sourcePath, createdAt: backupResult.createdAt ?? createdAt.toISOString() });
+      const manifestEntry = await this.manifest.recordBackup({
+        backupPath: backupResult.backupPath, sourcePath,
+        createdAt: backupResult.createdAt ?? createdAt.toISOString(),
+        requiredTables: this.requiredTables
+      });
       const remoteBackup = this.remotePublisher
-        ? await this.remotePublisher.publishBackup({ backupPath: backupResult.backupPath, backupId: manifestEntry.id, expectedSHA256: manifestEntry.sha256, expectedSizeBytes: manifestEntry.sizeBytes })
+        ? await this.remotePublisher.publishBackup({
+            backupPath: backupResult.backupPath, backupId: manifestEntry.id,
+            expectedSHA256: manifestEntry.sha256, expectedSizeBytes: manifestEntry.sizeBytes,
+            requiredTables: this.requiredTables
+          })
         : null;
       if (remoteBackup) await this.manifest.recordRemoteBackup(manifestEntry.id, remoteBackup);
       const retention = this.retentionManager

@@ -16,6 +16,7 @@ import { DatabaseBackupRetentionManager } from "./database-backup-retention-mana
 import { DatabaseBackupScheduler } from "./database-backup-scheduler.js";
 import { RemoteDatabaseBackupService } from "./remote-database-backup-service.js";
 import { DatabaseBackupHealthMonitor } from "./database-backup-health-monitor.js";
+import { verifySQLiteBackup } from "./database-backup-integrity.js";
 
 const TRUE = "true";
 function requiredString(env, name) {
@@ -96,7 +97,10 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
     remoteStorage: objectStorage
   });
   const remotePublisher = remoteRequired
-    ? new RemoteDatabaseBackupService({ objectStorage })
+    ? new RemoteDatabaseBackupService({
+        objectStorage,
+        keyPrefix: options.backupKeyPrefix
+      })
     : null;
   // Health freshness follows the configured schedule. A fixed 48-hour
   // minimum can hide missed short-interval backups and falsely report readiness.
@@ -107,6 +111,9 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
   const backupHealthMonitor = new DatabaseBackupHealthMonitor({
     manifest,
     maxAgeMs: healthMaxAgeMs,
+    verifyBackup: (backupPath, entry) => verifySQLiteBackup(backupPath, {
+      requiredTables: entry?.requiredTables ?? options.requiredTables
+    }),
     verifyRemoteBackup: remotePublisher
       ? receipt => remotePublisher.verifyRemoteBackup(receipt)
       : null,
@@ -119,9 +126,10 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         policy,
         getAdapter: async () => adapter,
         getSourcePath: async () => databasePath,
+        requiredTables: options.requiredTables,
         remotePublisher,
         retentionManager,
-        runOnStart: true,
+        runOnStart: options.runOnStart ?? true,
         onError: error => console.error("BalaBase database backup failed:", error?.message ?? "unknown error")
       })
     : null;

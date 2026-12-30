@@ -273,3 +273,31 @@ test("does not expose verifier exception details in health output", async () => 
   assert.equal(serialized.includes("provider-token"), false);
   assert.equal(serialized.includes("/private/host/path"), false);
 });
+
+
+test("verifies each backup with its recorded database-specific required tables", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-health-schema-"));
+  const sessionPath = join(directory, "sessions.sqlite");
+  const database = new DatabaseSync(sessionPath);
+  database.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY);");
+  database.close();
+  try {
+    const sessionVerification = await verifySQLiteBackup(sessionPath, { requiredTables: ["sessions"] });
+    const monitor = new DatabaseBackupHealthMonitor({
+      manifest: createManifest([{
+        id: "session-backup",
+        backupPath: sessionPath,
+        sha256: sessionVerification.sha256,
+        requiredTables: ["sessions"],
+        createdAt: "2026-12-19T11:00:00.000Z"
+      }]),
+      clock: () => new Date("2026-12-19T12:00:00.000Z")
+    });
+    const result = await monitor.inspect();
+    assert.equal(result.status, "healthy");
+    assert.equal(result.verifiedCount, 1);
+    assert.equal(result.failedCount, 0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
