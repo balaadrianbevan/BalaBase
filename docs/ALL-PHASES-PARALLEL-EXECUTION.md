@@ -52,6 +52,7 @@ The branch now includes an explicit local filesystem adapter implementing put, g
 
 The current batch also tightens existing contracts across Phases 3, 6, 7, 8 and 9:
 
+- **Phase 1 / 10 — backup health reporting:** verifier exception messages are no longer copied into health results, preventing filesystem paths and provider details from leaking through operational status output; a regression test covers the redaction.
 - **Phase 3 / 9 — AI provider lifecycle:** provider registration rejects unknown and symbol-keyed options. Unregistration now remains effective after providers are enabled or disabled; previously the immutable registry entry replacement could make the original unregister callback stale.
 - **Phase 3 / 6 — realtime authorization:** project identifiers are validated and normalized before the trusted project-authorization call. Invalid identifiers are rejected before authorization is invoked.
 - **Phase 7 — function manifests:** declarations must be plain records; unsupported symbol fields and custom-prototype objects are rejected. This remains manifest validation only, not a code execution sandbox.
