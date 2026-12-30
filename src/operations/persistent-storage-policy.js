@@ -7,7 +7,7 @@
  */
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
-const NAME_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/;
+const NAME_PATTERN = /^[a-z][A-Za-z0-9._-]{0,63}$/;
 
 export function assessPersistentStorageConfiguration({
   directory,
