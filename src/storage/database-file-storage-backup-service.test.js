@@ -255,6 +255,8 @@ test("restores remote file payloads only when paired metadata backup matches", a
       directoryPath: snapshot.directoryPath,
       databaseBackupKey: "file-metadata.sqlite"
     });
+    // Simulate recovery after the local file-content snapshot has been lost.
+    rmSync(snapshot.directoryPath, { recursive: true, force: true });
     const restored = await f.service.restoreRemoteSnapshot({
       objectStorage,
       snapshotId: snapshot.snapshotId,
