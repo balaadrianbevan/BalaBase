@@ -23,7 +23,9 @@ export function discoverTestFiles(root = process.cwd()) {
         const relativeParts = relative(root, fullPath).split(/[\\/]/);
         const nestedSourceTree = relativeParts.length > 1 &&
           (entry.name === "src" || entry.name === "test");
-        if (!nestedSourceTree && !entry.name.endsWith(".test.js")) visit(fullPath);
+        // Legacy fixtures may be stored in directories whose names end in .js;
+        // never descend into those pseudo-file directories as test roots.
+        if (!nestedSourceTree && !entry.name.endsWith(".js")) visit(fullPath);
       } else if (entry.isFile() && entry.name.endsWith(".test.js")) {
         files.push(relative(root, fullPath));
       }
