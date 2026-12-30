@@ -1,12 +1,15 @@
 /*
  * BALABASE RESTORE RECOVERY AUTHORIZATION VERIFIER
- * Version: 1.2.0
+ * Version: 1.1.1
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationVerifier {
   constructor({
-    permissionPolicy, decisionValidator, scopeValidator, clock = Date.now
+    permissionPolicy,
+    decisionValidator,
+    scopeValidator,
+    clock = Date.now
   } = {}) {
     if (!permissionPolicy || typeof permissionPolicy.allows !== "function") {
       throw new TypeError("Permission policy is required.");
@@ -26,32 +29,24 @@ export class DatabaseRestoreRecoveryAuthorizationVerifier {
     this.clock = clock;
   }
 
-  verify(decision, expected = {}) {
-    const deny = (reason) => Object.freeze({
-      authorized: false,
-      reason,
-      verifiedAt: null
-    });
-
+  async verify(decision, expected = {}) {
     try {
-      if (this.permissionPolicy.allows(expected.action, expected) !== true) {
-        return deny("permission-denied");
-      }
+      const allowed = await this.permissionPolicy.allows(
+        expected.action,
+        expected
+      );
+      if (allowed !== true) return false;
+
       const validation = this.decisionValidator.validate(decision, expected);
-      if (!validation || validation.valid !== true) {
-        return deny("decision-invalid");
-      }
+      if (!validation || validation.valid !== true) return false;
+
       const scope = this.scopeValidator.validate(decision, expected);
-      if (!scope || scope.valid !== true) {
-        return deny("resource-scope-invalid");
-      }
+      if (!scope || scope.valid !== true) return false;
+
       const verifiedAt = this.clock();
-      if (!Number.isSafeInteger(verifiedAt) || verifiedAt < 0) {
-        return deny("verification-clock-invalid");
-      }
-      return Object.freeze({ authorized: true, reason: null, verifiedAt });
+      return Number.isSafeInteger(verifiedAt) && verifiedAt >= 0;
     } catch {
-      return deny("verification-failed");
+      return false;
     }
   }
 }
