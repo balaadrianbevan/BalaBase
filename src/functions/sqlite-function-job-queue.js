@@ -109,7 +109,7 @@ export class SQLiteFunctionJobQueue {
     }
   }
 
-  enqueue({ id = randomUUID(), projectId, functionName, payload = null, maxAttempts = 3, availableAt = Date.now(), now = Date.now() } = {}) {
+  enqueue({ id = randomUUID(), projectId, functionName, payload = null, maxAttempts = 3, now = Date.now(), availableAt = now } = {}) {
     this.assertOpen();
     if (typeof id !== "string" || !id.trim() || id.length > 128 ||
         typeof projectId !== "string" || !projectId.trim() || projectId.length > 128 ||
