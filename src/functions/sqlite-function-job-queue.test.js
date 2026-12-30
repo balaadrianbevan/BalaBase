@@ -75,6 +75,8 @@ test("enforces payload, identity, worker and project isolation constraints", () 
   try {
     assert.throws(() => f.queue.enqueue({ projectId: f.project.id, functionName: "bad name" }), { code: "INVALID_JOB" });
     assert.throws(() => f.queue.enqueue({ projectId: f.project.id, functionName: "test.run", payload: "x".repeat(70000) }), { code: "JOB_DATA_TOO_LARGE" });
+    assert.throws(() => f.queue.enqueue({ projectId: f.project.id, functionName: "test.run", payload: () => "not JSON" }), { code: "INVALID_JOB_JSON" });
+    assert.throws(() => f.queue.enqueue({ projectId: f.project.id, functionName: "test.run", payload: Symbol("not JSON") }), { code: "INVALID_JOB_JSON" });
     assert.throws(() => f.queue.claim({ workerId: "", leaseMs: 1000 }), { code: "INVALID_WORKER_LEASE" });
     assert.equal(f.queue.listProject("another-project").length, 0);
     assert.equal(f.queue.close(), true);
