@@ -3,7 +3,10 @@
  * Uses an injected S3 client and command constructors; no provider is configured by default.
  * FOR THE GLORY OF YAHUAH
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, lstatSync } from "node:fs";
+import { open, mkdir, link, unlink } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { normalizeObjectKey, validateObjectStorageProvider } from "./object-storage-provider-contract.js";
 
 function digest(data) {
@@ -77,6 +80,85 @@ export class S3CompatibleObjectStorageAdapter {
       }));
     } catch (error) { throw mapS3Error(error); }
     return { key, size: data.length, checksumSha256: checksum };
+  }
+  async putFile({ key, filePath, ifAbsent = false, contentType = "application/octet-stream" } = {}) {
+    if (typeof filePath !== "string" || !filePath.trim()) throw new TypeError("A local file path is required.");
+    if (typeof contentType !== "string" || !contentType.trim() || contentType.length > 256) throw new TypeError("Object content type is invalid.");
+    const source = resolve(filePath);
+    const info = lstatSync(source);
+    if (info.isSymbolicLink() || !info.isFile()) throw new TypeError("Upload source must be a regular non-symlink file.");
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(source)) hash.update(chunk);
+    const checksum = hash.digest();
+    try {
+      await this.client.send(new this.commands.PutObjectCommand({
+        Bucket: this.bucket, Key: this.keyFor(key), Body: createReadStream(source),
+        ContentLength: info.size, ContentType: contentType,
+        ChecksumSHA256: checksum.toString("base64"),
+        ...(ifAbsent ? { IfNoneMatch: "*" } : {})
+      }));
+    } catch (error) { throw mapS3Error(error); }
+    return { key, size: info.size, checksumSha256: checksum.toString("hex") };
+  }
+  async downloadToFile({ key, destinationPath, expectedChecksum } = {}) {
+    if (typeof destinationPath !== "string" || !destinationPath.trim()) throw new TypeError("A download destination path is required.");
+    if (expectedChecksum !== undefined && (typeof expectedChecksum !== "string" || !/^[a-f0-9]{64}$/i.test(expectedChecksum))) {
+      throw new TypeError("Expected SHA-256 checksum is invalid.");
+    }
+    const destination = resolve(destinationPath);
+    await mkdir(dirname(destination), { recursive: true });
+    const temporary = `${destination}.${randomUUID()}.download.tmp`;
+    let handle;
+    try {
+      let response;
+      try {
+        response = await this.client.send(new this.commands.GetObjectCommand({
+          Bucket: this.bucket, Key: this.keyFor(key), ChecksumMode: "ENABLED"
+        }));
+      } catch (error) {
+        const mapped = mapS3Error(error);
+        if (mapped === null) throw Object.assign(new Error("Remote object was not found."), { code: "OBJECT_NOT_FOUND" });
+        throw mapped;
+      }
+      handle = await open(temporary, "wx", 0o600);
+      const hash = createHash("sha256");
+      let size = 0;
+      const body = response.Body;
+      const writeChunk = async chunk => {
+        const data = Buffer.from(chunk);
+        await handle.write(data);
+        hash.update(data);
+        size += data.length;
+      };
+      if (Buffer.isBuffer(body) || body instanceof Uint8Array) {
+        await writeChunk(body);
+      } else if (body && typeof body.transformToByteArray === "function") {
+        await writeChunk(await body.transformToByteArray());
+      } else if (body && body[Symbol.asyncIterator]) {
+        for await (const chunk of body) await writeChunk(chunk);
+      } else {
+        throw new TypeError("S3 object response body is not a readable byte stream.");
+      }
+      await handle.sync();
+      await handle.close();
+      handle = null;
+      const checksumSha256 = hash.digest("hex");
+      const remoteChecksum = response.ChecksumSHA256
+        ? Buffer.from(response.ChecksumSHA256, "base64").toString("hex")
+        : null;
+      if ((expectedChecksum && checksumSha256 !== expectedChecksum.toLowerCase()) ||
+          (remoteChecksum && checksumSha256 !== remoteChecksum)) {
+        throw Object.assign(new Error("Downloaded object checksum verification failed."), {
+          code: "OBJECT_CHECKSUM_MISMATCH"
+        });
+      }
+      await link(temporary, destination);
+      await unlink(temporary);
+      return { key, destinationPath: destination, size, checksumSha256 };
+    } finally {
+      if (handle) await handle.close().catch(() => {});
+      await unlink(temporary).catch(() => {});
+    }
   }
   async getObject({ key } = {}) {
     let response;
