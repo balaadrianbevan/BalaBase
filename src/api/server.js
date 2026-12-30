@@ -375,7 +375,8 @@ const projectHandler =
   createProjectRoutes({
     projectStore,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 // DATABASE API
