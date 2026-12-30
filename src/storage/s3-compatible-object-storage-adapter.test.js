@@ -98,6 +98,7 @@ test("streams local backup files to remote storage and downloads atomically", as
       key: "backups/streamed.sqlite", destinationPath: destination,
       expectedChecksum: uploaded.checksumSha256
     }), { code: "EEXIST" });
+    await adapter.deleteObject({ key: "backups/streamed.sqlite" });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
