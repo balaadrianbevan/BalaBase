@@ -44,6 +44,8 @@ test("rejects invalid and oversized payloads", () => {
   circular.self = circular;
   assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: circular }), { code: "INVALID_EVENT_PAYLOAD" });
   assert.throws(() => broker.publish({ projectId: "p1", topic: "../private", payload: {} }), { code: "INVALID_REALTIME_KEY" });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: () => "not JSON" }), { code: "INVALID_EVENT_PAYLOAD" });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: Symbol("not JSON") }), { code: "INVALID_EVENT_PAYLOAD" });
 });
 
 test("unsubscribe and close are idempotent and closed broker rejects work", () => {
