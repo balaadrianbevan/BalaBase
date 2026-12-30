@@ -112,6 +112,12 @@ test("enforces a bounded per-project publish rate limit", async () => {
   limitedBroker.close();
 });
 
+test("rejects whitespace-padded project identifiers before authorization", async () => {
+  const response = createResponse();
+  await handler(request("/api/realtime/projects/%20p1/events?topic=updates"), response);
+  assert.equal(response.statusCode, 400);
+});
+
 test("rejects malformed event fields and invalid topics", async () => {
   const badBody = createResponse();
   await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { admin: true }), badBody);
