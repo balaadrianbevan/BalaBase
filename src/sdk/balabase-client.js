@@ -269,7 +269,7 @@ export class BalaBaseClient {
           const { done: ended, value } = await reader.read();
           if (ended) break;
           buffer += decoder.decode(value, { stream: true });
-          buffer = buffer.replace(/\\r\\n/g, "\\n");
+          buffer = buffer.replace(/\r\n/g, "\n");
           let boundary;
           while ((boundary = buffer.indexOf("\n\n")) !== -1) {
             dispatch(buffer.slice(0, boundary));
