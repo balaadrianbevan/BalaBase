@@ -93,4 +93,23 @@ assert.equal(realtimeEvents[0].id, "evt-1");
 assert.equal(realtimeEvents[0].event, "update");
 assert.equal(realtimeEvents[0].data.payload.ok, true);
 
+
+const oversizedErrors = [];
+const oversizedClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("data: " + "x".repeat(1024 * 1024 + 1)));
+      controller.close();
+    }
+  }), { status: 200, headers: { "content-type": "text/event-stream" } })
+});
+const oversizedHandle = await oversizedClient.realtime.subscribe("p1", "updates", {
+  onError: error => oversizedErrors.push(error)
+});
+await oversizedHandle.done;
+assert.equal(oversizedErrors.length, 1);
+assert.equal(oversizedErrors[0].code, "REALTIME_EVENT_TOO_LARGE");
+
 console.log("BalaBase JavaScript SDK tests passed.");
