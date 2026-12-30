@@ -58,8 +58,7 @@ const client = {
   }
 };
 const adapter = new S3CompatibleObjectStorageAdapter({
-  client, commands, bucket: "balabase-test-bucket", prefix: "tenant-a",
-  capabilities: { versionedObjects: true }
+  client, commands, bucket: "balabase-test-bucket", prefix: "tenant-a"
 });
 
 test("writes and reads project-prefixed objects with SHA-256 integrity", async () => {
