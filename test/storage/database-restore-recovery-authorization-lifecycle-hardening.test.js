@@ -19,6 +19,7 @@ function createLifecycle(overrides = {}) {
               !request.resourceId || !request.operatorReference) {
             throw new Error("Invalid request");
           }
+          return { valid: true, reasons: [] };
         }
       },
 
