@@ -302,6 +302,13 @@ async function runTests() {
       );
     });
 
+    check("Health reports the durable core committed-write watermark", () => {
+      assert.deepEqual(body.databases.database.committedWriteWatermark, {
+        sequence: 0,
+        committedAt: null
+      });
+    });
+
     check("Database reports healthy connection", () => {
       assert.equal(
         body.databases.database.connected,
