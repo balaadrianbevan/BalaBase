@@ -18,6 +18,7 @@ function fixture() {
 test("persists queued function jobs and claims them with bounded leases", () => {
   const f = fixture();
   try {
+    assert.equal(Number(f.queue.db.prepare("PRAGMA synchronous").get().synchronous), 2);
     const job = f.queue.enqueue({ projectId: f.project.id, functionName: "thumbnail.process", payload: { fileId: "f1" }, now: 1000 });
     assert.equal(job.status, "queued");
     assert.deepEqual(job.payload, { fileId: "f1" });
