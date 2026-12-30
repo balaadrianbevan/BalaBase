@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { SQLiteProjectStore } from "./sqlite-project-store.js";
+import { SQLiteApiKeyStore } from "./api-key-store.js";
+import { BalaBaseApiKeyService } from "./api-key-service.js";
+
+const dir = mkdtempSync(path.join(os.tmpdir(), "balabase-api-key-service-"));
+const dbPath = path.join(dir, "projects.sqlite");
+const projects = new SQLiteProjectStore(dbPath);
+const store = new SQLiteApiKeyStore(dbPath);
+const project = projects.createProject({ name: "Service test", ownerUserId: "owner-1" });
+let role = "owner";
+const authorization = {
+  async requireAccess(args) {
+    assert.equal(args.projectId, project.id);
+    assert.equal(args.permission, "api-key:manage");
+    return { role, userId: "owner-1" };
+  }
+};
+const service = new BalaBaseApiKeyService({ store, projectAuthorization: authorization });
+const context = Object.freeze({ trusted: true });
+try {
+  const created = await service.create({
+    securityContext: context, projectId: project.id,
+    name: "test key", scopes: ["database:read", "storage:write"]
+  });
+  assert.match(created.token, /^bb_live_/);
+  assert.equal(created.key.name, "test key");
+  assert.equal(store.getByPrefix(created.key.tokenPrefix).token_hash.includes(created.token), false);
+  assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:read" }).projectId, project.id);
+  assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:write" }), null);
+  assert.equal(service.verify(created.token, { projectId: "another-project", requiredScope: "database:read" }), null);
+  assert.equal((await service.list({ securityContext: context, projectId: project.id })).length, 1);
+  role = "editor";
+  await assert.rejects(() => service.list({ securityContext: context, projectId: project.id }), { code: "OWNER_REQUIRED" });
+  role = "owner";
+  await service.revoke({ securityContext: context, projectId: project.id, keyId: created.key.id });
+  assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:read" }), null);
+  await assert.rejects(() => service.create({
+    securityContext: context, projectId: project.id, name: "bad",
+    scopes: ["admin:all"]
+  }), { code: "INVALID_API_KEY_SCOPES" });
+  service.recordUsage({
+    keyId: created.key.id, projectId: project.id,
+    method: "GET", route: "/api/database/projects/project-1/collections"
+  });
+  const usage = await service.usage({
+    securityContext: context, projectId: project.id, keyId: created.key.id, since: 0, limit: 100
+  });
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].request_count, 1);
+  assert.equal(usage[0].method, "GET");
+  assert.equal(usage[0].route, "/api/database/projects/:projectId/collections");
+  console.log("API key service tests passed.");
+} finally {
+  store.close();
+  projects.close();
+  rmSync(dir, { recursive: true, force: true });
+}

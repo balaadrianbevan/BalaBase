@@ -233,6 +233,33 @@ async function runTests() {
       assert.equal(body.deployment.commitSha, "a".repeat(40));
     });
 
+    check("Shared readiness registry reports all critical dependencies healthy", () => {
+      assert.equal(body.readiness.healthy, true);
+      assert.equal(body.readiness.status, "ready");
+      const names = body.readiness.services.map(service => service.name);
+      assert.deepEqual(names, [
+        "authentication",
+        "database",
+        "file-storage",
+        "realtime",
+        "ai-usage",
+        "function-job-queue",
+        "file-quotas",
+        "migration-audit",
+        "security-audit-anchor"
+      ]);
+      assert.ok(body.readiness.services.every(service =>
+        service.healthy === true && service.status === "healthy"
+      ));
+    });
+
+    check("Readiness output contains no provider exception or connection details", () => {
+      const serialized = JSON.stringify(body.readiness);
+      assert.equal(serialized.includes("password"), false);
+      assert.equal(serialized.includes("connectionString"), false);
+      assert.equal(serialized.includes("stack"), false);
+    });
+
     check("Configured immutable audit provider is active and verified", () => {
       assert.equal(body.databases.securityAuditAnchor.configured, true);
       assert.equal(body.databases.securityAuditAnchor.healthy, true);

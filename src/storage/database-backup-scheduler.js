@@ -50,6 +50,26 @@ export class DatabaseBackupScheduler {
       throw new TypeError("getSourcePath must be a function.");
     }
 
+    if (options.remotePublisher !== undefined && options.remotePublisher !== null &&
+        typeof options.remotePublisher.publishBackup !== "function") {
+      throw new TypeError("remotePublisher must provide publishBackup.");
+    }
+    if (options.policy.remoteRequired === true && !options.remotePublisher) {
+      throw new TypeError("The backup policy requires a remote publisher.");
+    }
+
+    if (options.retentionManager !== undefined && options.retentionManager !== null &&
+        typeof options.retentionManager.pruneWithRemote !== "function" &&
+        typeof options.retentionManager.prune !== "function") {
+      throw new TypeError("retentionManager must provide prune or pruneWithRemote.");
+    }
+
+    if (options.remotePublisher && typeof options.manifest.recordRemoteBackup !== "function") {
+      throw new TypeError("A remote publisher requires a manifest with recordRemoteBackup.");
+    }
+
+    this.remotePublisher = options.remotePublisher ?? null;
+    this.retentionManager = options.retentionManager ?? null;
     this.backupService = options.backupService;
     this.manifest = options.manifest;
     this.policy = options.policy;
@@ -139,10 +159,39 @@ export class DatabaseBackupScheduler {
         createdAt: backupResult.createdAt ?? createdAt.toISOString()
       });
 
+      const remoteBackup = this.remotePublisher
+        ? await this.remotePublisher.publishBackup({
+            backupPath: backupResult.backupPath,
+            backupId: manifestEntry.id,
+            expectedSHA256: manifestEntry.sha256,
+            expectedSizeBytes: manifestEntry.sizeBytes
+          })
+        : null;
+
+      if (remoteBackup) {
+        await this.manifest.recordRemoteBackup(manifestEntry.id, remoteBackup);
+      }
+
+      const retention = this.retentionManager
+        ? await (typeof this.retentionManager.pruneWithRemote === "function"
+            ? this.retentionManager.pruneWithRemote({
+                keepLast: this.policy.keepLast,
+                maxAgeDays: this.policy.maxAgeDays,
+                now: createdAt
+              })
+            : this.retentionManager.prune({
+                keepLast: this.policy.keepLast,
+                maxAgeDays: this.policy.maxAgeDays,
+                now: createdAt
+              }))
+        : null;
+
       return {
         success: true,
         backup: backupResult,
-        manifestEntry
+        manifestEntry,
+        remoteBackup,
+        retention
       };
     } finally {
       this.running = false;
@@ -192,7 +241,10 @@ export class DatabaseBackupScheduler {
       running: this.running,
       scheduled: this.timer !== null,
       stopped: this.stopped,
-      intervalMs: this.policy.intervalMs
+      intervalMs: this.policy.intervalMs,
+      remoteBackupEnabled: this.remotePublisher !== null,
+      remoteBackupRequired: this.policy.remoteRequired === true,
+      retentionEnabled: this.retentionManager !== null
     };
   }
 }

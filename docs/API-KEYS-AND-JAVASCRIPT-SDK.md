@@ -1,0 +1,89 @@
+# BalaBase API keys and JavaScript SDK
+
+## Project API keys
+
+Only a project owner can create, list, inspect usage for, or revoke project API keys. These management endpoints require a valid BalaBase session cookie; a project API key cannot create or manage other keys.
+
+- `GET /api/projects/{projectId}/api-keys` — list key metadata.
+- `POST /api/projects/{projectId}/api-keys` — create a key.
+- `DELETE /api/projects/{projectId}/api-keys/{keyId}` — revoke a key.
+- `GET /api/projects/{projectId}/api-keys/{keyId}/usage?since={unixMilliseconds}` — read usage summaries.
+
+Create request example:
+
+```json
+{
+  "name": "backend service",
+  "scopes": ["database:read", "storage:write"],
+  "expiresAt": 1798761600000
+}
+```
+
+Supported scopes:
+
+- `database:read`, `database:write`
+- `storage:read`, `storage:write`
+- `realtime:subscribe`, `realtime:publish`
+
+The API returns the raw `bb_live_` token once, at creation. Store it in a server-side secret manager or protected environment variable. BalaBase persists only its SHA-256 hash; the raw token cannot be retrieved later. Revoke and replace a key if it is exposed. Never put a key in browser code, a URL, a query string, or a public repository.
+
+## Bearer authentication
+
+Send the key in the HTTP Authorization header:
+
+```http
+Authorization: Bearer bb_live_REDACTED
+```
+
+Database, file-storage and realtime routes validate the project ID, token hash, revocation/expiry state and required scope on each request. A key is limited to its project and granted scopes.
+
+## JavaScript SDK
+
+The source entry point is `src/sdk/balabase-client.js`. The package export is `balabase/sdk` when the package is installed from a published or local package build.
+
+```js
+import { BalaBaseClient } from "balabase/sdk";
+
+const client = new BalaBaseClient({
+  baseUrl: process.env.BALABASE_API_URL,
+  apiKey: process.env.BALABASE_API_KEY
+});
+
+const collections = await client.database.listCollections("PROJECT_ID");
+const created = await client.database.createRecord(
+  "PROJECT_ID",
+  "customers",
+  { name: "Ada" }
+);
+
+const files = await client.storage.listFiles("PROJECT_ID");
+```
+
+The SDK requires HTTPS except for localhost development, sends credentials only in the Authorization header, encodes path identifiers, and exposes structured `BalaBaseApiError` failures.
+
+Realtime publishing and SSE subscription are also available:
+
+```js
+await client.realtime.publish("PROJECT_ID", "updates", { changed: true });
+
+const stream = await client.realtime.subscribe("PROJECT_ID", "updates", {
+  onEvent: event => console.log(event.data)
+});
+
+// Call when the application no longer needs the stream.
+stream.close();
+await stream.done;
+```
+
+ Its current convenience methods cover database collections/records, file listing/upload/download/deletion, and authenticated realtime event publishing/SSE subscription. It does not embed a credential, perform key management, or enable an AI provider.
+
+## Realtime transport
+
+- `GET /api/realtime/projects/{projectId}/events?topic={topic}` opens an authenticated Server-Sent Events stream.
+- `POST /api/realtime/projects/{projectId}/events?topic={topic}` publishes a JSON event using `type` and `payload`.
+
+Session-based subscriptions and publishes use the trusted project authorization policy. Bearer keys require `realtime:subscribe` or `realtime:publish`. The current broker is bounded, in-process and non-durable; it does not promise multi-host fan-out, replay or durable delivery.
+
+## Current limitations
+
+The JavaScript SDK and API contracts are under active development. OpenAPI publication, generated SDKs, compatibility guarantees, remote storage, and a shared multi-instance realtime transport remain unfinished. Do not treat this draft as a production service-level guarantee.

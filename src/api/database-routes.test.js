@@ -171,7 +171,8 @@ function createHandler(options = {}) {
   return createDatabaseRoutes({
     database,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: options.apiKeys
   });
 }
 
@@ -348,6 +349,29 @@ async function runTests() {
     assert.equal(response.body.success, true);
     assert.ok(Array.isArray(response.body.records));
     assert.equal(response.body.records.length, 1);
+  });
+
+  await test("Reject duplicate database list query parameters", async () => {
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records?limit=10&limit=20"
+      )
+    );
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_QUERY");
+  });
+
+  await test("Reject oversized database search text", async () => {
+    const search = "x".repeat(257);
+    const response = await send(
+      handler,
+      createRequest(
+        `/api/database/projects/project-1/collections/collection-1/records?search=${search}`
+      )
+    );
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_SEARCH");
   });
 
   await test("Create record", async () => {
@@ -583,6 +607,66 @@ async function runTests() {
       ),
       false
     );
+  });
+
+
+  await test("Authorize database reads with project-scoped API keys", async () => {
+    let verified = null;
+    const projectAuthorization = createMockAuthorization();
+    projectAuthorization.projectStore = {
+      async getProject(projectId) {
+        assert.equal(projectId, "project-1");
+        return { id: projectId, owner_user_id: "user-1" };
+      }
+    };
+    const apiKeyHandler = createHandler({
+      projectAuthorization,
+      apiKeys: {
+        verify(token, options) {
+          verified = { token, ...options };
+          return { keyId: "key-1", projectId: options.projectId, scopes: ["database:read"] };
+        }
+      }
+    });
+    const request = createRequest("/api/database/projects/project-1/collections");
+    request.headers.cookie = "";
+    request.headers.authorization = "Bearer bb_live_validtoken";
+    const response = await send(apiKeyHandler, request);
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(verified, {
+      token: "bb_live_validtoken",
+      projectId: "project-1",
+      requiredScope: "database:read"
+    });
+  });
+
+  await test("Reject API keys without the required write scope", async () => {
+    const projectAuthorization = createMockAuthorization();
+    projectAuthorization.projectStore = {
+      async getProject(projectId) { return { id: projectId, owner_user_id: "user-1" }; }
+    };
+    const apiKeyHandler = createHandler({
+      projectAuthorization,
+      apiKeys: { verify() { return null; } }
+    });
+    const request = createRequest("/api/database/projects/project-1/collections", "POST", { name: "x" });
+    request.headers.cookie = "";
+    request.headers.authorization = "Bearer bb_live_readonly";
+    const response = await send(apiKeyHandler, request);
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.body.code, "INVALID_API_KEY");
+  });
+
+  await test("Reject API key access when project ownership lookup is unavailable", async () => {
+    const apiKeyHandler = createHandler({
+      projectAuthorization: createMockAuthorization(),
+      apiKeys: { verify() { return { keyId: "key-1", projectId: "project-1", scopes: ["database:read"] }; } }
+    });
+    const request = createRequest("/api/database/projects/project-1/collections");
+    request.headers.cookie = "";
+    request.headers.authorization = "Bearer bb_live_validtoken";
+    const response = await send(apiKeyHandler, request);
+    assert.equal(response.statusCode, 503);
   });
 
   console.log("\nBALABASE DATABASE API TEST RESULTS");

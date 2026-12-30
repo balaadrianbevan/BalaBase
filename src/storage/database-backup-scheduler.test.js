@@ -7,6 +7,9 @@ function createFixture(overrides = {}) {
   const calls = {
     backups: [],
     records: [],
+    remote: [],
+    remoteRecords: [],
+    retention: [],
     errors: []
   };
 
@@ -35,6 +38,10 @@ function createFixture(overrides = {}) {
       recordBackup(entry) {
         calls.records.push(entry);
         return { id: "test-backup-id", ...entry };
+      },
+      recordRemoteBackup(id, receipt) {
+        calls.remoteRecords.push({ id, receipt });
+        return { id, remoteBackup: receipt };
       }
     },
     getAdapter: async () => ({ database: {} }),
@@ -75,6 +82,58 @@ test("runs one backup and records it in the manifest", async () => {
     calls.records[0].backupPath,
     calls.backups[0].destinationPath
   );
+});
+
+test("runs configured remote-aware retention after recording a backup", async () => {
+  const { scheduler, calls } = createFixture({
+    retentionManager: {
+      async pruneWithRemote(options) {
+        calls.retention.push(options);
+        return { success: true, removed: 0 };
+      }
+    }
+  });
+  const result = await scheduler.runOnce();
+  assert.equal(result.retention.success, true);
+  assert.equal(calls.retention.length, 1);
+  assert.equal(calls.retention[0].keepLast, scheduler.policy.keepLast);
+  assert.equal(calls.retention[0].maxAgeDays, scheduler.policy.maxAgeDays);
+});
+
+test("refuses a remote-required backup policy without a publisher", () => {
+  assert.throws(() => createFixture({
+    policy: { ...createFixture().scheduler.policy, remoteRequired: true }
+  }).scheduler, /remote publisher/);
+});
+
+test("publishes the verified manifest backup when a remote publisher is configured", async () => {
+  const { scheduler, calls } = createFixture({
+    remotePublisher: {
+      async publishBackup(options) {
+        calls.remote.push(options);
+        return { success: true, objectKey: "balabase/database-backups/test-backup-id.sqlite" };
+      }
+    }
+  });
+  const result = await scheduler.runOnce();
+  assert.equal(result.success, true);
+  assert.equal(result.remoteBackup.success, true);
+  assert.equal(calls.remote.length, 1);
+  assert.equal(calls.remote[0].backupId, "test-backup-id");
+  assert.equal(calls.remote[0].backupPath, calls.backups[0].destinationPath);
+  assert.equal(calls.remoteRecords.length, 1);
+  assert.equal(calls.remoteRecords[0].receipt.objectKey, result.remoteBackup.objectKey);
+});
+
+test("reports remote publication failure without leaving scheduler locked", async () => {
+  const { scheduler, calls } = createFixture({
+    remotePublisher: {
+      async publishBackup() { throw new Error("Remote upload unavailable."); }
+    }
+  });
+  await assert.rejects(() => scheduler.runOnce(), /Remote upload unavailable/);
+  assert.equal(calls.records.length, 1);
+  assert.equal(scheduler.getStatus().running, false);
 });
 
 test("does not run when backup policy is disabled", async () => {

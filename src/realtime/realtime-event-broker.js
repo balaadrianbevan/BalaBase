@@ -1,0 +1,161 @@
+/*
+ * BALABASE REALTIME EVENT BROKER
+ * In-process, bounded fan-out foundation; not a durable or multi-host bus.
+ * FOR THE GLORY OF YAHUAH
+ */
+
+import { randomUUID } from "node:crypto";
+
+const DEFAULTS = Object.freeze({
+  maxSubscribers: 1000,
+  maxSubscribersPerTopic: 100,
+  maxPayloadBytes: 64 * 1024,
+  maxEventTypeLength: 80
+});
+
+export class RealtimeBrokerError extends Error {
+  constructor(message, code = "REALTIME_BROKER_ERROR") {
+    super(message);
+    this.name = "RealtimeBrokerError";
+    this.code = code;
+  }
+}
+
+function freezeJson(value) {
+  if (Array.isArray(value)) {
+    for (const item of value) freezeJson(item);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) freezeJson(item);
+  }
+  return Object.freeze(value);
+}
+
+export class RealtimeEventBroker {
+  constructor(options = {}) {
+    this.maxSubscribers = options.maxSubscribers ?? DEFAULTS.maxSubscribers;
+    this.maxSubscribersPerTopic = options.maxSubscribersPerTopic ?? DEFAULTS.maxSubscribersPerTopic;
+    this.maxPayloadBytes = options.maxPayloadBytes ?? DEFAULTS.maxPayloadBytes;
+    this.maxEventTypeLength = options.maxEventTypeLength ?? DEFAULTS.maxEventTypeLength;
+    for (const [name, value] of Object.entries({
+      maxSubscribers: this.maxSubscribers,
+      maxSubscribersPerTopic: this.maxSubscribersPerTopic,
+      maxPayloadBytes: this.maxPayloadBytes,
+      maxEventTypeLength: this.maxEventTypeLength
+    })) {
+      if (!Number.isSafeInteger(value) || value < 1) {
+        throw new RealtimeBrokerError(`Invalid ${name} limit.`, "INVALID_BROKER_LIMIT");
+      }
+    }
+    this.topics = new Map();
+    this.subscriberCount = 0;
+    this.closed = false;
+  }
+
+  subscribe({ projectId, topic, listener } = {}) {
+    this.assertOpen();
+    this.validateKey(projectId, topic);
+    if (typeof listener !== "function") {
+      throw new RealtimeBrokerError("A realtime listener is required.", "INVALID_LISTENER");
+    }
+    if (this.subscriberCount >= this.maxSubscribers) {
+      throw new RealtimeBrokerError("Realtime subscriber capacity reached.", "SUBSCRIBER_LIMIT");
+    }
+    const key = this.topicKey(projectId, topic);
+    let listeners = this.topics.get(key);
+    if (!listeners) {
+      listeners = new Set();
+      this.topics.set(key, listeners);
+    }
+    if (listeners.size >= this.maxSubscribersPerTopic) {
+      throw new RealtimeBrokerError("Realtime topic subscriber capacity reached.", "TOPIC_SUBSCRIBER_LIMIT");
+    }
+    const entry = { listener, active: true };
+    listeners.add(entry);
+    this.subscriberCount++;
+    return () => {
+      if (!entry.active) return false;
+      entry.active = false;
+      listeners.delete(entry);
+      this.subscriberCount--;
+      if (listeners.size === 0) this.topics.delete(key);
+      return true;
+    };
+  }
+
+  publish({ projectId, topic, type = "message", payload } = {}) {
+    this.assertOpen();
+    this.validateKey(projectId, topic);
+    if (typeof type !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(type) ||
+        type.length > this.maxEventTypeLength) {
+      throw new RealtimeBrokerError("Realtime event type is invalid.", "INVALID_EVENT_TYPE");
+    }
+    let encoded;
+    try {
+      encoded = JSON.stringify(payload === undefined ? null : payload);
+    } catch {
+      throw new RealtimeBrokerError("Realtime payload must be JSON serializable.", "INVALID_EVENT_PAYLOAD");
+    }
+    if (typeof encoded !== "string") {
+      throw new RealtimeBrokerError("Realtime payload must be a JSON value.", "INVALID_EVENT_PAYLOAD");
+    }
+    if (Buffer.byteLength(encoded, "utf8") > this.maxPayloadBytes) {
+      throw new RealtimeBrokerError("Realtime payload exceeds the configured limit.", "EVENT_TOO_LARGE");
+    }
+    const immutablePayload = freezeJson(JSON.parse(encoded));
+    const event = Object.freeze({
+      id: randomUUID(),
+      projectId,
+      topic,
+      type,
+      payload: immutablePayload,
+      createdAt: Date.now()
+    });
+    const listeners = this.topics.get(this.topicKey(projectId, topic));
+    let delivered = 0;
+    let failed = 0;
+    for (const entry of listeners ? [...listeners] : []) {
+      if (!entry.active) continue;
+      try {
+        entry.listener(event);
+        delivered++;
+      } catch {
+        failed++;
+      }
+    }
+    return Object.freeze({ event, delivered, failed });
+  }
+
+  getStats() {
+    return Object.freeze({
+      closed: this.closed,
+      topics: this.topics.size,
+      subscribers: this.subscriberCount
+    });
+  }
+
+  close() {
+    if (this.closed) return false;
+    this.closed = true;
+    for (const listeners of this.topics.values()) {
+      for (const entry of listeners) entry.active = false;
+    }
+    this.topics.clear();
+    this.subscriberCount = 0;
+    return true;
+  }
+
+  assertOpen() {
+    if (this.closed) throw new RealtimeBrokerError("Realtime broker is closed.", "BROKER_CLOSED");
+  }
+
+  validateKey(projectId, topic) {
+    if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128 ||
+        typeof topic !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(topic)) {
+      throw new RealtimeBrokerError("Invalid realtime project or topic.", "INVALID_REALTIME_KEY");
+    }
+  }
+
+  topicKey(projectId, topic) {
+    return JSON.stringify([projectId, topic]);
+  }
+}
