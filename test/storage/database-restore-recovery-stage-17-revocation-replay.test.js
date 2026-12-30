@@ -83,7 +83,7 @@ test("rejects revocation without operator reference", async () => {
 
   await assert.rejects(
     store.revoke("auth-4"),
-    /Operator reference/
+    /operatorReference/
   );
 });
 
