@@ -6,6 +6,7 @@ on:
       - main
       - fix/phase1-measured-recovery-slo
       - phase2/independent-authentication
+      - integration/all-phases-parallel
 
   pull_request:
     types:
