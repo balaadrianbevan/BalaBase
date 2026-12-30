@@ -27,6 +27,11 @@ export class RestoreAuthorizationRuntimeShutdown {
 
     if (current === "stopped") return;
 
+    if (current === "created") {
+      this.runtime.state.transition("stopped");
+      return;
+    }
+
     if (current !== "stopping") {
       this.runtime.state.transition("stopping");
     }
