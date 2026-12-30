@@ -78,7 +78,7 @@ jobs:
       - name: Run authenticated staging journey against exact deployed candidate
         env:
           BALABASE_E2E_BASE_URL: https://balabase-staging.onrender.com
-          BALABASE_E2E_ORIGIN: https://balaadrianbevan.github.io
+          BALABASE_E2E_ORIGIN: https://balabase-staging.onrender.com
           BALABASE_E2E_EMAIL: ${{ secrets.BALABASE_E2E_EMAIL }}
           BALABASE_E2E_PASSWORD: ${{ secrets.BALABASE_E2E_PASSWORD }}
           BALABASE_EXPECTED_COMMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.expected_commit || github.event.workflow_run.head_sha }}
