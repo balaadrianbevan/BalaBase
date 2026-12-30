@@ -23,7 +23,8 @@ test("accepts the first replay claim and rejects a duplicate", () => {
       expiresAt: Date.now() + 60000,
       principalId: "user-1",
       action: "database.restore",
-      resourceId: "project-1"
+      resourceId: "project-1",
+      operatorReference: "operator-1"
     };
 
     assert.equal(
@@ -56,7 +57,8 @@ test("retains replay claims after reopening storage", () => {
         expiresAt: Date.now() + 60000,
         principalId: "user-1",
         action: "database.restore",
-        resourceId: "project-1"
+        resourceId: "project-1",
+        operatorReference: "operator-1"
       }),
       true
     );
