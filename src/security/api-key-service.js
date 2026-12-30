@@ -77,6 +77,17 @@ export class BalaBaseApiKeyService {
     return { success: true };
   }
 
+  recordUsage({ keyId, projectId, method, route, createdAt = Date.now() }) {
+    this.store.recordUsage({ id: randomUUID(), keyId, projectId, method, route, createdAt });
+  }
+
+  async usage({ securityContext, projectId, keyId, since = 0 }) {
+    await this.requireOwner(securityContext, projectId);
+    const key = this.store.getById(keyId, projectId);
+    if (!key) throw new ApiKeyServiceError("API key not found.", "API_KEY_NOT_FOUND", 404);
+    return this.store.getUsageSummary(projectId, keyId, since);
+  }
+
   verify(token, { projectId, requiredScope } = {}) {
     if (typeof token !== "string" || !token.startsWith("bb_live_") ||
         typeof projectId !== "string" || !projectId ||
@@ -85,6 +96,7 @@ export class BalaBaseApiKeyService {
     const row = this.store.getByPrefix(prefix);
     if (!row || row.project_id !== projectId || row.revoked_at !== null ||
         (row.expires_at !== null && row.expires_at <= Date.now())) return null;
+    if (typeof row.token_hash !== "string" || !/^[a-f0-9]{64}$/i.test(row.token_hash)) return null;
     const expected = Buffer.from(row.token_hash, "hex");
     const actual = Buffer.from(hashToken(token), "hex");
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
