@@ -32,6 +32,9 @@ export class AiProviderRegistry {
     if (this.#providers.has(name)) {
       throw new AiProviderRegistryError("AI provider is already registered.", "DUPLICATE_PROVIDER");
     }
+    if (Object.keys(options).some(key => key !== "enabled")) {
+      throw new AiProviderRegistryError("AI provider options contain unsupported fields.", "INVALID_PROVIDER_OPTIONS");
+    }
     if (typeof options.enabled !== "undefined" && typeof options.enabled !== "boolean") {
       throw new AiProviderRegistryError("AI provider enabled flag must be boolean.", "INVALID_PROVIDER_STATE");
     }
@@ -41,7 +44,9 @@ export class AiProviderRegistry {
     return () => {
       if (!registered) return false;
       registered = false;
-      if (this.#providers.get(name) !== entry) return false;
+      // setEnabled replaces the immutable entry while preserving the adapter.
+      // Unregistration must still work after any number of enable/disable changes.
+      if (this.#providers.get(name)?.adapter !== adapter) return false;
       return this.#providers.delete(name);
     };
   }
