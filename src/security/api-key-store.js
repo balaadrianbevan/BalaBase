@@ -43,6 +43,19 @@ export class SQLiteApiKeyStore {
       );
       CREATE INDEX IF NOT EXISTS idx_project_api_keys_project
         ON project_api_keys(project_id, created_at DESC);
+      CREATE TABLE IF NOT EXISTS project_api_key_usage (
+        id TEXT PRIMARY KEY,
+        key_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        method TEXT NOT NULL,
+        route TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY(key_id) REFERENCES project_api_keys(id) ON DELETE CASCADE,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_api_key_usage_project_time
+        ON project_api_key_usage(project_id, created_at DESC);
+
     `);
     this.insert = this.db.prepare(`
       INSERT INTO project_api_keys
@@ -57,6 +70,18 @@ export class SQLiteApiKeyStore {
     `);
     this.mark = this.db.prepare("UPDATE project_api_keys SET last_used_at = ? WHERE id = ? AND revoked_at IS NULL");
     this.revokeStatement = this.db.prepare("UPDATE project_api_keys SET revoked_at = ? WHERE id = ? AND project_id = ? AND revoked_at IS NULL");
+    this.insertUsage = this.db.prepare(`
+      INSERT INTO project_api_key_usage (id, key_id, project_id, method, route, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    this.usageSummary = this.db.prepare(`
+      SELECT date(created_at / 1000, 'unixepoch') AS day,
+             method, route, COUNT(*) AS request_count
+      FROM project_api_key_usage
+      WHERE project_id = ? AND key_id = ? AND created_at >= ?
+      GROUP BY day, method, route
+      ORDER BY day DESC, method ASC, route ASC
+    `);
   }
 
   create(record) {
@@ -92,6 +117,25 @@ export class SQLiteApiKeyStore {
 
   revoke(id, projectId, now = Date.now()) {
     return this.revokeStatement.run(now, id, projectId).changes === 1;
+  }
+
+  recordUsage({ id, keyId, projectId, method, route, createdAt = Date.now() }) {
+    if (![id, keyId, projectId, method, route].every(value => typeof value === "string" && value.trim()) ||
+        !Number.isSafeInteger(createdAt) ||
+        !/^(GET|POST|PUT|PATCH|DELETE)$/.test(method) ||
+        route.length > 256 || !route.startsWith("/")) {
+      throw new ApiKeyStoreError("Invalid API usage event.", "INVALID_API_USAGE");
+    }
+    this.insertUsage.run(id, keyId, projectId, method, route, createdAt);
+  }
+
+  getUsageSummary(projectId, keyId, since = 0) {
+    if (typeof projectId !== "string" || !projectId ||
+        typeof keyId !== "string" || !keyId ||
+        !Number.isSafeInteger(since) || since < 0) {
+      throw new ApiKeyStoreError("Invalid API usage query.", "INVALID_API_USAGE_QUERY");
+    }
+    return this.usageSummary.all(projectId, keyId, since);
   }
 
   checkConnection() {
