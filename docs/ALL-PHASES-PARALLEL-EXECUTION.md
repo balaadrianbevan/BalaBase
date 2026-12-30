@@ -17,7 +17,7 @@ This programme advances the ten product phases through shared, independently tes
 | 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes, v1 contract, project-scoped API credentials, scopes, revocation and persisted usage summaries | Usage aggregation/retention policy, SDK, published schemas and compatibility guarantees |
 | 6 | Realtime services | No realtime route/runtime was identified in the inspected server routing inventory | Authenticated connection lifecycle, project authorization, delivery guarantees, backpressure and reconnect tests |
 | 7 | Compute and functions | Function manifest policy and durable SQLite job metadata queue with atomic leases/retries; no user code execution | Sandboxed worker, resource isolation, secrets injection, scheduling/cron and abuse controls |
-| 8 | Hosting and deployment | Existing server start and deployment smoke-check foundations | App build/release lifecycle, isolated workloads, rollback, logs and deployment verification |
+| 8 | Hosting and deployment | Deployment manifest policy and persistent deployment lifecycle state machine | Build/release provider, isolated workloads, executable rollback, logs and deployment verification |
 | 9 | BalaAI | Provider registry and project-authorized AI request service with injected atomic quotas, timeout and output bounds | Durable shared quota store, provider integrations, API route, safety/audit controls, model-cost limits and dashboard experience |
 | 10 | Infrastructure and operations | Health endpoint, provider preflight, deployment metadata and audit anchoring | Unified readiness, metrics/logging/alerts, backup monitoring, capacity and measured recovery |
 
@@ -71,11 +71,11 @@ Regression tests for these cases are included in the existing phase-specific tes
 
 ### Phase 9: project-authorized AI request service
 
-`src/ai/ai-request-service.js` adds a provider-neutral generation boundary. It requires a trusted project permission (`ai:use`), an explicitly enabled provider from the registry, and an injected atomic quota store before executing a prompt. It validates prompt/model bounds, enforces provider timeouts with abort signaling, limits returned text, and avoids logging prompt contents. Owners and editors may use the AI permission; viewers cannot. No provider or quota database is enabled by default. A durable shared quota store, provider integrations, API route, model-cost controls and dashboard experience remain open.
+`src/ai/ai-request-service.js` adds a provider-neutral generation boundary. It requires a trusted project permission (`ai:use`), an explicitly enabled provider from the registry, and an injected atomic quota store before executing a prompt. It validates prompt/model bounds, enforces provider timeouts with abort signaling, limits returned text, and avoids logging prompt contents. Owners and editors may use the AI permission; viewers cannot. `src/ai/ai-quota-store.js` now implements the service quota contract with durable per-project daily request and character accounting, plus idempotent output usage recording. The provider and quota database are not enabled or connected to an HTTP route by default. Provider integrations, route, model-cost controls and dashboard experience remain open.
 
-### Phase 6: bounded realtime event broker
+### Phase 6: authenticated realtime transport
 
-`src/realtime/realtime-event-broker.js` adds a process-local event fan-out primitive with exact project/topic partitioning, bounded global and per-topic subscribers, JSON payload size limits, immutable event payloads, listener failure isolation, unsubscribe and close semantics. The existing trusted realtime authorization policy remains the required authorization boundary for subscribe/publish callers. This broker is not yet connected to an HTTP/WebSocket transport, does not persist events, and does not provide cross-instance delivery.
+`src/realtime/realtime-event-broker.js` provides bounded process-local event fan-out. `src/api/realtime-routes.js` exposes authenticated Server-Sent Events subscriptions and project-authorized publishing, with scoped API-key support. The server includes realtime readiness and graceful broker shutdown. This is single-instance and non-durable: no shared multi-host fan-out, replay, durable delivery or reconnect guarantee is claimed.
 
 
 ### Phase 3 / 5: project-scoped API credentials and JavaScript SDK
@@ -102,7 +102,7 @@ The existing `src/functions/sqlite-function-job-queue.js` provides SQLite-backed
 
 ### Phase 9: persistent AI quota accounting
 
-`src/ai/ai-quota-store.js` adds transactional per-project request/input-token/output-token accounting, idempotency keys, bounded quota checks and durable usage buckets. It stores usage metadata only and never stores prompts or completions. This is a quota foundation, not an enabled AI inference service; provider integration, cost estimation, user-facing policy and safety enforcement remain open.
+`src/ai/ai-quota-store.js` adds transactional per-project daily request/input-character/output-character accounting, idempotent request IDs, bounded request quotas and durable usage buckets. It stores aggregate usage metadata only and never stores prompts or completions. The store is compatible with the AI request service but is not enabled by default; provider integration, token/cost estimation, user-facing policy and safety enforcement remain open.
 
 ## Parallel execution rules
 
