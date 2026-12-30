@@ -94,7 +94,11 @@ test("claims authorization once", async () => {
     });
 
   const result = await store.claim("auth-5", {
-    expiresAt: Date.now() + 60000
+    expiresAt: Date.now() + 60000,
+    principalId: "operator-5",
+    action: "database.restore",
+    resourceId: "database-5",
+    operatorReference: "change-5"
   });
 
   assert.equal(result.claimed, true);
@@ -107,7 +111,11 @@ test("rejects repeated authorization claims", async () => {
     });
 
   const options = {
-    expiresAt: Date.now() + 60000
+    expiresAt: Date.now() + 60000,
+    principalId: "operator-6",
+    action: "database.restore",
+    resourceId: "database-6",
+    operatorReference: "change-6"
   };
 
   await store.claim("auth-6", options);
@@ -128,6 +136,6 @@ test("rejects expired replay claims", async () => {
     store.claim("auth-7", {
       expiresAt: Date.now() - 1
     }),
-    /expiration/
+    /expired/
   );
 });
