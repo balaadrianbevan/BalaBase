@@ -260,6 +260,9 @@ export function createFileStorageRoutes(options = {}) {
         if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
           throw new FileRouteError("Project not found.", 404, "PROJECT_NOT_FOUND");
         }
+        apiKeys.recordUsage?.({
+          keyId: verifiedKey.keyId, projectId, method, route: url.pathname
+        });
         apiKeyOwnerId = project.owner_user_id;
       } else {
         throw new FileRouteError("Authentication required.", 401, "UNAUTHENTICATED");
