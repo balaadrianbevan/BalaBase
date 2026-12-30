@@ -96,7 +96,10 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
     remoteStorage: objectStorage
   });
   const remotePublisher = remoteRequired
-    ? new RemoteDatabaseBackupService({ objectStorage })
+    ? new RemoteDatabaseBackupService({
+        objectStorage,
+        keyPrefix: options.backupKeyPrefix
+      })
     : null;
   // Health freshness follows the configured schedule. A fixed 48-hour
   // minimum can hide missed short-interval backups and falsely report readiness.
@@ -121,7 +124,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         getSourcePath: async () => databasePath,
         remotePublisher,
         retentionManager,
-        runOnStart: true,
+        runOnStart: options.runOnStart ?? true,
         onError: error => console.error("BalaBase database backup failed:", error?.message ?? "unknown error")
       })
     : null;
