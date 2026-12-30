@@ -49,7 +49,7 @@ export class DatabaseRestoreRecoveryAuthorizationProviderAdapter {
     }
 
     if (decision.authorized !== true) {
-      throw new Error("Authorization was denied.");
+      throw new Error("Authorization denied by provider.");
     }
 
     return Object.freeze({ ...decision });
