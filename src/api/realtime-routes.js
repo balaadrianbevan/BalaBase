@@ -109,12 +109,12 @@ export function createRealtimeRoutes({
         if (Object.keys(body).some(key => !["type", "payload"].includes(key))) throw new RealtimeRouteError("Unsupported realtime event fields.", 400, "INVALID_EVENT_FIELDS");
         if (verifiedKey) {
           consumePublish(projectId);
+          apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
         } else {
           await authorizationPolicy.authorizePublish({ securityContext, projectId, topic });
           consumePublish(projectId);
         }
         const result = broker.publish({ projectId, topic, type: body.type || "message", payload: body.payload });
-        if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
         sendJSON(response, 202, { success: true, eventId: result.event.id, delivered: result.delivered, failed: result.failed });
         return;
       }
