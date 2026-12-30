@@ -48,18 +48,21 @@ function createPsqlPool(url) {
 test("PostgreSQL rate limiting is atomic across independent adapter instances", {
   skip: !enabled && "Dedicated PostgreSQL integration service is not configured."
 }, async () => {
-  const pool = createPsqlPool(connectionString);
+  // Each simulated application instance owns a distinct pool/client wrapper.
+  // Every psql invocation opens a separate database connection.
+  const firstPool = createPsqlPool(connectionString);
+  const secondPool = createPsqlPool(connectionString);
   let now = 1_000;
   const first = new PostgreSQLBalaBaseRateLimiter({
-    pool, tableName, clock: () => now
+    pool: firstPool, tableName, clock: () => now
   });
   const second = new PostgreSQLBalaBaseRateLimiter({
-    pool, tableName, clock: () => now
+    pool: secondPool, tableName, clock: () => now
   });
 
   try {
     await first.initialize();
-    await pool.query(`TRUNCATE TABLE ${tableName}`);
+    await firstPool.query(`TRUNCATE TABLE ${tableName}`);
     const attempts = Array.from({ length: 32 }, (_, index) =>
       (index % 2 ? first : second).consume("integration-login:203.0.113.7", {
         windowMs: 60_000,
@@ -81,7 +84,21 @@ test("PostgreSQL rate limiting is atomic across independent adapter instances", 
     assert.equal(afterExpiry.remaining, 4);
     assert.equal(afterExpiry.resetAt, 121_000);
     assert.equal(await first.checkConnection(), true);
+    assert.equal(await second.checkConnection(), true);
   } finally {
-    await pool.query(`DROP TABLE IF EXISTS ${tableName}`);
+    await firstPool.query(`DROP TABLE IF EXISTS ${tableName}`);
   }
+});
+
+
+test("PostgreSQL rate limiter fails closed when its shared database is unavailable", async () => {
+  const unavailablePool = {
+    async query() { throw new Error("private database connection details"); }
+  };
+  const limiter = new PostgreSQLBalaBaseRateLimiter({ pool: unavailablePool });
+  await assert.rejects(
+    () => limiter.consume("integration-login:203.0.113.8", { windowMs: 60_000, maxRequests: 5 }),
+    error => error.message === "private database connection details"
+  );
+  assert.equal(await limiter.checkConnection(), false);
 });
