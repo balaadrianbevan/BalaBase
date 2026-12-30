@@ -4,17 +4,53 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1220">
 <title>BalaBase</title>
 
 <style>
 :root {
+  color-scheme:dark light;
   --bg:#0b1220;
   --panel:#121d2d;
+  --panel-strong:#111d2e;
+  --panel-soft:#0b1524;
+  --panel-raised:#101b2b;
+  --panel-top:#101a29;
+  --panel-detail:#0c1726;
+  --nav-hover:#1b3554;
   --blue:#2774d8;
   --blue2:#398df5;
   --text:#edf3fc;
   --muted:#94a5bb;
+  --label:#c4d1e1;
+  --motto:#9eb4d0;
+  --nav-text:#b7c6d9;
   --border:#26364c;
+  --footer:#71839a;
+  --shadow:0 20px 60px #0006;
+}
+@media (prefers-color-scheme:light) {
+  :root {
+    color-scheme:light;
+    --bg:#f3f7fc;
+    --panel:#ffffff;
+    --panel-strong:#ffffff;
+    --panel-soft:#f5f8fd;
+    --panel-raised:#edf3fa;
+    --panel-top:#ffffff;
+    --panel-detail:#f7faff;
+    --nav-hover:#dceaff;
+    --blue:#286fc4;
+    --blue2:#438de0;
+    --text:#17283d;
+    --muted:#60748c;
+    --label:#334a64;
+    --motto:#536e8c;
+    --nav-text:#314a65;
+    --border:#d5e0ed;
+    --footer:#657b93;
+    --shadow:0 20px 60px #203a5820;
+  }
 }
 * { box-sizing:border-box; }
 body {
@@ -33,16 +69,16 @@ button { cursor:pointer; }
   align-items:center;
   justify-content:center;
   padding:22px;
-  background:linear-gradient(135deg,#0a1220,#172b45);
+  background:linear-gradient(135deg,var(--bg),var(--panel-raised));
 }
 .auth-card {
   width:100%;
   max-width:420px;
   padding:30px;
-  background:#111d2e;
+  background:var(--panel-strong);
   border:1px solid var(--border);
   border-radius:18px;
-  box-shadow:0 20px 60px #0006;
+  box-shadow:var(--shadow);
 }
 .brand {
   text-align:center;
@@ -52,7 +88,7 @@ button { cursor:pointer; }
 }
 .motto {
   text-align:center;
-  color:#9eb4d0;
+  color:var(--motto);
   margin:9px 0 28px;
   font-size:13px;
 }
@@ -60,7 +96,7 @@ input,textarea {
   width:100%;
   padding:14px;
   color:var(--text);
-  background:#0b1524;
+  background:var(--panel-soft);
   border:1px solid var(--border);
   border-radius:9px;
   outline:none;
@@ -68,7 +104,7 @@ input,textarea {
 }
 input:focus,textarea:focus { border-color:var(--blue2); }
 textarea { min-height:110px; resize:vertical; }
-label { color:#c4d1e1; font-size:13px; }
+label { color:var(--label); font-size:13px; }
 .primary {
   background:linear-gradient(135deg,var(--blue),var(--blue2));
   border:0;
@@ -79,7 +115,7 @@ label { color:#c4d1e1; font-size:13px; }
 }
 .primary:disabled { opacity:.6; cursor:not-allowed; }
 .secondary {
-  background:#1c2b40;
+  background:var(--panel-raised);
   border:1px solid var(--border);
   color:var(--text);
   padding:12px 16px;
@@ -112,7 +148,7 @@ label { color:#c4d1e1; font-size:13px; }
 .sidebar {
   width:245px;
   flex-shrink:0;
-  background:#101b2b;
+  background:var(--panel-raised);
   border-right:1px solid var(--border);
   padding:23px 15px;
   display:flex;
@@ -134,7 +170,7 @@ label { color:#c4d1e1; font-size:13px; }
   display:block;
   width:100%;
   text-align:left;
-  color:#b7c6d9;
+  color:var(--nav-text);
   background:transparent;
   border:0;
   padding:13px 12px;
@@ -142,7 +178,7 @@ label { color:#c4d1e1; font-size:13px; }
   margin:3px 0;
 }
 .nav-btn:hover,.nav-btn.active {
-  background:#1b3554;
+  background:var(--nav-hover);
   color:white;
 }
 .sidebar-bottom { margin-top:auto; padding-top:25px; }
@@ -155,7 +191,7 @@ label { color:#c4d1e1; font-size:13px; }
   gap:12px;
   padding:15px 25px;
   border-bottom:1px solid var(--border);
-  background:#101a29;
+  background:var(--panel-top);
 }
 .topbar small { color:var(--muted); }
 .content { max-width:1150px; margin:auto; padding:28px; }
@@ -210,7 +246,7 @@ label { color:#c4d1e1; font-size:13px; }
 }
 .detail-box {
   padding:17px;
-  background:#0c1726;
+  background:var(--panel-detail);
   border:1px solid var(--border);
   border-radius:10px;
   overflow-wrap:anywhere;
@@ -230,9 +266,77 @@ label { color:#c4d1e1; font-size:13px; }
   border-radius:12px;
   margin-top:18px;
 }
-.footer { color:#71839a; text-align:center; font-size:11px; padding:25px; }
-.mobile-menu { display:none; }
+.footer { color:var(--footer); text-align:center; font-size:11px; padding:25px; }
+ .mobile-menu { display:none; }
 
+.brand-mark {
+  width:76px;
+  height:90px;
+  margin:0 auto 12px;
+  color:var(--blue2);
+  overflow:visible;
+}
+.brand-mark .door-leaf {
+  transform-box:fill-box;
+  transform-origin:left center;
+  animation:door-open 1.15s cubic-bezier(.2,.75,.25,1) 1.15s both;
+}
+.intro-screen {
+  position:fixed;
+  inset:0;
+  z-index:1000;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+  text-align:center;
+  background:var(--bg);
+  color:var(--text);
+}
+.intro-content { width:min(100%,440px); }
+.intro-brand {
+  margin:0;
+  font-size:clamp(34px,9vw,52px);
+  font-weight:850;
+  letter-spacing:.16em;
+  opacity:0;
+  animation:intro-rise .75s ease .15s forwards;
+}
+.intro-motto {
+  margin:12px 0 25px;
+  color:var(--motto);
+  font-size:15px;
+  letter-spacing:.08em;
+  opacity:0;
+  animation:intro-rise .75s ease .65s forwards;
+}
+.intro-cta {
+  margin-top:22px;
+  opacity:0;
+  transform:translateY(8px);
+  animation:intro-rise .65s ease 2.15s forwards;
+}
+.intro-cta button {
+  min-width:210px;
+  padding:14px 22px;
+  border:0;
+  border-radius:8px;
+  color:#fff;
+  background:linear-gradient(135deg,var(--blue),var(--blue2));
+  font-weight:800;
+  letter-spacing:.08em;
+}
+@keyframes intro-rise {
+  to { opacity:1; transform:translateY(0); }
+}
+@keyframes door-open {
+  from { transform:perspective(320px) rotateY(0); }
+  to { transform:perspective(320px) rotateY(-78deg); }
+}
+@media(prefers-reduced-motion:reduce) {
+  .intro-brand,.intro-motto,.intro-cta { opacity:1; transform:none; animation:none; }
+  .brand-mark .door-leaf { animation:none; transform:perspective(320px) rotateY(-78deg); }
+}
 @media(max-width:760px) {
   .sidebar {
     position:fixed;
@@ -251,6 +355,22 @@ label { color:#c4d1e1; font-size:13px; }
 </head>
 
 <body>
+
+<section id="introScreen" class="intro-screen" aria-label="BalaBase welcome">
+  <div class="intro-content">
+    <h1 class="intro-brand">BALABASE</h1>
+    <p class="intro-motto">Build With Wisdom</p>
+    <svg class="brand-mark" viewBox="0 0 100 112" role="img" aria-label="A door opening">
+      <path d="M15 104V10H85V104" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+      <path class="door-leaf" d="M23 101V18L77 25V101Z" fill="var(--panel-raised)" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
+      <circle cx="65" cy="64" r="3.5" fill="currentColor"/>
+      <path d="M50 104H94" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <div class="intro-cta">
+      <button type="button" onclick="enterBalaBase()">LET'S GO FORWARD</button>
+    </div>
+  </div>
+</section>
 
 <section id="authScreen" class="auth-screen">
   <div class="auth-card">
@@ -572,6 +692,13 @@ let currentProject = null;
 let projects = [];
 
 const $ = id => document.getElementById(id);
+
+window.enterBalaBase = function() {
+  const intro = $("introScreen");
+  if (!intro || intro.classList.contains("hidden")) return;
+  intro.classList.add("hidden");
+  $("authScreen").setAttribute("aria-hidden","false");
+};
 
 function message(id,text,isSuccess=false) {
   const el = $(id);
