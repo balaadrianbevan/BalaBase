@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
 
 const dashboardPath = fileURLToPath(new URL("../../index.html", import.meta.url));
 const html = await readFile(dashboardPath, "utf8");
@@ -27,4 +28,10 @@ test("AI Studio never asks the browser user to supply provider credentials", () 
 
 test("AI Studio safely renders generated text as text rather than HTML", () => {
   assert.match(html, /aiResultText["']\)\.textContent=result\.text/);
+});
+
+test("dashboard module script remains valid JavaScript", () => {
+  const match = html.match(/<script type="module">([\\s\\S]*?)<\\/script>/);
+  assert.ok(match, "dashboard module script exists");
+  assert.doesNotThrow(() => new Script(match[1]));
 });
