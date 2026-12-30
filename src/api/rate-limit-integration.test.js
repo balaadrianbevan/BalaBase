@@ -22,7 +22,8 @@ const testDirectory = mkdtempSync(
 );
 
 const HOST = "127.0.0.1";
-const ORIGIN = `http://${HOST}:3000`;
+const PORT = 3000 + Math.floor(Math.random() * 1000);
+const ORIGIN = `http://${HOST}:${PORT}`;
 
 const serverProcess = spawn(
   process.execPath,
@@ -31,7 +32,7 @@ const serverProcess = spawn(
     cwd: process.cwd(),
     env: {
       ...process.env,
-      PORT: "3000",
+      PORT: String(PORT),
       HOST,
       NODE_ENV: "development",
       BALABASE_ALLOWED_ORIGIN: ORIGIN,
