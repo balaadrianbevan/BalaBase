@@ -127,3 +127,23 @@ test("reports health without exposing provider response data", async () => {
   });
   assert.equal(await unavailable.checkHealth(), false);
 });
+
+
+test("preserves multibyte UTF-8 characters split across response chunks", async () => {
+  const payload = JSON.stringify({ choices: [{ message: { content: "answer 😀" } }] });
+  const encoded = Buffer.from(payload, "utf8");
+  const split = encoded.indexOf(Buffer.from("😀")) + 2;
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      body: (async function* () {
+        yield encoded.subarray(0, split);
+        yield encoded.subarray(split);
+      })()
+    })
+  });
+  const result = await provider.generate({ prompt: "hello", maxOutputChars: 50 });
+  assert.equal(result.text, "answer 😀");
+});
