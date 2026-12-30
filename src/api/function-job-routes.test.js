@@ -32,10 +32,15 @@ const handler = createFunctionJobRoutes({
     }
   },
   projectAuthorization: {
+    projectStore: { async getProject(projectId) { return { id: projectId, owner_user_id: "owner-1" }; } },
     async requireAccess(input) {
       permissions.push(input);
       return { authorized: true, userId: "user-1" };
     }
+  },
+  apiKeys: {
+    verify(token, options) { return token === "valid-api-key" ? { keyId: "key-1", projectId: options.projectId } : null; },
+    recordUsage(event) { calls.push({ usage: event }); }
   }
 });
 
@@ -90,4 +95,38 @@ test("rejects unsupported fields, invalid names, attempts and paths", async () =
   const path = response();
   await handler(request("/api/functions/projects/%2Fother/jobs", { body: { functionName: "test.run" } }), path);
   assert.equal(path.statusCode, 404);
+});
+
+test("accepts project-scoped function API keys with invoke and read scopes", async () => {
+  const invoke = response();
+  const req = request("/api/functions/projects/project-1/jobs", {
+    token: null, body: { functionName: "thumbnail.process" }
+  });
+  req.headers.authorization = "Bearer valid-api-key";
+  await handler(req, invoke);
+  assert.equal(invoke.statusCode, 202);
+  assert.equal(calls.at(-1).usage.method, "POST");
+
+  const read = response();
+  const get = request("/api/functions/projects/project-1/jobs", {
+    method: "GET", token: null
+  });
+  get.headers.authorization = "Bearer valid-api-key";
+  await handler(get, read);
+  assert.equal(read.statusCode, 200);
+  assert.equal(calls.at(-1).usage.method, "GET");
+});
+
+test("rejects function API keys without a valid scope", async () => {
+  const deniedHandler = createFunctionJobRoutes({
+    queue, allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return {}; } },
+    projectAuthorization: { projectStore: { async getProject() { return { owner_user_id: "owner-1" }; }, async requireAccess() { throw new Error("denied"); } } },
+    apiKeys: { verify() { return null; } }
+  });
+  const req = request("/api/functions/projects/project-1/jobs", { token: null, body: { functionName: "test.run" } });
+  req.headers.authorization = "Bearer invalid-api-key";
+  const res = response();
+  await deniedHandler(req, res);
+  assert.equal(res.statusCode, 401);
 });
