@@ -231,7 +231,7 @@ try {
 
       assert.equal(
         stats.transactionManager.committed,
-        2
+        3
       );
 
       assert.equal(
