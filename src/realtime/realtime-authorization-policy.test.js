@@ -21,3 +21,25 @@ test("fails closed on authorization errors and invalid topics", async () => {
   await assert.rejects(policy.authorizeSubscribe({ securityContext: {}, projectId: "p1", topic: "events" }), /not authorized/);
   await assert.rejects(policy.authorizePublish({ securityContext: {}, projectId: "p1", topic: "../private" }), /invalid/);
 });
+
+test("validates and normalizes project identifiers before authorization", async () => {
+  const calls = [];
+  const policy = new RealtimeAuthorizationPolicy({
+    async authorize(input) { calls.push(input); return { role: "owner" }; }
+  });
+  await policy.authorizeSubscribe({
+    securityContext: Object.freeze({}),
+    projectId: " project-1 ",
+    topic: "events.created"
+  });
+  assert.equal(calls[0].projectId, "project-1");
+  await assert.rejects(
+    policy.authorizeSubscribe({ securityContext: {}, projectId: "   ", topic: "events" }),
+    error => error.code === "INVALID_REALTIME_PROJECT"
+  );
+  await assert.rejects(
+    policy.authorizePublish({ securityContext: {}, projectId: "x".repeat(129), topic: "events" }),
+    error => error.code === "INVALID_REALTIME_PROJECT"
+  );
+  assert.equal(calls.length, 1);
+});
