@@ -271,3 +271,29 @@ test("records and re-verifies a non-core SQLite database with an explicit empty 
   assert.equal(verification.valid, true);
   assert.equal(verification.hashMatches, true);
 });
+
+
+test("persists the committed-write watermark found inside the backup snapshot", async () => {
+  const backupPath = createValidBackup("watermarked.sqlite");
+  const database = new DatabaseSync(backupPath);
+  database.exec(`
+    CREATE TABLE balabase_recovery_watermark (
+      singleton_id INTEGER PRIMARY KEY CHECK(singleton_id = 1),
+      committed_sequence INTEGER NOT NULL CHECK(committed_sequence >= 0),
+      last_transaction_id TEXT,
+      committed_at TEXT
+    );
+    INSERT INTO balabase_recovery_watermark
+      (singleton_id, committed_sequence, last_transaction_id, committed_at)
+    VALUES (1, 23, 'transaction-23', '2026-12-30T12:00:00.000Z');
+  `);
+  database.close();
+
+  const manifest = createManifest();
+  const entry = await manifest.recordBackup({ backupPath });
+  assert.equal(entry.committedWriteWatermark.sequence, 23);
+  assert.equal(entry.committedWriteWatermark.lastTransactionId, "transaction-23");
+  const verification = await manifest.verifyEntry(entry.id);
+  assert.equal(verification.committedWriteWatermark.sequence, 23);
+  assert.equal(verification.hashMatches, true);
+});

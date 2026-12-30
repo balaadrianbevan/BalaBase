@@ -136,7 +136,9 @@ export class DatabaseBackupHealthMonitor {
           sha256: verification.sha256,
           integrityCheck: verification.integrityCheck,
           hashMatches: true,
-          remoteBackupStatus
+          remoteBackupStatus,
+          watermarkAvailable: verification.watermarkAvailable === true,
+          committedWriteWatermark: verification.committedWriteWatermark ?? null
         });
       } catch {
         // Verification exceptions may contain filesystem paths or provider

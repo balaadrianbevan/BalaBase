@@ -144,6 +144,7 @@ export class RemoteDatabaseBackupService {
       return Object.freeze({
         success: true, objectKey: key, destinationPath: resolve(destinationPath),
         sizeBytes: verification.sizeBytes, sha256: verification.sha256,
+        committedWriteWatermark: verification.committedWriteWatermark ?? null,
         restoreResult, verifiedAt: now.toISOString()
       });
     } finally {

@@ -846,7 +846,10 @@ const server = createServer(
                     databaseRuntime.providerType,
 
                   providerId:
-                    databaseRuntime.providerId
+                    databaseRuntime.providerId,
+
+                  committedWriteWatermark:
+                    database.getCommittedWriteWatermark()
                 },
 
                 files: fileStatus,

@@ -134,6 +134,7 @@ export class DatabaseBackupService {
         sizeBytes: verification.sizeBytes,
         sha256: verification.sha256,
         integrityCheck: verification.integrityCheck,
+        committedWriteWatermark: verification.committedWriteWatermark ?? null,
         createdAt: new Date().toISOString()
       };
     } catch (error) {

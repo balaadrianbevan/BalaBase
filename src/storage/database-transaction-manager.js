@@ -105,6 +105,12 @@ export class DatabaseTransactionManager {
 
     this.adapter = adapter;
     this.database = adapter.database ?? null;
+    this.committedWriteWatermark =
+      options.committedWriteWatermark ?? adapter.committedWriteWatermark ?? null;
+    if (this.committedWriteWatermark !== null &&
+        typeof this.committedWriteWatermark.recordCommittedWrite !== "function") {
+      throw new TypeError("committedWriteWatermark must provide recordCommittedWrite.");
+    }
 
     this.transactionAdapter =
       adapter.transactionAdapter ??
@@ -357,6 +363,12 @@ export class DatabaseTransactionManager {
               transactionId
             })
           );
+
+          // The watermark update is part of the same transaction as the
+          // application write. A failed commit or rollback cannot advance it.
+          if (this.committedWriteWatermark) {
+            this.committedWriteWatermark.recordCommittedWrite({ transactionId });
+          }
 
           await this.transactionAdapter.commit();
 

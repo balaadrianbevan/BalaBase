@@ -326,6 +326,7 @@ try {
         stats.transactionManager.started,
         5
       );
+      assert.equal(storage.getCommittedWriteWatermark().sequence, 5);
     }
   );
 

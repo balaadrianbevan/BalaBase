@@ -211,6 +211,7 @@ export class DatabaseBackupManifest {
       sha256: verification.sha256,
       integrityCheck: verification.integrityCheck,
       requiredTables: [...(options.requiredTables ?? ["database_collections", "database_records"])],
+      committedWriteWatermark: verification.committedWriteWatermark ?? null,
       sourcePath:
         typeof options.sourcePath === "string"
           ? resolve(options.sourcePath)

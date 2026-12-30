@@ -25,6 +25,7 @@ import { dirname, resolve } from "node:path";
 
 import { StorageInterface } from "./storage-interface.js";
 import { SQLiteTransactionAdapter } from "./sqlite-transaction-adapter.js";
+import { SQLiteCommittedWriteWatermark } from "./sqlite-committed-write-watermark.js";
 import { DatabaseTransactionManager } from "./database-transaction-manager.js";
 
 import {
@@ -92,6 +93,9 @@ export class SQLiteStorageAdapter extends StorageInterface {
       }
 
       this.initialize();
+
+      this.committedWriteWatermark =
+        new SQLiteCommittedWriteWatermark(this.database);
 
       this.transactionAdapter =
         new SQLiteTransactionAdapter(this.database);
@@ -182,6 +186,11 @@ export class SQLiteStorageAdapter extends StorageInterface {
     this.assertOpen();
 
     return this.transactionManager.getStats();
+  }
+
+  getCommittedWriteWatermark() {
+    this.assertOpen();
+    return this.committedWriteWatermark.read();
   }
 
   /*

@@ -301,3 +301,42 @@ test("verifies each backup with its recorded database-specific required tables",
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("exposes the verified committed-write watermark for recovery evidence", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-health-watermark-"));
+  const backupPath = join(directory, "core.sqlite");
+  const database = new DatabaseSync(backupPath);
+  database.exec(`
+    CREATE TABLE database_collections (id TEXT PRIMARY KEY);
+    CREATE TABLE database_records (id TEXT PRIMARY KEY);
+    CREATE TABLE balabase_recovery_watermark (
+      singleton_id INTEGER PRIMARY KEY CHECK(singleton_id = 1),
+      committed_sequence INTEGER NOT NULL,
+      last_transaction_id TEXT,
+      committed_at TEXT
+    );
+    INSERT INTO balabase_recovery_watermark VALUES (1, 17, 'tx-17', '2026-12-30T12:00:00.000Z');
+  `);
+  database.close();
+  try {
+    const verification = await verifySQLiteBackup(backupPath);
+    const monitor = new DatabaseBackupHealthMonitor({
+      manifest: createManifest([{
+        id: "watermark-backup",
+        backupPath,
+        sha256: verification.sha256,
+        requiredTables: ["database_collections", "database_records"],
+        committedWriteWatermark: verification.committedWriteWatermark,
+        createdAt: "2026-12-30T12:00:00.000Z"
+      }]),
+      clock: () => new Date("2026-12-30T12:01:00.000Z")
+    });
+    const result = await monitor.inspect();
+    assert.equal(result.status, "healthy");
+    assert.equal(result.checks[0].watermarkAvailable, true);
+    assert.equal(result.checks[0].committedWriteWatermark.sequence, 17);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
