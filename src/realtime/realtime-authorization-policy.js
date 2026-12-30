@@ -37,7 +37,7 @@ export class RealtimeAuthorizationPolicy {
       const access = await this.projectAuthorization.authorize({
         securityContext,
         projectId,
-        permission: PERMISSIONS.RECORD_READ
+        permission: PERMISSIONS.REALTIME_SUBSCRIBE
       });
       return Object.freeze({ allowed: true, action: "subscribe", topic: cleanTopic, projectId, access });
     } catch {
@@ -51,7 +51,7 @@ export class RealtimeAuthorizationPolicy {
       const access = await this.projectAuthorization.authorize({
         securityContext,
         projectId,
-        permission: PERMISSIONS.RECORD_CREATE
+        permission: PERMISSIONS.REALTIME_PUBLISH
       });
       return Object.freeze({ allowed: true, action: "publish", topic: cleanTopic, projectId, access });
     } catch {
