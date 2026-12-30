@@ -936,6 +936,16 @@ const server = createServer(
           if (auditAnchorStatus !== null) {
             readinessRegistry.register("security-audit-anchor", () => auditAnchorStatus.healthy === true);
           }
+          // A configured path is not proof of a durable mount. Keep this visible
+          // in readiness, and make it blocking only when the operator requires it.
+          readinessRegistry.register(
+            "persistent-storage",
+            () => ({
+              healthy: persistentStorageAssessment.configured &&
+                persistentStorageAssessment.mountVerified
+            }),
+            { critical: persistentStorageAssessment.required }
+          );
           const readiness = await readinessRegistry.inspect();
           const healthy = readiness.healthy;
 
