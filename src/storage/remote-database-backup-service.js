@@ -92,6 +92,28 @@ export class RemoteDatabaseBackupService {
     });
   }
 
+  async verifyRemoteBackup(remoteReceipt) {
+    if (!remoteReceipt || typeof remoteReceipt.objectKey !== "string" ||
+        !remoteReceipt.objectKey.startsWith(`${this.keyPrefix}/`)) {
+      throw new RemoteDatabaseBackupError("Remote backup receipt is invalid.", "INVALID_REMOTE_BACKUP_RECEIPT");
+    }
+    const expected = validSha(remoteReceipt.sha256);
+    if (!Number.isSafeInteger(remoteReceipt.sizeBytes) || remoteReceipt.sizeBytes < 1) {
+      throw new RemoteDatabaseBackupError("Remote backup size is invalid.", "INVALID_REMOTE_BACKUP_RECEIPT");
+    }
+    const objectKey = normalizeObjectKey(remoteReceipt.objectKey);
+    const remote = await this.objectStorage.headObject({ key: objectKey });
+    const valid = Boolean(remote &&
+      remote.size === remoteReceipt.sizeBytes &&
+      typeof remote.checksumSha256 === "string" &&
+      remote.checksumSha256.toLowerCase() === expected);
+    return {
+      valid, objectKey,
+      sizeBytes: remote?.size ?? null,
+      sha256: remote?.checksumSha256 ?? null
+    };
+  }
+
   async restoreBackup({ objectKey, destinationPath, expectedSHA256, confirmOfflineRestore = false, overwrite = false } = {}) {
     const key = normalizeObjectKey(objectKey);
     if (!key.startsWith(`${this.keyPrefix}/`)) throw new RemoteDatabaseBackupError("Remote backup key is outside the configured backup prefix.", "INVALID_REMOTE_BACKUP_KEY");
