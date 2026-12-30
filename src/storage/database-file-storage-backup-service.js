@@ -42,6 +42,39 @@ function safeSnapshotId(value) {
   if (typeof value !== "string" || !SNAPSHOT_ID.test(value)) throw new TypeError("A valid snapshot ID is required.");
   return value;
 }
+async function putAndVerifyObject(objectStorage, key, body, contentType) {
+  const expected = Buffer.from(body);
+  const expectedHash = sha256(expected);
+  let created = false;
+  try {
+    const result = await objectStorage.putObject({
+      key, body: expected, ifAbsent: true, contentType
+    });
+    created = true;
+    const size = result?.size ?? result?.sizeBytes;
+    const checksum = result?.checksumSha256 ?? result?.sha256;
+    if (size !== expected.length || checksum !== expectedHash) {
+      throw new Error(`Remote object upload identity mismatch: ${key}`);
+    }
+  } catch (error) {
+    if (error?.code !== "OBJECT_ALREADY_EXISTS") {
+      // A transport error may occur after the provider committed the object.
+      // Accept only an exact read-back match; otherwise preserve unknown state.
+      const existing = await objectStorage.getObject({ key }).catch(() => null);
+      if (!existing?.body || sha256(Buffer.from(existing.body)) !== expectedHash ||
+          Buffer.from(existing.body).length !== expected.length) {
+        throw error;
+      }
+    }
+  }
+  const readback = await objectStorage.getObject({ key });
+  const bytes = readback?.body ? Buffer.from(readback.body) : null;
+  if (!bytes || bytes.length !== expected.length || sha256(bytes) !== expectedHash) {
+    throw new Error(`Remote object read-after-write verification failed: ${key}`);
+  }
+  return { created, sizeBytes: bytes.length, sha256: expectedHash };
+}
+
 function validateRemoteManifest(value, snapshotId) {
   if (!value || value.version !== 1 || value.snapshotId !== snapshotId ||
       !Array.isArray(value.files) || !Number.isSafeInteger(value.fileCount) ||
@@ -254,16 +287,8 @@ export class DatabaseFileStorageBackupService {
       for (const file of localManifest.files) {
         const body = readFileSync(join(directory, file.storedName));
         const key = `${prefix}/${file.storedName}`;
-        uploadedKeys.push(key);
-        const result = await objectStorage.putObject({ key, body, ifAbsent: true, contentType: "application/octet-stream" });
-        const size = result?.size ?? result?.sizeBytes;
-        const checksum = result?.checksumSha256 ?? result?.sha256;
-        if (size !== file.sizeBytes || checksum !== file.sha256) throw new Error(`Remote file upload identity mismatch: ${file.storedName}`);
-        const readback = await objectStorage.getObject({ key });
-        const remoteBody = readback?.body;
-        if (!remoteBody || Buffer.from(remoteBody).length !== file.sizeBytes || sha256(Buffer.from(remoteBody)) !== file.sha256) {
-          throw new Error(`Remote file read-after-write verification failed: ${file.storedName}`);
-        }
+        const upload = await putAndVerifyObject(objectStorage, key, body, "application/octet-stream");
+        if (upload.created) uploadedKeys.push(key);
         uploaded.push({ key, storedName: file.storedName, sizeBytes: file.sizeBytes, sha256: file.sha256 });
       }
       const remoteManifest = {
