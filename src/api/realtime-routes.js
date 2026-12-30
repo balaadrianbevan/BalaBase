@@ -5,6 +5,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { RealtimeAuthorizationError } from "../realtime/realtime-authorization-policy.js";
+import { RealtimeBrokerError } from "../realtime/realtime-event-broker.js";
 const MAX_BODY_BYTES = 64 * 1024;
 class RealtimeRouteError extends Error {
   constructor(message, status = 400, code = "REALTIME_API_ERROR") {
@@ -121,11 +122,6 @@ export function createRealtimeRoutes({
       if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
       else await authorizationPolicy.authorizeSubscribe({ securityContext, projectId, topic });
 
-      response.writeHead(200, {
-        "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
-        Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
-      });
-      response.write("retry: 3000\n: connected\n\n");
       let closed = false;
       let unsubscribe = () => false;
       const cleanup = () => {
@@ -133,6 +129,8 @@ export function createRealtimeRoutes({
         closed = true; unsubscribe();
         if (!response.writableEnded) response.end();
       };
+      // Acquire capacity before committing SSE headers so overload can return
+      // a normal, machine-readable 503 response.
       unsubscribe = broker.subscribe({
         projectId, topic,
         listener(event) {
@@ -141,13 +139,25 @@ export function createRealtimeRoutes({
           if (!response.write(frame)) cleanup();
         }
       });
+      response.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
+        Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
+      });
+      response.write("retry: 3000\n: connected\n\n");
       response.on("close", cleanup);
       request.on?.("aborted", cleanup);
       await new Promise(resolve => { response.once("close", resolve); response.once("finish", resolve); });
       cleanup();
     } catch (error) {
       if (response.headersSent) { if (!response.writableEnded) response.end(); return; }
-      const status = error instanceof RealtimeRouteError ? error.status : error instanceof RealtimeAuthorizationError ? 403 : 500;
+      let status = 500;
+      if (error instanceof RealtimeRouteError) status = error.status;
+      else if (error instanceof RealtimeAuthorizationError) status = 403;
+      else if (error instanceof RealtimeBrokerError) {
+        if (["SUBSCRIBER_LIMIT", "TOPIC_SUBSCRIBER_LIMIT", "BROKER_CLOSED"].includes(error.code)) status = 503;
+        else if (["EVENT_TOO_LARGE"].includes(error.code)) status = 413;
+        else if (["INVALID_REALTIME_KEY", "INVALID_EVENT_TYPE", "INVALID_EVENT_PAYLOAD"].includes(error.code)) status = 400;
+      }
       sendJSON(response, status, { success: false, error: status === 500 ? "An internal realtime error occurred." : error.message, code: error.code || "REALTIME_API_ERROR" });
     }
   };
