@@ -7,11 +7,11 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryCoordinatedOutbox
-} from "./database-restore-recovery-coordinated-outbox.js/database-restore-recovery-coordinated-outbox.js";
+} from "./database-restore-recovery-coordinated-outbox.js";
 
 import {
   DatabaseRestoreRecoveryNotificationRecovery
-} from "./database-restore-recovery-notification-recovery.js/database-restore-recovery-notification-recovery.js";
+} from "./database-restore-recovery-notification-recovery.js";
 
 test("recovery requires authorization and preserves review state", () => {
   const directory = mkdtempSync(
