@@ -631,6 +631,7 @@ const server = createServer(
           readinessRegistry.register("authentication", () => authenticationStatus.success === true);
           readinessRegistry.register("database", () => databaseStatus.connected === true);
           readinessRegistry.register("file-storage", () => fileStatus.connected === true);
+          readinessRegistry.register("realtime", () => realtimeBroker.getStats().closed === false);
           readinessRegistry.register("file-quotas", () => quotaStatus === true);
           readinessRegistry.register("migration-audit", () => auditConnected);
           if (migrationServices !== null) {
@@ -922,6 +923,11 @@ async function shutdown(signal) {
 
     const services = [
       [
+        "Realtime broker",
+        () => realtimeBroker.close()
+      ],
+
+      [
         "Database shard migration services",
         () => migrationServices?.close()
       ],
@@ -1061,6 +1067,7 @@ server.listen(PORT, HOST, () => {
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
+  console.log("Realtime API: Active (single-instance SSE)");
 
   console.log("Project authorization: Active");
 
