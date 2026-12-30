@@ -39,7 +39,9 @@ export const PERMISSIONS = Object.freeze({
   API_KEY_MANAGE: "api-key:manage",
   REALTIME_SUBSCRIBE: "realtime:subscribe",
   REALTIME_PUBLISH: "realtime:publish",
-  AI_USE: "ai:use"
+  AI_USE: "ai:use",
+  FUNCTION_INVOKE: "function:invoke",
+  FUNCTION_READ: "function:read"
 });
 
 export const ROLES = Object.freeze({
@@ -64,7 +66,9 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.RECORD_DELETE,
     PERMISSIONS.REALTIME_SUBSCRIBE,
     PERMISSIONS.REALTIME_PUBLISH,
-    PERMISSIONS.AI_USE
+    PERMISSIONS.AI_USE,
+    PERMISSIONS.FUNCTION_INVOKE,
+    PERMISSIONS.FUNCTION_READ
   ]),
 
   [ROLES.VIEWER]: Object.freeze([
