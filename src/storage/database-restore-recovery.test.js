@@ -297,7 +297,8 @@ try {
       assert.equal(result.success, true);
 
       const verification = await verifySQLiteBackup(
-        protectedPath
+        protectedPath,
+        { requiredTables: ["recovery_records"] }
       );
 
       assert.equal(verification.valid, true);
@@ -339,7 +340,8 @@ try {
       assert.equal(result.success, true);
 
       const verification = await verifySQLiteBackup(
-        secondDestination
+        secondDestination,
+        { requiredTables: ["recovery_records"] }
       );
 
       assert.equal(verification.valid, true);
