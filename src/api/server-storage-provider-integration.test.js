@@ -242,6 +242,8 @@ async function runTests() {
         "database",
         "file-storage",
         "realtime",
+        "ai-usage",
+        "function-job-queue",
         "file-quotas",
         "migration-audit",
         "security-audit-anchor"
