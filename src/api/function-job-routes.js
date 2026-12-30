@@ -92,8 +92,9 @@ export function createFunctionJobRoutes({
         sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: "GET, POST" });
         return;
       }
-      if (typeof allowedOrigin !== "string" || !allowedOrigin ||
-          request.headers.origin !== allowedOrigin) {
+      if (request.method === "POST" &&
+          (typeof allowedOrigin !== "string" || !allowedOrigin ||
+           request.headers.origin !== allowedOrigin)) {
         sendJSON(response, 403, { success: false, error: "Request origin is not allowed.", code: "ORIGIN_NOT_ALLOWED" });
         return;
       }
