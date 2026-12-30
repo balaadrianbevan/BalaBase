@@ -9,7 +9,7 @@ const BUCKETS = Object.freeze([5, 10, 25, 50, 100, 250, 500, 1000, 5000]);
 function routeLabel(pathname) {
   if (pathname === "/health") return "/health";
   if (pathname === "/api/projects") return "/api/projects";
-  if (/^\\/api\\/projects\\/[^/]+/.test(pathname)) return "/api/projects/:id";
+  if (pathname.startsWith("/api/projects/")) return "/api/projects/:id";
   if (pathname.startsWith("/api/auth/")) return "/api/auth/*";
   if (pathname.startsWith("/api/database/")) return "/api/database/*";
   if (pathname.startsWith("/api/storage/")) return "/api/storage/*";
@@ -97,7 +97,7 @@ export class RequestMetricsRegistry {
       lines.push(`balabase_http_request_duration_ms_count${labels} ${entry.requests}`);
     }
     lines.push(`balabase_http_metrics_dropped_series_total ${this.droppedSeries}`);
-    return `${lines.join("\\n")}\\n`;
+    return `${lines.join("\n")}\n`;
   }
   reset() { this.series.clear(); this.droppedSeries = 0; }
 }
