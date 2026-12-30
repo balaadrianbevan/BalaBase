@@ -15,6 +15,7 @@ import { DatabaseBackupPolicy } from "./database-backup-policy.js";
 import { DatabaseBackupRetentionManager } from "./database-backup-retention-manager.js";
 import { DatabaseBackupScheduler } from "./database-backup-scheduler.js";
 import { RemoteDatabaseBackupService } from "./remote-database-backup-service.js";
+import { DatabaseBackupHealthMonitor } from "./database-backup-health-monitor.js";
 
 const TRUE = "true";
 function requiredString(env, name) {
@@ -97,6 +98,17 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
   const remotePublisher = remoteRequired
     ? new RemoteDatabaseBackupService({ objectStorage })
     : null;
+  const backupHealthMonitor = new DatabaseBackupHealthMonitor({
+    manifest,
+    maxAgeMs: Math.min(
+      Number.MAX_SAFE_INTEGER,
+      Math.max(policy.intervalMs * 2, 48 * 60 * 60 * 1000)
+    ),
+    verifyRemoteBackup: remotePublisher
+      ? receipt => remotePublisher.verifyRemoteBackup(receipt)
+      : null,
+    remoteRequired
+  });
   const scheduler = enabled
     ? new DatabaseBackupScheduler({
         backupService: new DatabaseBackupService(),
@@ -122,6 +134,15 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
     manifest,
     scheduler,
     objectStorage,
+    async inspectBackupHealth() {
+      if (closed) {
+        return { status: "critical", reason: "closed", backupCount: 0, verifiedCount: 0, failedCount: 0 };
+      }
+      if (!enabled) {
+        return { status: "disabled", reason: "disabled", backupCount: 0, verifiedCount: 0, failedCount: 0 };
+      }
+      return backupHealthMonitor.inspect();
+    },
     async checkConnection() {
       if (closed) return { connected: false, reason: "closed" };
       if (!enabled) return { connected: false, reason: "disabled" };
