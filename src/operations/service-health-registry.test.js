@@ -28,11 +28,30 @@ test("critical failures degrade readiness while optional failures do not", async
 
 test("contains thrown errors and timeout failures without leaking messages", async () => {
   const registry = new ServiceHealthRegistry({ timeoutMs: 20 });
+  let timeoutSignal;
   registry.register("provider.error", () => { throw new Error("secret connection string"); });
-  registry.register("provider.slow", () => new Promise(() => {}));
+  registry.register("provider.slow", signal => {
+    timeoutSignal = signal;
+    return new Promise(() => {});
+  });
   const result = await registry.inspect();
   assert.deepEqual(result.services.map(item => item.status), ["error", "timeout"]);
+  assert.equal(timeoutSignal instanceof AbortSignal, true);
+  assert.equal(timeoutSignal.aborted, true);
   assert.equal(JSON.stringify(result).includes("secret connection string"), false);
+});
+
+test("does not abort successful checks", async () => {
+  const registry = new ServiceHealthRegistry({ timeoutMs: 100 });
+  let receivedSignal;
+  registry.register("provider.fast", signal => {
+    receivedSignal = signal;
+    return true;
+  });
+  const result = await registry.inspect();
+  assert.equal(result.healthy, true);
+  assert.equal(receivedSignal instanceof AbortSignal, true);
+  assert.equal(receivedSignal.aborted, false);
 });
 
 test("rejects invalid and duplicate registrations", () => {
