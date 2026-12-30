@@ -100,6 +100,10 @@ The HTTP server now exposes `GET` and `POST /api/realtime/projects/:projectId/ev
 
 `src/hosting/deployment-lifecycle-store.js` persists deployment metadata and enforces an explicit queued/building/deploying/ready/failed/rollback/cancelled state machine with compare-and-set transitions. It validates full commit SHAs and bounded manifests. This records and audits lifecycle state only; it does not execute builds, provision hosts, publish applications or perform rollbacks. Those actions remain disabled pending isolated workloads and deployment-provider integration.
 
+### Phase 9: persistent AI quota accounting
+
+`src/ai/ai-quota-store.js` adds transactional per-project request/input-token/output-token accounting, idempotency keys, bounded quota checks and durable usage buckets. It stores usage metadata only and never stores prompts or completions. This is a quota foundation, not an enabled AI inference service; provider integration, cost estimation, user-facing policy and safety enforcement remain open.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
