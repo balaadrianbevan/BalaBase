@@ -114,6 +114,7 @@ export function createOpenAiCompatibleProvider({
       try {
         response = await fetchImpl(completionsUrl, {
           method: "POST",
+          redirect: "error",
           headers,
           body: JSON.stringify({
             model: selectedModel,
@@ -148,6 +149,7 @@ export function createOpenAiCompatibleProvider({
       try {
         const response = await fetchImpl(modelsUrl, {
           method: "GET",
+          redirect: "error",
           headers: { Authorization: headers.Authorization, Accept: "application/json" },
           signal: AbortSignal.timeout(5000)
         });
