@@ -69,6 +69,10 @@ This is initial request-count metering, not billing-grade reconciliation. API sc
 - Optional providers remain disabled until explicitly configured and live-checked.
 - Caller-supplied user IDs and roles are never treated as authority.
 
+### Phase 5: initial OpenAPI contract
+
+`docs/openapi-v1.json` publishes an OpenAPI 3.1 contract for project API-key management, database, file-storage and realtime endpoints. Its security declarations distinguish session-only key management from the required bearer scopes on data-plane operations. This is an initial contract for the currently implemented routes, not a generated SDK or a compatibility guarantee; route/schema parity and versioning policy remain open.
+
 ## Execution rules and gates
 
 1. Keep changes coherent, tested, documented and compatible with the existing API contracts.
