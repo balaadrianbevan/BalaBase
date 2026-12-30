@@ -76,6 +76,15 @@ export class DatabaseBackupScheduler {
     this.getAdapter = options.getAdapter;
     this.getSourcePath = options.getSourcePath;
     this.requiredTables = options.requiredTables;
+    if (options.afterBackup !== undefined && typeof options.afterBackup !== "function") {
+      throw new TypeError("afterBackup must be a function.");
+    }
+    if (options.afterRetention !== undefined && typeof options.afterRetention !== "function") {
+      throw new TypeError("afterRetention must be a function.");
+    }
+    this.afterBackup = options.afterBackup ?? null;
+    this.afterRetention = options.afterRetention ?? null;
+    this.objectStorage = options.objectStorage ?? null;
 
     this.clock = options.clock ?? (() => new Date());
     this.onError = options.onError ?? (() => {});
@@ -129,12 +138,41 @@ export class DatabaseBackupScheduler {
           })
         : null;
       if (remoteBackup) await this.manifest.recordRemoteBackup(manifestEntry.id, remoteBackup);
+      const additionalBackup = this.afterBackup
+        ? await this.afterBackup({
+            backup: backupResult,
+            manifestEntry,
+            remoteBackup,
+            backupDirectory: this.policy.backupDirectory,
+            objectStorage: this.objectStorage,
+            remoteRequired: this.policy.remoteRequired === true
+          })
+        : null;
+      if (this.afterBackup && additionalBackup?.success !== true) {
+        throw new Error("Additional backup operation did not report success.");
+      }
       const retention = this.retentionManager
         ? await (typeof this.retentionManager.pruneWithRemote === "function"
             ? this.retentionManager.pruneWithRemote({ keepLast: this.policy.keepLast, maxAgeDays: this.policy.maxAgeDays, now: createdAt })
             : this.retentionManager.prune({ keepLast: this.policy.keepLast, maxAgeDays: this.policy.maxAgeDays, now: createdAt }))
         : null;
-      return { success: true, backup: backupResult, manifestEntry, remoteBackup, retention };
+      const additionalRetention = this.afterRetention
+        ? await this.afterRetention({
+            retainedEntries: this.manifest.listBackups(),
+            retention,
+            manifestEntry,
+            backupDirectory: this.policy.backupDirectory,
+            objectStorage: this.objectStorage,
+            remoteRequired: this.policy.remoteRequired === true
+          })
+        : null;
+      if (this.afterRetention && additionalRetention?.success !== true) {
+        throw new Error("Additional retention operation did not report success.");
+      }
+      return {
+        success: true, backup: backupResult, manifestEntry, remoteBackup,
+        retention, additionalBackup, additionalRetention
+      };
     } finally {
       this.running = false;
       this.activeRun = null;
@@ -203,7 +241,9 @@ export class DatabaseBackupScheduler {
       intervalMs: this.policy.intervalMs,
       remoteBackupEnabled: this.remotePublisher !== null,
       remoteBackupRequired: this.policy.remoteRequired === true,
-      retentionEnabled: this.retentionManager !== null
+      retentionEnabled: this.retentionManager !== null,
+      additionalBackupEnabled: this.afterBackup !== null,
+      additionalRetentionEnabled: this.afterRetention !== null
     };
   }
 }
