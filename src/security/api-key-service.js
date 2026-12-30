@@ -14,6 +14,17 @@ const ALLOWED_SCOPES = new Set([
   "functions:read", "functions:invoke"
 ]);
 const hashToken = token => createHash("sha256").update(token).digest("hex");
+function normalizeUsageRoute(route) {
+  if (typeof route !== "string" || !route.startsWith("/") || route.length > 256) {
+    throw new ApiKeyServiceError("Invalid API usage route.", "INVALID_API_USAGE_ROUTE");
+  }
+  return route
+    .replace(/(\\/projects\\/)[^/]+/g, "$1:projectId")
+    .replace(/(\\/collections\\/)[^/]+/g, "$1:collectionId")
+    .replace(/(\\/records\\/)[^/]+/g, "$1:recordId")
+    .replace(/(\\/files\\/)[^/]+/g, "$1:fileId");
+}
+
 
 export class ApiKeyServiceError extends Error {
   constructor(message, code, status = 400) {
@@ -79,7 +90,7 @@ export class BalaBaseApiKeyService {
   }
 
   recordUsage({ keyId, projectId, method, route, createdAt = Date.now() }) {
-    this.store.recordUsage({ id: randomUUID(), keyId, projectId, method, route, createdAt });
+    this.store.recordUsage({ id: randomUUID(), keyId, projectId, method, route: normalizeUsageRoute(route), createdAt });
   }
 
   async usage({ securityContext, projectId, keyId, since = 0 }) {
