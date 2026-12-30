@@ -111,3 +111,51 @@ test("does not attempt to write an error response after a client disconnect", as
   await disconnected(req, res);
   assert.equal(res.statusCode, null);
 });
+
+test("returns project-authorized daily AI usage without exposing prompts", async () => {
+  const usageCalls = [];
+  const usageHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess(input) {
+      assert.equal(input.projectId, "project-1");
+      assert.equal(input.permission, "ai:use");
+      return { authorized: true, userId: "user-1" };
+    }},
+    usageStore: { getUsage(projectId, periodStart) {
+      usageCalls.push({ projectId, periodStart });
+      return { requests: 3, inputChars: 120, outputChars: 240 };
+    }},
+    service: { limits: { maxRequestsPerDay: 10 }, async generate() { return {}; } }
+  });
+  const res = response();
+  await usageHandler(request("/api/ai/projects/project-1/usage", { method: "GET" }), res);
+  assert.equal(res.statusCode, 200);
+  const body = JSON.parse(res.body);
+  assert.deepEqual(body.usage, {
+    periodStart: usageCalls[0].periodStart, requests: 3,
+    inputChars: 120, outputChars: 240, dailyLimit: 10, remaining: 7
+  });
+  assert.equal(usageCalls[0].projectId, "project-1");
+  assert.equal(Object.hasOwn(body, "prompt"), false);
+});
+
+test("denies daily AI usage when project authorization fails", async () => {
+  const denied = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess() { throw new Error("denied"); } },
+    usageStore: { getUsage() { throw new Error("must not be called"); } },
+    service: { limits: { maxRequestsPerDay: 10 }, async generate() { return {}; } }
+  });
+  const res = response();
+  await denied(request("/api/ai/projects/project-1/usage", { method: "GET" }), res);
+  assert.equal(res.statusCode, 403);
+});
+
+test("rejects wrong methods for the AI usage endpoint", async () => {
+  const res = response();
+  await handler(request("/api/ai/projects/project-1/usage", { method: "POST", body: {} }), res);
+  assert.equal(res.statusCode, 405);
+  assert.equal(res.headers.Allow, "GET");
+});
