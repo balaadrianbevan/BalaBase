@@ -93,11 +93,11 @@ export class BalaBaseApiKeyService {
     this.store.recordUsage({ id: randomUUID(), keyId, projectId, method, route: normalizeUsageRoute(route), createdAt });
   }
 
-  async usage({ securityContext, projectId, keyId, since = 0 }) {
+  async usage({ securityContext, projectId, keyId, since = 0, limit = 100 }) {
     await this.requireOwner(securityContext, projectId);
     const key = this.store.getById(keyId, projectId);
     if (!key) throw new ApiKeyServiceError("API key not found.", "API_KEY_NOT_FOUND", 404);
-    return this.store.getUsageSummary(projectId, keyId, since);
+    return this.store.getUsageSummary(projectId, keyId, since, limit);
   }
 
   verify(token, { projectId, requiredScope } = {}) {
