@@ -214,6 +214,30 @@ test("uploads and reads back every remote payload and manifest", async () => {
   }
 });
 
+test("preserves a pre-existing remote manifest when conditional creation detects a collision", async () => {
+  const f = fixture();
+  const objectStorage = remoteStorage();
+  try {
+    const snapshot = f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.databaseBackupSha256,
+      snapshotId: randomUUID()
+    });
+    const prefix = `balabase/file-content-backups/${snapshot.snapshotId}`;
+    const manifestKey = `${prefix}/snapshot-manifest.json`;
+    const existingManifest = Buffer.from("pre-existing remote manifest");
+    objectStorage.objects.set(manifestKey, existingManifest);
+    await assert.rejects(
+      f.service.uploadSnapshot({ objectStorage, directoryPath: snapshot.directoryPath }),
+      /Remote object read-after-write verification failed/
+    );
+    assert.deepEqual(objectStorage.objects.get(manifestKey), existingManifest);
+    assert.equal(objectStorage.objects.has(`${prefix}/${f.storedName}`), false);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
 test("restores remote file payloads only when paired metadata backup matches", async () => {
   const f = fixture();
   const objectStorage = remoteStorage();
