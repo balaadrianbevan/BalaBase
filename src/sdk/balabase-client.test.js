@@ -52,4 +52,45 @@ await assert.rejects(
     error.status === 401 && error.code === "INVALID_API_KEY"
 );
 
+
+const realtimeRequests = [];
+const realtimeClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: async (url, options) => {
+    realtimeRequests.push({ url, options });
+    if (options.method === "POST") {
+      return new Response(JSON.stringify({ success: true, eventId: "evt-1" }), {
+        status: 202, headers: { "content-type": "application/json" }
+      });
+    }
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(
+          ": connected\\n\\nid: evt-1\\nevent: update\\ndata: {\"type\":\"update\",\"payload\":{\"ok\":true}}\\n\\n"
+        ));
+        controller.close();
+      }
+    });
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  }
+});
+await realtimeClient.realtime.publish("p1", "updates", { value: 1 }, "changed");
+assert.equal(realtimeRequests[0].options.method, "POST");
+assert.match(realtimeRequests[0].url, /topic=updates$/);
+assert.deepEqual(JSON.parse(realtimeRequests[0].options.body), {
+  type: "changed", payload: { value: 1 }
+});
+const realtimeEvents = [];
+const streamHandle = await realtimeClient.realtime.subscribe("p1", "updates", {
+  onEvent: event => realtimeEvents.push(event)
+});
+await streamHandle.done;
+assert.equal(realtimeRequests[1].options.headers.get("accept"), "text/event-stream");
+assert.equal(realtimeRequests[1].options.headers.get("authorization"), `Bearer ${apiKey}`);
+assert.equal(realtimeEvents.length, 1);
+assert.equal(realtimeEvents[0].id, "evt-1");
+assert.equal(realtimeEvents[0].event, "update");
+assert.equal(realtimeEvents[0].data.payload.ok, true);
+
 console.log("BalaBase JavaScript SDK tests passed.");
