@@ -75,7 +75,7 @@ This is initial request-count metering, not billing-grade reconciliation. API sc
 
 ### Phase 1 / 4: verified remote database backup transfer
 
-`src/storage/remote-database-backup-service.js` verifies a local SQLite backup, streams it to a remote object provider using an immutable create condition, verifies remote size and SHA-256 metadata, and restores a remote object only after explicit offline confirmation and a second local SQLite integrity/fingerprint check. The S3-compatible adapter supplies streaming file upload and atomic verified download. This code path is covered with a local fake object provider; **no live remote bucket or replacement-host experiment has been performed**, so Phase 1's remote durability and RPO/RTO gates remain open.
+`src/storage/remote-database-backup-service.js` verifies a local SQLite backup, streams it to a remote object provider using an immutable create condition, verifies remote size and SHA-256 metadata, and restores a remote object only after explicit offline confirmation and a second local SQLite integrity/fingerprint check. The S3-compatible adapter supplies streaming file upload and atomic verified download. `DatabaseBackupScheduler` can invoke this publisher when explicitly injected; it is not enabled by default. This code path is covered with a local fake object provider; **no live remote bucket or replacement-host experiment has been performed**, so Phase 1's remote durability and RPO/RTO gates remain open.
 
 ## Execution rules and gates
 
