@@ -82,6 +82,9 @@ export class SQLiteApiKeyStore {
       GROUP BY day, method, route
       ORDER BY day DESC, method ASC, route ASC
     `);
+    this.pruneUsage = this.db.prepare("DELETE FROM project_api_key_usage WHERE created_at < ?");
+    // Keep operational usage telemetry bounded; API credentials and keys are unaffected.
+    this.pruneUsage.run(Date.now() - 90 * 86400000);
   }
 
   create(record) {
@@ -126,6 +129,7 @@ export class SQLiteApiKeyStore {
         route.length > 256 || !route.startsWith("/")) {
       throw new ApiKeyStoreError("Invalid API usage event.", "INVALID_API_USAGE");
     }
+    this.pruneUsage.run(Date.now() - 90 * 86400000);
     this.insertUsage.run(id, keyId, projectId, method, route, createdAt);
   }
 
