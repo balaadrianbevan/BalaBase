@@ -4,7 +4,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, lstatSync } from "node:fs";
+import { constants as fsConstants } from "node:fs";
 import { open, mkdir, link, unlink } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { normalizeObjectKey, validateObjectStorageProvider } from "./object-storage-provider-contract.js";
@@ -88,20 +88,44 @@ export class S3CompatibleObjectStorageAdapter {
     if (typeof filePath !== "string" || !filePath.trim()) throw new TypeError("A local file path is required.");
     if (typeof contentType !== "string" || !contentType.trim() || contentType.length > 256) throw new TypeError("Object content type is invalid.");
     const source = resolve(filePath);
-    const info = lstatSync(source);
-    if (info.isSymbolicLink() || !info.isFile()) throw new TypeError("Upload source must be a regular non-symlink file.");
-    const hash = createHash("sha256");
-    for await (const chunk of createReadStream(source)) hash.update(chunk);
-    const checksum = hash.digest();
+    // Open the source once with O_NOFOLLOW so a symlink swap between validation,
+    // hashing and upload cannot redirect the read to an unrelated local file.
+    const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+    const sourceHandle = await open(source, flags);
+    let uploadStream;
     try {
-      await this.client.send(new this.commands.PutObjectCommand({
-        Bucket: this.bucket, Key: this.keyFor(key), Body: createReadStream(source),
-        ContentLength: info.size, ContentType: contentType,
-        ChecksumSHA256: checksum.toString("base64"),
-        ...(ifAbsent ? { IfNoneMatch: "*" } : {})
-      }));
-    } catch (error) { throw mapS3Error(error); }
-    return { key, size: info.size, checksumSha256: checksum.toString("hex") };
+      const info = await sourceHandle.stat();
+      if (!info.isFile()) throw new TypeError("Upload source must be a regular non-symlink file.");
+      const hash = createHash("sha256");
+      let hashedSize = 0;
+      const hashStream = sourceHandle.createReadStream({ start: 0, autoClose: false });
+      for await (const chunk of hashStream) {
+        hash.update(chunk);
+        hashedSize += chunk.length;
+      }
+      if (hashedSize !== info.size) {
+        throw Object.assign(new Error("Upload source changed while its checksum was being calculated."), {
+          code: "UPLOAD_SOURCE_CHANGED"
+        });
+      }
+      const checksum = hash.digest();
+      uploadStream = sourceHandle.createReadStream({ start: 0, autoClose: false });
+      try {
+        await this.client.send(new this.commands.PutObjectCommand({
+          Bucket: this.bucket, Key: this.keyFor(key), Body: uploadStream,
+          ContentLength: info.size, ContentType: contentType,
+          ChecksumSHA256: checksum.toString("base64"),
+          ...(ifAbsent ? { IfNoneMatch: "*" } : {})
+        }));
+      } catch (error) {
+        uploadStream.destroy();
+        throw mapS3Error(error);
+      }
+      return { key, size: info.size, checksumSha256: checksum.toString("hex") };
+    } finally {
+      if (uploadStream && !uploadStream.destroyed) uploadStream.destroy();
+      await sourceHandle.close();
+    }
   }
   async downloadToFile({ key, destinationPath, expectedChecksum } = {}) {
     if (typeof destinationPath !== "string" || !destinationPath.trim()) throw new TypeError("A download destination path is required.");
