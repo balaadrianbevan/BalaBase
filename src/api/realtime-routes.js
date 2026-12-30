@@ -42,10 +42,38 @@ async function readJSON(request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new RealtimeRouteError("A JSON object is required.", 400, "INVALID_JSON");
   return body;
 }
-export function createRealtimeRoutes({ broker, authorizationPolicy, securityContextAuthenticator, apiKeys } = {}) {
+export function createRealtimeRoutes({
+  broker, authorizationPolicy, securityContextAuthenticator, apiKeys,
+  maxPublishesPerMinute = 120, maxTrackedProjects = 10000, clock = Date.now
+} = {}) {
   if (!broker || typeof broker.subscribe !== "function" || typeof broker.publish !== "function") throw new TypeError("A valid realtime event broker is required.");
   if (!authorizationPolicy || typeof authorizationPolicy.authorizeSubscribe !== "function" || typeof authorizationPolicy.authorizePublish !== "function") throw new TypeError("A realtime authorization policy is required.");
   if (!securityContextAuthenticator || typeof securityContextAuthenticator.authenticateSession !== "function") throw new TypeError("A trusted session authenticator is required.");
+  if (!Number.isSafeInteger(maxPublishesPerMinute) || maxPublishesPerMinute < 1 || maxPublishesPerMinute > 10000 ||
+      !Number.isSafeInteger(maxTrackedProjects) || maxTrackedProjects < 1 || maxTrackedProjects > 100000 ||
+      typeof clock !== "function") {
+    throw new TypeError("Realtime publish rate-limit settings are invalid.");
+  }
+  const publishWindows = new Map();
+  function consumePublish(projectId) {
+    const now = clock();
+    if (!Number.isSafeInteger(now) || now < 0) throw new RealtimeRouteError("Realtime rate limiting is unavailable.", 503, "RATE_LIMIT_UNAVAILABLE");
+    for (const [key, entry] of publishWindows) {
+      if (now - entry.startedAt >= 60000) publishWindows.delete(key);
+    }
+    let entry = publishWindows.get(projectId);
+    if (!entry) {
+      if (publishWindows.size >= maxTrackedProjects) {
+        throw new RealtimeRouteError("Realtime publish capacity is temporarily unavailable.", 503, "RATE_LIMIT_CAPACITY");
+      }
+      entry = { startedAt: now, count: 0 };
+      publishWindows.set(projectId, entry);
+    }
+    if (entry.count >= maxPublishesPerMinute) {
+      throw new RealtimeRouteError("Realtime project publish rate limit exceeded.", 429, "RATE_LIMIT_EXCEEDED");
+    }
+    entry.count++;
+  }
   return async function realtimeRoutes(request, response) {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -79,9 +107,14 @@ export function createRealtimeRoutes({ broker, authorizationPolicy, securityCont
       if (method === "POST") {
         const body = await readJSON(request);
         if (Object.keys(body).some(key => !["type", "payload"].includes(key))) throw new RealtimeRouteError("Unsupported realtime event fields.", 400, "INVALID_EVENT_FIELDS");
-        if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
-        else await authorizationPolicy.authorizePublish({ securityContext, projectId, topic });
+        if (verifiedKey) {
+          consumePublish(projectId);
+        } else {
+          await authorizationPolicy.authorizePublish({ securityContext, projectId, topic });
+          consumePublish(projectId);
+        }
         const result = broker.publish({ projectId, topic, type: body.type || "message", payload: body.payload });
+        if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
         sendJSON(response, 202, { success: true, eventId: result.event.id, delivered: result.delivered, failed: result.failed });
         return;
       }
