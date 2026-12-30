@@ -10,7 +10,8 @@ import { PERMISSIONS } from "./permissions.js";
 const ALLOWED_SCOPES = new Set([
   "database:read", "database:write",
   "storage:read", "storage:write",
-  "realtime:subscribe", "realtime:publish"
+  "realtime:subscribe", "realtime:publish",
+  "functions:read", "functions:invoke"
 ]);
 const hashToken = token => createHash("sha256").update(token).digest("hex");
 
