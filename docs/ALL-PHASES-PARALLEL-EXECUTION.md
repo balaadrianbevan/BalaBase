@@ -43,7 +43,7 @@ This is initial request-count metering, not billing-grade reconciliation. API sc
 
 ### Phase 6 — authenticated realtime
 
-`src/api/realtime-routes.js` exposes `GET` and `POST /api/realtime/projects/:projectId/events?topic=...`. GET streams Server-Sent Events; POST publishes JSON events. Session requests pass through the trusted authorization policy; bearer keys require `realtime:subscribe` or `realtime:publish`. The in-process broker is bounded and closes during graceful shutdown. It is single-instance and non-durable: no cross-host fan-out, replay or durable delivery is claimed.
+`src/api/realtime-routes.js` exposes `GET` and `POST /api/realtime/projects/:projectId/events?topic=...`. GET streams Server-Sent Events; POST publishes JSON events. Session requests pass through the trusted authorization policy; bearer keys require `realtime:subscribe` or `realtime:publish`. Per-project publishing is rate-limited with bounded in-memory tracking. The in-process broker is bounded and closes during graceful shutdown. It is single-instance and non-durable: no cross-host fan-out, replay or durable delivery is claimed.
 
 ### Phase 7 — durable function job queue
 
