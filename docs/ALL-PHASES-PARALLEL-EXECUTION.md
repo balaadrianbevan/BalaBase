@@ -38,6 +38,11 @@ The table is an engineering inventory, not a claim that the unlisted capabilitie
 
 This is a reusable foundation. It is not yet wired into the production HTTP health endpoint and does not represent live provider verification.
 
+
+### Phase 4: local object storage adapter
+
+The branch now includes an explicit local filesystem adapter implementing put, get, head, delete and list operations. It validates object keys, supports SHA-256 checksums and atomic conditional creation, uses temporary-file writes, and rejects symlinked directories during path traversal. Its runtime is opt-in and is not connected to the HTTP API. This is a development/single-host provider, not replicated production object storage; remote durability, multi-host consistency, API authorization and restore integration remain open gates. Both adapter test files are included in the full npm test sequence.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
