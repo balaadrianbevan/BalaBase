@@ -10,7 +10,7 @@ This branch advances all ten platform phases through shared, independently testa
 
 | Phase | Current foundations | Remaining acceptance evidence |
 |---|---|---|
-| 1 — Database engine | SQLite storage/transactions, sharding and controlled migration, backup/restore tooling, recovery assessment and health checks | Passing CI on the candidate commit; durable remote primary/backup storage; verified remote backup; timed replacement-host restore. RPO ≤15 minutes and RTO ≤60 minutes remain unproven. |
+| 1 — Database engine | SQLite storage/transactions, sharding and controlled migration, backup/restore tooling, recovery assessment, remote backup transfer/verification service and optional scheduler integration | Passing CI on the candidate commit; live durable remote primary/backup storage; verified remote backup on a real provider; timed replacement-host restore. RPO ≤15 minutes and RTO ≤60 minutes remain unproven. |
 | 2 — Authentication | Registration, email-verification and password-reset modules, trusted sessions, refresh tokens, MFA and audit | Live verified email delivery, external PostgreSQL/R2 checks, authenticated staging E2E and independent review. |
 | 3 — Authorization/security | Opaque trusted security contexts, project membership and role permissions, rate limits, audit, owner-managed scoped API keys | Independent security review, production key-rotation operations and full boundary review across newly exposed APIs. |
 | 4 — File storage | Authenticated project file API, quotas, integrity/reconciliation, local object adapter and an injected S3-compatible adapter | Live remote-provider integration, object-lock/retention verification, authorized route integration, multi-instance consistency and restore evidence. |
