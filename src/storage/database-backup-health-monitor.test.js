@@ -116,6 +116,64 @@ test(
   }
 );
 
+test("marks recorded remote backups unverified when no remote verifier is configured", async () => {
+  const monitor = new DatabaseBackupHealthMonitor({
+    manifest: createManifest([{
+      id: "remote-unverified", backupPath,
+      sha256: verification.sha256,
+      sizeBytes: verification.sizeBytes,
+      createdAt: "2026-12-19T11:00:00.000Z",
+      remoteBackup: {
+        objectKey: "balabase/database-backups/remote-unverified.sqlite",
+        sha256: verification.sha256, sizeBytes: verification.sizeBytes,
+        verifiedAt: "2026-12-19T11:30:00.000Z"
+      }
+    }]),
+    clock: () => new Date("2026-12-19T12:00:00.000Z")
+  });
+  const result = await monitor.inspect();
+  assert.equal(result.status, "degraded");
+  assert.equal(result.checks[0].remoteBackupStatus, "unverified");
+});
+
+test("treats missing remote copies as critical when remote backup is required", async () => {
+  const monitor = new DatabaseBackupHealthMonitor({
+    manifest: createManifest([{
+      id: "remote-required-missing", backupPath,
+      sha256: verification.sha256,
+      sizeBytes: verification.sizeBytes,
+      createdAt: "2026-12-19T11:00:00.000Z"
+    }]),
+    remoteRequired: true,
+    clock: () => new Date("2026-12-19T12:00:00.000Z")
+  });
+  const result = await monitor.inspect();
+  assert.equal(result.status, "critical");
+  assert.equal(result.remoteMissingCount, 1);
+  assert.equal(result.checks[0].remoteBackupStatus, "missing");
+});
+
+test("verifies remote backup receipts through the configured remote verifier", async () => {
+  const monitor = new DatabaseBackupHealthMonitor({
+    manifest: createManifest([{
+      id: "remote-verified", backupPath,
+      sha256: verification.sha256,
+      sizeBytes: verification.sizeBytes,
+      createdAt: "2026-12-19T11:00:00.000Z",
+      remoteBackup: {
+        objectKey: "balabase/database-backups/remote-verified.sqlite",
+        sha256: verification.sha256, sizeBytes: verification.sizeBytes,
+        verifiedAt: "2026-12-19T11:30:00.000Z"
+      }
+    }]),
+    verifyRemoteBackup: async () => ({ valid: true }),
+    clock: () => new Date("2026-12-19T12:00:00.000Z")
+  });
+  const result = await monitor.inspect();
+  assert.equal(result.status, "healthy");
+  assert.equal(result.checks[0].remoteBackupStatus, "healthy");
+});
+
 test(
   "reports an empty backup manifest as critical",
   async () => {
@@ -194,3 +252,24 @@ test(
     );
   }
 );
+
+test("does not expose verifier exception details in health output", async () => {
+  const monitor = new DatabaseBackupHealthMonitor({
+    manifest: createManifest([{
+      id: "sensitive-backup",
+      backupPath: "/private/provider/path/backup.sqlite",
+      sha256: "a".repeat(64),
+      createdAt: "2026-12-19T11:00:00.000Z"
+    }]),
+    verifyBackup: async () => {
+      throw new Error("secret://provider-token and /private/host/path");
+    },
+    clock: () => new Date("2026-12-19T12:00:00.000Z")
+  });
+  const result = await monitor.inspect();
+  const serialized = JSON.stringify(result);
+  assert.equal(result.checks[0].status, "failed");
+  assert.equal(result.checks[0].reason, "Backup verification could not be completed.");
+  assert.equal(serialized.includes("provider-token"), false);
+  assert.equal(serialized.includes("/private/host/path"), false);
+});

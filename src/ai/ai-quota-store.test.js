@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SQLiteAiQuotaStore } from "./ai-quota-store.js";
+const dir = mkdtempSync(join(tmpdir(), "balabase-ai-quota-"));
+const path = join(dir, "usage.sqlite");
+let store = new SQLiteAiQuotaStore(path);
+try {
+  const first = store.consume({
+    projectId: "project-1", requestId: "req-1", inputChars: 30,
+    maxRequestsPerDay: 2, now: 1100, periodStart: 0
+  });
+  assert.equal(first.allowed, true);
+  assert.equal(first.usage.requests, 1);
+  assert.equal(first.usage.inputChars, 30);
+  assert.equal(store.recordOutput({ projectId: "project-1", requestId: "req-1", outputChars: 40, now: 1200 }), true);
+  assert.equal(store.recordOutput({ projectId: "project-1", requestId: "req-1", outputChars: 40, now: 1250 }), true);
+  assert.equal(store.getUsage("project-1", 0).outputChars, 40);
+
+  const duplicate = store.consume({
+    projectId: "project-1", requestId: "req-1", inputChars: 30,
+    maxRequestsPerDay: 2, now: 1300, periodStart: 0
+  });
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.usage.requests, 1);
+
+  const second = store.consume({
+    projectId: "project-1", requestId: "req-2", inputChars: 70,
+    maxRequestsPerDay: 2, now: 1400, periodStart: 0
+  });
+  assert.equal(second.allowed, true);
+  assert.equal(second.usage.requests, 2);
+  const denied = store.consume({
+    projectId: "project-1", requestId: "req-3", inputChars: 1,
+    maxRequestsPerDay: 2, now: 1500, periodStart: 0
+  });
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.reason, "QUOTA_EXCEEDED");
+  assert.equal(store.getUsage("project-2", 0).requests, 0);
+  assert.throws(() => store.consume({ projectId: "p", requestId: "r", inputChars: 1, maxRequestsPerDay: -1, now: 0, periodStart: 0 }), { code: "INVALID_AI_USAGE" });
+  assert.equal(store.recordOutput({ projectId: "project-1", requestId: "missing", outputChars: 3 }), false);
+  assert.equal(store.checkConnection(), true);
+  store.close();
+  store = new SQLiteAiQuotaStore(path);
+  assert.equal(store.getUsage("project-1", 0).inputChars, 100);
+  assert.equal(store.getUsage("project-1", 0).outputChars, 40);
+  console.log("BalaBase AI quota store tests passed.");
+} finally {
+  try { store.close(); } catch {}
+  rmSync(dir, { recursive: true, force: true });
+}

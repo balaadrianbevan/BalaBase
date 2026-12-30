@@ -10,12 +10,17 @@ export class DatabaseBackupPolicy {
   constructor(options = {}) {
     const {
       enabled = true,
+      remoteRequired = false,
       backupDirectory,
       intervalMs = 24 * 60 * 60 * 1000,
       keepLast = 10,
       maxAgeDays = 30,
       rate = 100
     } = options;
+
+    if (typeof remoteRequired !== "boolean") {
+      throw new TypeError("remoteRequired must be a boolean.");
+    }
 
     if (typeof enabled !== "boolean") {
       throw new TypeError("enabled must be a boolean.");
@@ -49,6 +54,7 @@ export class DatabaseBackupPolicy {
     }
 
     this.enabled = enabled;
+    this.remoteRequired = remoteRequired;
     this.backupDirectory = resolve(backupDirectory);
     this.intervalMs = intervalMs;
     this.keepLast = keepLast;
@@ -61,6 +67,7 @@ export class DatabaseBackupPolicy {
   toJSON() {
     return {
       enabled: this.enabled,
+      remoteRequired: this.remoteRequired,
       backupDirectory: this.backupDirectory,
       intervalMs: this.intervalMs,
       keepLast: this.keepLast,

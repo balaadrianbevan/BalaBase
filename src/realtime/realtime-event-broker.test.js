@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RealtimeEventBroker } from "./realtime-event-broker.js";
+
+test("delivers events only to the exact project and topic", () => {
+  const broker = new RealtimeEventBroker();
+  const received = [];
+  const stop = broker.subscribe({ projectId: "p1", topic: "orders.created", listener: event => received.push(event) });
+  broker.subscribe({ projectId: "p2", topic: "orders.created", listener: event => received.push({ other: event }) });
+  const result = broker.publish({ projectId: "p1", topic: "orders.created", type: "created", payload: { id: "o1" } });
+  assert.equal(result.delivered, 1);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].projectId, "p1");
+  assert.equal(received[0].payload.id, "o1");
+  stop();
+  assert.equal(broker.getStats().subscribers, 1);
+  broker.close();
+});
+
+test("enforces global and per-topic subscriber bounds", () => {
+  const broker = new RealtimeEventBroker({ maxSubscribers: 2, maxSubscribersPerTopic: 1 });
+  broker.subscribe({ projectId: "p1", topic: "events", listener() {} });
+  assert.throws(() => broker.subscribe({ projectId: "p1", topic: "events", listener() {} }), { code: "TOPIC_SUBSCRIBER_LIMIT" });
+  broker.subscribe({ projectId: "p2", topic: "events", listener() {} });
+  assert.throws(() => broker.subscribe({ projectId: "p3", topic: "events", listener() {} }), { code: "SUBSCRIBER_LIMIT" });
+});
+
+test("isolates listener failures and freezes event data", () => {
+  const broker = new RealtimeEventBroker();
+  broker.subscribe({ projectId: "p1", topic: "events", listener() { throw new Error("consumer failure"); } });
+  let received;
+  broker.subscribe({ projectId: "p1", topic: "events", listener(event) { received = event; } });
+  const result = broker.publish({ projectId: "p1", topic: "events", payload: { nested: { value: 1 } } });
+  assert.equal(result.delivered, 1);
+  assert.equal(result.failed, 1);
+  assert.equal(Object.isFrozen(received.payload.nested), true);
+  assert.throws(() => { received.payload.nested.value = 2; }, TypeError);
+});
+
+test("rejects invalid and oversized payloads", () => {
+  const broker = new RealtimeEventBroker({ maxPayloadBytes: 8 });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: { too: "large" } }), { code: "EVENT_TOO_LARGE" });
+  const circular = {};
+  circular.self = circular;
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: circular }), { code: "INVALID_EVENT_PAYLOAD" });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "../private", payload: {} }), { code: "INVALID_REALTIME_KEY" });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: () => "not JSON" }), { code: "INVALID_EVENT_PAYLOAD" });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: Symbol("not JSON") }), { code: "INVALID_EVENT_PAYLOAD" });
+});
+
+test("unsubscribe and close are idempotent and closed broker rejects work", () => {
+  const broker = new RealtimeEventBroker();
+  const unsubscribe = broker.subscribe({ projectId: "p1", topic: "events", listener() {} });
+  assert.equal(unsubscribe(), true);
+  assert.equal(unsubscribe(), false);
+  assert.equal(broker.close(), true);
+  assert.equal(broker.close(), false);
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: {} }), { code: "BROKER_CLOSED" });
+  assert.deepEqual(broker.getStats(), { closed: true, topics: 0, subscribers: 0 });
+});

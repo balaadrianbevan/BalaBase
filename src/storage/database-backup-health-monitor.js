@@ -36,9 +36,19 @@ export class DatabaseBackupHealthMonitor {
     this.clock = options.clock ?? (() => new Date());
     this.verifyBackup =
       options.verifyBackup ?? verifySQLiteBackup;
+    this.verifyRemoteBackup = options.verifyRemoteBackup ?? null;
+    this.remoteRequired = options.remoteRequired ?? false;
 
     if (typeof this.clock !== "function") {
       throw new TypeError("clock must be a function.");
+    }
+
+    if (typeof this.remoteRequired !== "boolean") {
+      throw new TypeError("remoteRequired must be a boolean.");
+    }
+
+    if (this.verifyRemoteBackup !== null && typeof this.verifyRemoteBackup !== "function") {
+      throw new TypeError("verifyRemoteBackup must be a function.");
     }
 
     if (typeof this.verifyBackup !== "function") {
@@ -106,19 +116,34 @@ export class DatabaseBackupHealthMonitor {
           continue;
         }
 
+        let remoteBackupStatus = this.remoteRequired ? "missing" : "not-configured";
+        if (entry.remoteBackup) {
+          remoteBackupStatus = "unverified";
+          if (this.verifyRemoteBackup) {
+            try {
+              const remoteVerification = await this.verifyRemoteBackup(entry.remoteBackup, entry);
+              remoteBackupStatus = remoteVerification?.valid === true ? "healthy" : "failed";
+            } catch {
+              remoteBackupStatus = "failed";
+            }
+          }
+        }
         checks.push({
           backupId: entry.id,
-          status: "healthy",
+          status: ["failed", "missing"].includes(remoteBackupStatus) ? "failed" : "healthy",
           sizeBytes: verification.sizeBytes,
           sha256: verification.sha256,
           integrityCheck: verification.integrityCheck,
-          hashMatches: true
+          hashMatches: true,
+          remoteBackupStatus
         });
-      } catch (error) {
+      } catch {
+        // Verification exceptions may contain filesystem paths or provider
+        // details. Health output is safe for operational dashboards and APIs.
         checks.push({
           backupId: entry.id,
           status: "failed",
-          reason: error.message
+          reason: "Backup verification could not be completed."
         });
       }
     }
@@ -149,6 +174,12 @@ export class DatabaseBackupHealthMonitor {
     ).length;
 
     const failedCount = checks.length - verifiedCount;
+    const remoteUnverifiedCount = checks.filter(
+      check => check.remoteBackupStatus === "unverified"
+    ).length;
+    const remoteMissingCount = checks.filter(
+      check => check.remoteBackupStatus === "missing"
+    ).length;
 
     const stale =
       ageMs === null || ageMs > this.maxAgeMs;
@@ -157,7 +188,7 @@ export class DatabaseBackupHealthMonitor {
 
     if (entries.length === 0 || verifiedCount === 0) {
       status = "critical";
-    } else if (failedCount > 0 || stale) {
+    } else if (failedCount > 0 || stale || remoteUnverifiedCount > 0 || remoteMissingCount > 0) {
       status = "degraded";
     }
 
@@ -165,8 +196,11 @@ export class DatabaseBackupHealthMonitor {
       status,
       checkedAt: now.toISOString(),
       backupCount: entries.length,
+      remoteRequired: this.remoteRequired,
       verifiedCount,
       failedCount,
+      remoteUnverifiedCount,
+      remoteMissingCount,
       latestBackupAt,
       ageMs,
       stale,

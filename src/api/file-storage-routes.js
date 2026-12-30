@@ -144,6 +144,7 @@ export function createFileStorageRoutes(options = {}) {
   const securityContextAuthenticator =
     options.securityContextAuthenticator;
   const projectAuthorization = options.projectAuthorization;
+  const apiKeys = options.apiKeys;
 
   if (
     !fileStorage ||
@@ -220,57 +221,62 @@ export function createFileStorageRoutes(options = {}) {
         return;
       }
 
-      // AUTHENTICATION
+      // AUTHENTICATION: trusted session or scoped project API key.
 
       const cookie = getSessionCookie(request);
+      const authorizationHeader = request.headers.authorization || "";
+      const bearerMatch = typeof authorizationHeader === "string"
+        ? authorizationHeader.match(/^Bearer ([A-Za-z0-9._~-]+)$/)
+        : null;
+      let securityContext = null;
+      let apiKeyOwnerId = null;
 
-      if (!cookie) {
-        throw new FileRouteError(
-          "Authentication required.",
-          401,
-          "UNAUTHENTICATED"
-        );
+      if (cookie) {
+        let token;
+        try {
+          token = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1));
+        } catch {
+          throw new FileRouteError("Invalid authentication cookie.", 401, "UNAUTHENTICATED");
+        }
+        try {
+          securityContext = await securityContextAuthenticator.authenticateSession(token);
+        } catch {
+          securityContext = null;
+        }
+        if (!securityContext || typeof securityContext !== "object" || Array.isArray(securityContext)) {
+          throw new FileRouteError("Invalid or expired session.", 401, "UNAUTHENTICATED");
+        }
+      } else if (bearerMatch && apiKeys) {
+        const requiredScope = method === "GET" ? "storage:read" : "storage:write";
+        const verifiedKey = apiKeys.verify(bearerMatch[1], { projectId, requiredScope });
+        if (!verifiedKey) {
+          throw new FileRouteError("Invalid, expired, revoked, or insufficient API key.", 401, "INVALID_API_KEY");
+        }
+        const projectStore = projectAuthorization.projectStore;
+        if (!projectStore || typeof projectStore.getProject !== "function") {
+          throw new FileRouteError("Project ownership could not be verified.", 503, "PROJECT_LOOKUP_UNAVAILABLE");
+        }
+        const project = await projectStore.getProject(projectId);
+        if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
+          throw new FileRouteError("Project not found.", 404, "PROJECT_NOT_FOUND");
+        }
+        apiKeys.recordUsage?.({
+          keyId: verifiedKey.keyId, projectId, method, route: url.pathname
+        });
+        apiKeyOwnerId = project.owner_user_id;
+      } else {
+        throw new FileRouteError("Authentication required.", 401, "UNAUTHENTICATED");
       }
 
-      let token;
-
-      try {
-        token = decodeURIComponent(
-          cookie.slice(cookie.indexOf("=") + 1)
-        );
-      } catch {
-        throw new FileRouteError(
-          "Invalid authentication cookie.",
-          401,
-          "UNAUTHENTICATED"
-        );
-      }
-
-      let securityContext;
-
-      try {
-        securityContext =
-          await securityContextAuthenticator.authenticateSession(token);
-      } catch {
-        securityContext = null;
-      }
-
-      if (
-        !securityContext ||
-        typeof securityContext !== "object" ||
-        Array.isArray(securityContext)
-      ) {
-        throw new FileRouteError(
-          "Invalid or expired session.",
-          401,
-          "UNAUTHENTICATED"
-        );
-      }
+      const authorizeForFile = async (callback) => {
+        if (apiKeyOwnerId) return { ownerId: apiKeyOwnerId };
+        return runSecurity(callback);
+      };
 
       // UPLOAD
 
       if (method === "POST") {
-        const authorization = await runSecurity(() =>
+        const authorization = await authorizeForFile(() =>
           fileSecurity.authorizeUpload({
             securityContext,
             projectId
@@ -316,7 +322,7 @@ export function createFileStorageRoutes(options = {}) {
       // LIST FILES
 
       if (method === "GET" && !fileId) {
-        const authorization = await runSecurity(() =>
+        const authorization = await authorizeForFile(() =>
           fileSecurity.requirePermission({
             securityContext,
             projectId,
@@ -345,7 +351,7 @@ export function createFileStorageRoutes(options = {}) {
       // DOWNLOAD FILE
 
       if (method === "GET" && fileId) {
-        const authorization = await runSecurity(() =>
+        const authorization = await authorizeForFile(() =>
           fileSecurity.authorizeDownload({
             securityContext,
             projectId,
@@ -406,7 +412,7 @@ export function createFileStorageRoutes(options = {}) {
       // DELETE FILE
 
       if (method === "DELETE" && fileId) {
-        const authorization = await runSecurity(() =>
+        const authorization = await authorizeForFile(() =>
           fileSecurity.authorizeDelete({
             securityContext,
             projectId,

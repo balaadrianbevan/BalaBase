@@ -21,6 +21,8 @@
 import { SQLiteUserStore } from "./sqlite-user-store.js";
 import { SQLiteSessionStore } from "./sqlite-session-store.js";
 import { SQLiteProjectStore } from "./sqlite-project-store.js";
+import { SQLiteApiKeyStore } from "./api-key-store.js";
+import { BalaBaseApiKeyService } from "./api-key-service.js";
 import { BalaBaseSessionManager } from "./session-manager.js";
 import { BalaBaseRegistrationService } from "./registration-service.js";
 import { BalaBaseLoginService } from "./login-service.js";
@@ -150,6 +152,8 @@ export class BalaBaseAuthenticationSystem {
     this.userStore = null;
     this.sessionStore = null;
     this.projectStore = null;
+    this.apiKeyStore = null;
+    this.apiKeys = null;
 
     this.sessionManager = null;
     this.sessionAdministration = null;
@@ -383,6 +387,13 @@ export class BalaBaseAuthenticationSystem {
           this.projectStore
         );
 
+      // API keys share the project database so project deletion cascades.
+      this.apiKeyStore = new SQLiteApiKeyStore(projectDatabase);
+      this.apiKeys = new BalaBaseApiKeyService({
+        store: this.apiKeyStore,
+        projectAuthorization: this.projectAuthorization
+      });
+
     } catch (error) {
       this.close();
       throw error;
@@ -398,6 +409,9 @@ export class BalaBaseAuthenticationSystem {
 
     const projectsConnected =
       this.projectStore.checkConnection();
+    const apiKeysConnected = this.apiKeyStore
+      ? this.apiKeyStore.checkConnection()
+      : false;
 
     const emailVerificationConnected =
       this.emailVerificationStore
@@ -417,6 +431,7 @@ export class BalaBaseAuthenticationSystem {
         usersConnected === true &&
         sessionsConnected === true &&
         projectsConnected.success === true &&
+        apiKeysConnected === true &&
         (emailVerificationConnected === null ||
           emailVerificationConnected === true) &&
         (mfaConnected === null || mfaConnected === true) &&
@@ -426,6 +441,7 @@ export class BalaBaseAuthenticationSystem {
       users: usersConnected,
       sessions: sessionsConnected,
       projects: projectsConnected,
+      apiKeys: apiKeysConnected,
       emailVerification: emailVerificationConnected,
       mfa: mfaConnected,
       refreshTokens: refreshTokensConnected,
@@ -446,6 +462,12 @@ export class BalaBaseAuthenticationSystem {
   }
 
   close() {
+    if (this.apiKeyStore) {
+      try { this.apiKeyStore.close(); } catch {}
+      this.apiKeyStore = null;
+    }
+    this.apiKeys = null;
+
     if (this.projectStore) {
       try {
         this.projectStore.close();

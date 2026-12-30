@@ -23,6 +23,10 @@
  */
 
 import { createServer } from "node:http";
+import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
+import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
+import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
+import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
 
 import {
@@ -81,6 +85,15 @@ import {
 import {
   createFileStorageRoutes
 } from "./file-storage-routes.js";
+import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
+import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
+import { createRealtimeRoutes } from "./realtime-routes.js";
+import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
+import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
+import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
+import { createAiRoutes } from "./ai-routes.js";
+import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
+import { createFunctionJobRoutes } from "./function-job-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -373,7 +386,8 @@ const projectHandler =
   createProjectRoutes({
     projectStore,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 // DATABASE API
@@ -382,7 +396,8 @@ const databaseHandler =
   createDatabaseRoutes({
     database,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 // FILE STORAGE API
@@ -391,11 +406,49 @@ const fileStorageHandler =
   createFileStorageRoutes({
     fileStorage,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
+
+// Bounded in-process realtime broker. This transport is not a durable or
+// multi-instance event bus; production fan-out requires a shared adapter.
+const realtimeBroker = new RealtimeEventBroker();
+const realtimeAuthorizationPolicy = new RealtimeAuthorizationPolicy(projectAuthorization);
+const realtimeHandler = createRealtimeRoutes({
+  broker: realtimeBroker,
+  authorizationPolicy: realtimeAuthorizationPolicy,
+  securityContextAuthenticator,
+  apiKeys: authenticationSystem.apiKeys
+});
+
+// AI API — provider registry starts empty; external inference stays disabled
+// until an operator explicitly registers and enables a trusted adapter.
+const aiProviderRegistry = new AiProviderRegistry();
+const aiQuotaStore = new SQLiteAiQuotaStore(
+  process.env.BALABASE_AI_USAGE_DATABASE_PATH ||
+  "./data/balabase-ai-usage.sqlite"
+);
+const aiRequestService = new BalaBaseAiRequestService({
+  registry: aiProviderRegistry,
+  projectAuthorization,
+  usageStore: aiQuotaStore
+});
+const aiHandler = createAiRoutes({
+  service: aiRequestService,
+  securityContextAuthenticator,
+  allowedOrigin: ALLOWED_ORIGIN
+});
+const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
+const functionJobHandler = createFunctionJobRoutes({
+  queue: functionJobQueue,
+  securityContextAuthenticator,
+  projectAuthorization,
+  allowedOrigin: ALLOWED_ORIGIN
+});
+
 
 /*
  * DATABASE SHARD MIGRATION SERVICES
@@ -438,6 +491,12 @@ if (migrationConfigurationRequested) {
     "Database shard migration services: Disabled"
   );
 }
+
+const requestMetrics = new RequestMetricsRegistry();
+const prometheusMetricsHandler = createPrometheusMetricsHandler({
+  registry: requestMetrics,
+  token: process.env.BALABASE_METRICS_SCRAPE_TOKEN
+});
 
 let shuttingDown = false;
 
@@ -488,6 +547,22 @@ const server = createServer(
     maxHeaderSize: 16 * 1024
   },
   async (request, response) => {
+    const requestStartedAt = Date.now();
+    let requestMetricRecorded = false;
+    response.once("finish", () => {
+      if (requestMetricRecorded) return;
+      requestMetricRecorded = true;
+      let pathname = "/other";
+      try { pathname = new URL(request.url, "http://localhost").pathname; } catch {}
+      try {
+        requestMetrics.record({
+          method: request.method,
+          pathname,
+          statusCode: response.statusCode || 500,
+          durationMs: Math.max(0, Date.now() - requestStartedAt)
+        });
+      } catch {}
+    });
     try {
       if (shuttingDown) {
         sendJSON(
@@ -521,7 +596,39 @@ const server = createServer(
         return;
       }
 
-      const pathname = requestURL.pathname;
+      let pathname = requestURL.pathname;
+
+      // Versioned public paths reuse the existing trusted route handlers.
+      // Authentication, rate limiting and project authorization therefore
+      // remain enforced by the same underlying route implementations.
+      if (pathname.startsWith("/api/v")) {
+        try {
+          const versionedRequest = resolveVersionedApiRequest(
+            pathname,
+            requestURL.search
+          );
+          if (versionedRequest) {
+            pathname = versionedRequest.pathname;
+            request.url = versionedRequest.requestUrl;
+          }
+        } catch (error) {
+          const unsupported = error?.code === "UNSUPPORTED_API_VERSION";
+          sendJSON(response, unsupported ? 404 : 400, {
+            success: false,
+            error: unsupported
+              ? "The requested API version is not supported."
+              : "The versioned API request is invalid.",
+            code: error?.code || "INVALID_API_VERSION"
+          });
+          return;
+        }
+      }
+
+      // PRIVATE PROMETHEUS SCRAPE ENDPOINT (disabled without an operator token)
+      if (pathname === "/metrics") {
+        prometheusMetricsHandler(request, response);
+        return;
+      }
 
       // HEALTH CHECK
 
@@ -580,20 +687,30 @@ const server = createServer(
               ? migrationServices.getStatus()
               : null;
 
-          const healthy =
-            authenticationStatus.success === true &&
-            databaseStatus.connected === true &&
-            fileStatus.connected === true &&
-            quotaStatus === true &&
-            auditConnected &&
-            migrationConnected &&
-            (auditAnchorStatus === null || auditAnchorStatus.healthy === true);
+          // The shared readiness registry consumes already-observed provider
+          // results, so health reporting does not issue duplicate I/O checks.
+          const readinessRegistry = new ServiceHealthRegistry();
+          readinessRegistry.register("authentication", () => authenticationStatus.success === true);
+          readinessRegistry.register("database", () => databaseStatus.connected === true);
+          readinessRegistry.register("file-storage", () => fileStatus.connected === true);
+          readinessRegistry.register("realtime", () => realtimeBroker.getStats().closed === false);
+          readinessRegistry.register("file-quotas", () => quotaStatus === true);
+          readinessRegistry.register("migration-audit", () => auditConnected);
+          if (migrationServices !== null) {
+            readinessRegistry.register("database-migrations", () => migrationConnected);
+          }
+          if (auditAnchorStatus !== null) {
+            readinessRegistry.register("security-audit-anchor", () => auditAnchorStatus.healthy === true);
+          }
+          const readiness = await readinessRegistry.inspect();
+          const healthy = readiness.healthy;
 
           sendJSON(
             response,
             healthy ? 200 : 503,
             {
               success: healthy,
+              readiness,
               service: "BalaBase",
               status: healthy
                 ? "operational"
@@ -785,6 +902,24 @@ const server = createServer(
         return;
       }
 
+      // AUTHENTICATED REALTIME API
+      if (pathname.startsWith("/api/realtime/")) {
+        await realtimeHandler(request, response);
+        return;
+      }
+
+      // AUTHENTICATED PROJECT AI API
+      if (pathname.startsWith("/api/ai/")) {
+        await aiHandler(request, response);
+        return;
+      }
+
+      // AUTHENTICATED PROJECT FUNCTION JOB API (queue only; no code execution)
+      if (pathname.startsWith("/api/functions/")) {
+        await functionJobHandler(request, response);
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -862,6 +997,21 @@ async function shutdown(signal) {
 
     const services = [
       [
+        "Realtime broker",
+        () => realtimeBroker.close()
+      ],
+
+      [
+        "AI usage store",
+        () => aiQuotaStore.close()
+      ],
+
+      [
+        "Function job queue",
+        () => functionJobQueue.close()
+      ],
+
+      [
         "Database shard migration services",
         () => migrationServices?.close()
       ],
@@ -911,6 +1061,8 @@ async function shutdown(signal) {
         () => migrationRecoveryAuditStore.close()
       ]
     ];
+
+    console.log("Request metrics snapshot:", JSON.stringify(requestMetrics.snapshot()));
 
     for (const [name, close] of services) {
       try {
@@ -1001,6 +1153,10 @@ server.listen(PORT, HOST, () => {
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
+  console.log("Realtime API: Active (single-instance SSE)");
+  console.log(
+    `AI API: Active (providers enabled: ${aiProviderRegistry.list().filter(provider => provider.enabled).length})`
+  );
 
   console.log("Project authorization: Active");
 
