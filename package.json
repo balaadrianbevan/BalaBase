@@ -126,6 +126,7 @@
     "test:authenticated-staging-e2e-contract": "node --test scripts/authenticated-staging-e2e.test.js",
     "test:phase2-security-review-package": "node --test scripts/phase2-security-review-package.test.js",
     "test:service-health-registry": "node --test src/operations/service-health-registry.test.js",
+    "test:persistent-storage-policy": "node --test src/operations/persistent-storage-policy.test.js",
     "test:api-version-contract": "node --test src/api/api-version-contract.test.js",
     "test:versioned-api-router": "node --test src/api/versioned-api-router.test.js",
     "test:realtime-authorization-policy": "node --test src/realtime/realtime-authorization-policy.test.js",
