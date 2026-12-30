@@ -8,6 +8,7 @@ function createFixture(overrides = {}) {
     backups: [],
     records: [],
     remote: [],
+    remoteRecords: [],
     errors: []
   };
 
@@ -36,6 +37,10 @@ function createFixture(overrides = {}) {
       recordBackup(entry) {
         calls.records.push(entry);
         return { id: "test-backup-id", ...entry };
+      },
+      recordRemoteBackup(id, receipt) {
+        calls.remoteRecords.push({ id, receipt });
+        return { id, remoteBackup: receipt };
       }
     },
     getAdapter: async () => ({ database: {} }),
@@ -93,6 +98,8 @@ test("publishes the verified manifest backup when a remote publisher is configur
   assert.equal(calls.remote.length, 1);
   assert.equal(calls.remote[0].backupId, "test-backup-id");
   assert.equal(calls.remote[0].backupPath, calls.backups[0].destinationPath);
+  assert.equal(calls.remoteRecords.length, 1);
+  assert.equal(calls.remoteRecords[0].receipt.objectKey, result.remoteBackup.objectKey);
 });
 
 test("reports remote publication failure without leaving scheduler locked", async () => {
