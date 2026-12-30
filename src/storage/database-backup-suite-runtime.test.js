@@ -109,8 +109,19 @@ test("suite performs and verifies independent online SQLite backups", async () =
     for (const name of ["core", "users"]) {
       const databasePath = join(directory, `${name}.sqlite`);
       const database = new DatabaseSync(databasePath);
-      database.exec("CREATE TABLE records (id TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO records VALUES ('one', 'preserved');");
-      targets.push({ name, databasePath, adapter: { database } });
+      if (name === "core") {
+        database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY, collection_id TEXT NOT NULL); INSERT INTO database_collections VALUES ('one'); INSERT INTO database_records VALUES ('record-one', 'one');");
+        targets.push({
+          name, databasePath, adapter: { database },
+          requiredTables: ["database_collections", "database_records"]
+        });
+      } else {
+        database.exec("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL); INSERT INTO users VALUES ('one', 'user@example.invalid');");
+        targets.push({
+          name, databasePath, adapter: { database },
+          requiredTables: ["users"]
+        });
+      }
     }
     runtime = await createDatabaseBackupSuiteRuntime({
       enabled: true,
@@ -126,6 +137,14 @@ test("suite performs and verifies independent online SQLite backups", async () =
     assert.equal(health.backupCount, 2);
     assert.equal(health.verifiedCount, 2);
     assert.deepEqual(runtime.getStatus().targets.map(item => item.name), ["core", "users"]);
+    assert.deepEqual(
+      health.targets.map(item => item.name),
+      ["core", "users"]
+    );
+    assert.ok(health.targets.every(item =>
+      item.status === "healthy" && item.backupCount === 1 &&
+      item.verifiedCount === 1 && item.failedCount === 0
+    ));
   } finally {
     if (runtime) await runtime.close();
     for (const item of targets) item.adapter.database.close();
