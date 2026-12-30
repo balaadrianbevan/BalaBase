@@ -36,7 +36,7 @@ The table is an engineering inventory, not a claim that the unlisted capabilitie
 - Explicit registration and idempotent unregistration.
 - Automated unit tests included in the full `npm test` sequence.
 
-This is a reusable foundation. It is not yet wired into the production HTTP health endpoint and does not represent live provider verification.
+The registry is now integrated into the HTTP GET /health endpoint. The endpoint aggregates already-observed dependency results through the registry (avoiding duplicate provider I/O), reports critical readiness status and per-service health/latency, and retains the existing detailed database/provider status. The server integration test verifies the healthy dependency set and checks that readiness output does not expose credentials or connection details. This does not replace live provider verification or recovery testing.
 
 
 ### Phase 4: local object storage adapter
