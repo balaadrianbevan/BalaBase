@@ -262,6 +262,61 @@ test(
   }
 );
 
+test("deletes remote backup objects before pruning local manifest entries", async () => {
+  const entry = await addBackup(
+    "remote-pruned.sqlite",
+    "2026-10-01T00:00:00.000Z"
+  );
+  manifest.recordRemoteBackup(entry.id, {
+    success: true,
+    objectKey: "balabase/database-backups/remote-pruned.sqlite",
+    sha256: entry.sha256,
+    sizeBytes: entry.sizeBytes,
+    verifiedAt: "2026-10-01T01:00:00.000Z"
+  });
+  const deleted = [];
+  const manager = new DatabaseBackupRetentionManager({
+    manifest, backupDirectory,
+    remoteStorage: {
+      async deleteObject({ key }) { deleted.push(key); return { deleted: true }; }
+    }
+  });
+  const result = await manager.pruneWithRemote({
+    keepLast: 0, maxAgeDays: 1,
+    now: new Date("2026-12-18T12:00:00.000Z")
+  });
+  assert.deepEqual(deleted, ["balabase/database-backups/remote-pruned.sqlite"]);
+  assert.equal(result.removedRemoteObjects.length, 1);
+  assert.equal(existsSync(entry.backupPath), false);
+  assert.equal(manifest.listBackups().length, 0);
+});
+
+test("keeps local backup and manifest when remote retention deletion fails", async () => {
+  const entry = await addBackup(
+    "remote-delete-failure.sqlite",
+    "2026-10-01T00:00:00.000Z"
+  );
+  manifest.recordRemoteBackup(entry.id, {
+    success: true,
+    objectKey: "balabase/database-backups/remote-delete-failure.sqlite",
+    sha256: entry.sha256,
+    sizeBytes: entry.sizeBytes,
+    verifiedAt: "2026-10-01T01:00:00.000Z"
+  });
+  const manager = new DatabaseBackupRetentionManager({
+    manifest, backupDirectory,
+    remoteStorage: {
+      async deleteObject() { throw new Error("provider unavailable"); }
+    }
+  });
+  await assert.rejects(() => manager.pruneWithRemote({
+    keepLast: 0, maxAgeDays: 1,
+    now: new Date("2026-12-18T12:00:00.000Z")
+  }), /provider unavailable/);
+  assert.equal(existsSync(entry.backupPath), true);
+  assert.equal(manifest.listBackups().length, 1);
+});
+
 test("refuses to orphan remote backup objects during local retention", async () => {
   const entry = await addBackup(
     "remote-retained.sqlite",
