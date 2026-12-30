@@ -423,11 +423,12 @@ await test("Reject invalid project update fields", async () => {
 await test("Reject unauthorized project access", async () => {
   const deniedHandler = createProjectRoutes({
     projectStore: store,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization: createAuthorization(
       store,
       { deny: true }
-    )
+    ),
+    apiKeys
   });
 
   const response = await send(
