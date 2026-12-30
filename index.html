@@ -141,9 +141,81 @@ async function renderAiStudio(){
   });
 }
 
+async function renderProjects(){
+  pageContent.innerHTML=`
+    <h1 class="welcome">Projects</h1>
+    <div class="subtext">Create, view and rename your BalaBase applications.</div>
+    <section class="panel-message" style="text-align:left;max-width:900px;margin:20px auto">
+      <h2>Create a project</h2>
+      <form id="projectCreateForm" style="display:grid;gap:10px">
+        <label for="newProjectName">Project name</label>
+        <input id="newProjectName" maxlength="100" required placeholder="My application" style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
+        <button class="primary" id="createProjectButton" type="submit">Create project</button>
+      </form>
+      <div id="projectMessage" role="status" aria-live="polite" style="margin-top:12px"></div>
+    </section>
+    <section class="section" style="max-width:900px;margin:20px auto">
+      <div class="section-title">Your projects</div>
+      <div id="projectList" aria-live="polite" class="cards"><div class="card">Loading projects…</div></div>
+    </section>`;
+  const list=document.getElementById("projectList");
+  const message=document.getElementById("projectMessage");
+  const createButton=document.getElementById("createProjectButton");
+  async function loadProjects(){
+    list.textContent="Loading projects…";
+    try{
+      const response=await apiRequest("/api/projects");
+      const projects=Array.isArray(response.projects)?response.projects:[];
+      if(!projects.length){list.innerHTML='<div class="card"><h3>No projects yet</h3><p>Create your first project above.</p></div>';return}
+      list.innerHTML=projects.map(project=>`
+        <article class="card">
+          <h3>${escapeHTML(project.name||"Untitled project")}</h3>
+          <p>Project ID: <code>${escapeHTML(project.id)}</code></p>
+          <form class="project-rename-form" data-project-id="${escapeHTML(project.id)}" style="display:grid;gap:8px;margin-top:14px">
+            <label>Rename project</label>
+            <input name="name" maxlength="100" required value="${escapeHTML(project.name||"")}" aria-label="New project name" style="width:100%;padding:10px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
+            <button class="secondary" type="submit">Save name</button>
+          </form>
+          <button class="secondary" type="button" data-open-ai style="margin-top:10px">Open AI Studio</button>
+        </article>`).join("");
+      list.querySelectorAll(".project-rename-form").forEach(form=>form.addEventListener("submit",async event=>{
+        event.preventDefault();
+        const input=form.elements.namedItem("name");
+        const name=input.value.trim();
+        if(!name){message.textContent="Enter a project name.";return}
+        const save=form.querySelector("button[type=submit]");
+        save.disabled=true;
+        try{
+          await apiRequest("/api/projects/"+encodeURIComponent(form.dataset.projectId),{method:"PATCH",body:{name}});
+          message.textContent="Project name updated.";
+          await loadProjects();
+        }catch(error){message.textContent=readableError(error)}
+        finally{save.disabled=false}
+      }));
+      list.querySelectorAll("[data-open-ai]").forEach(button=>button.addEventListener("click",()=>openPage("ai")));
+    }catch(error){list.textContent=readableError(error)}
+  }
+  document.getElementById("projectCreateForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const input=document.getElementById("newProjectName");
+    const name=input.value.trim();
+    if(!name){message.textContent="Enter a project name.";return}
+    createButton.disabled=true;
+    message.textContent="Creating your project…";
+    try{
+      await apiRequest("/api/projects",{method:"POST",body:{name}});
+      input.value="";
+      message.textContent="Project created successfully.";
+      await loadProjects();
+    }catch(error){message.textContent=readableError(error)}
+    finally{createButton.disabled=false}
+  });
+  await loadProjects();
+}
+
 function renderModule(key){const item=modules[key];if(!item)return renderOverview();pageContent.innerHTML=`<h1 class="welcome">${item.title}</h1><div class="subtext">BalaBase Developer Platform</div><div class="panel-message"><div style="font-size:35px">${item.icon}</div><h2>${item.title}</h2><p>${item.description}</p><span class="module-status">Module under development</span><p>This section is part of the BalaBase development roadmap. Its production functionality will be enabled as the corresponding backend services are completed.</p><button class="secondary" id="backButton">Back to Overview</button></div>`;document.getElementById("backButton").addEventListener("click",()=>openPage("overview"))}
 function updateNavigation(page){document.querySelectorAll(".nav-button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===page))}
-function showPage(page){currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="ai")renderAiStudio();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
+function showPage(page){currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="ai")renderAiStudio();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
 function openPage(page){if(!modules[page]&&page!=="overview")return;if(page===currentPage){showPage(page);return}pageHistory.push(currentPage);history.pushState({balaBase:true,page},"",location.pathname+location.search+"#"+page);showPage(page)}
 function startBackNavigation(){pageHistory=[];historyReady=true;history.replaceState({balaBase:true,guard:true,page:"overview"},"",location.pathname+location.search+"#overview");history.pushState({balaBase:true,page:"overview"},"",location.pathname+location.search+"#overview");showPage("overview")}
 function showDashboard(){loginScreen.classList.add("hidden");dashboard.classList.remove("hidden");startBackNavigation()}
