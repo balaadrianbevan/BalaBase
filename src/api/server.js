@@ -90,6 +90,7 @@ import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
 import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
 import { createRealtimeRoutes } from "./realtime-routes.js";
 import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
+import { createConfiguredOpenAiCompatibleProvider } from "../ai/openai-compatible-provider.js";
 import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
 import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
 import { createAiRoutes } from "./ai-routes.js";
@@ -469,6 +470,10 @@ const realtimeHandler = createRealtimeRoutes({
 // AI API — provider registry starts empty; external inference stays disabled
 // until an operator explicitly registers and enables a trusted adapter.
 const aiProviderRegistry = new AiProviderRegistry();
+const configuredOpenAiProvider = createConfiguredOpenAiCompatibleProvider();
+if (configuredOpenAiProvider) {
+  aiProviderRegistry.register("openai-compatible", configuredOpenAiProvider, { enabled: true });
+}
 const aiQuotaStore = new SQLiteAiQuotaStore(AI_USAGE_DATABASE_PATH);
 const aiRequestService = new BalaBaseAiRequestService({
   registry: aiProviderRegistry,
