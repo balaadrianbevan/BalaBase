@@ -91,6 +91,17 @@ const ALLOWED_ORIGIN =
 const secureCookies =
   process.env.NODE_ENV === "production";
 
+const deploymentCommitSha =
+  process.env.BALABASE_COMMIT_SHA ||
+  process.env.RENDER_GIT_COMMIT ||
+  process.env.GITHUB_SHA ||
+  null;
+
+if (deploymentCommitSha !== null &&
+    !/^[a-f0-9]{40}$/i.test(deploymentCommitSha)) {
+  throw new Error("The configured deployment commit SHA must be a full 40-character Git commit SHA.");
+}
+
 const DATABASE_PATH =
   process.env.BALABASE_DATABASE_PATH ||
   "./data/balabase-database.sqlite";
@@ -587,6 +598,9 @@ const server = createServer(
               status: healthy
                 ? "operational"
                 : "degraded",
+              deployment: deploymentCommitSha
+                ? { commitSha: deploymentCommitSha.toLowerCase() }
+                : null,
 
               databases: {
                 users: authenticationStatus.users,
