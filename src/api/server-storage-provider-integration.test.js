@@ -174,6 +174,10 @@ async function runTests() {
           BALABASE_ALLOWED_ORIGIN: BASE_URL,
 
           BALABASE_STORAGE_PROVIDER: "sqlite",
+          BALABASE_DATABASE_BACKUP_ENABLED: "true",
+          BALABASE_BACKUP_STORAGE_PROVIDER: "local",
+          BALABASE_BACKUP_DIRECTORY: join(directory, "database-backups"),
+          BALABASE_BACKUP_MANIFEST_PATH: join(directory, "database-backup-manifest.json"),
           BALABASE_STORAGE_PROVIDER_ID:
             "integration-primary",
 
