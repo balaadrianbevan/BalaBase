@@ -30,6 +30,13 @@ try {
   assert.equal(store.claimNext("worker-b", { now: 3000, leaseMs: 1000 }), null);
   assert.equal(store.get("job-2").status, "failed");
 
+  store.create({ id: "job-4", projectId: "project-1", functionId: "fn-3", payload: {}, now: 3500, availableAt: 3500, maxAttempts: 2 });
+  store.claimNext("worker-old", { now: 3500, leaseMs: 1000 });
+  assert.equal(store.complete("job-4", "worker-old", 4500), false);
+  assert.equal(store.claimNext("worker-new", { now: 4500, leaseMs: 1000 }).id, "job-4");
+  assert.equal(store.complete("job-4", "worker-old", 4600), false);
+  assert.equal(store.complete("job-4", "worker-new", 4600), true);
+
   store.create({ id: "job-3", projectId: "project-1", functionId: "fn-2", payload: {}, now: 4000, availableAt: 4000 });
   assert.equal(store.cancel("job-3", 4100), true);
   assert.equal(store.cancel("job-3", 4200), false);
