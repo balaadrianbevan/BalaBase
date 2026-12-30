@@ -19,6 +19,7 @@ test("persists queued function jobs and claims them with bounded leases", () => 
   const f = fixture();
   try {
     assert.equal(Number(f.queue.db.prepare("PRAGMA synchronous").get().synchronous), 2);
+    assert.equal(f.queue.checkConnection(), true);
     const job = f.queue.enqueue({ projectId: f.project.id, functionName: "thumbnail.process", payload: { fileId: "f1" }, now: 1000 });
     assert.equal(job.status, "queued");
     assert.deepEqual(job.payload, { fileId: "f1" });
@@ -81,6 +82,7 @@ test("enforces payload, identity, worker and project isolation constraints", () 
     assert.throws(() => f.queue.claim({ workerId: "", leaseMs: 1000 }), { code: "INVALID_WORKER_LEASE" });
     assert.equal(f.queue.listProject("another-project").length, 0);
     assert.equal(f.queue.close(), true);
+    assert.equal(f.queue.checkConnection(), false);
     assert.equal(f.queue.close(), false);
   } finally {
     f.projects.close(); rmSync(f.directory, { recursive: true, force: true });
