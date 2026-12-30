@@ -31,6 +31,8 @@ try {
   const usage = keys.getUsageSummary(project.id, "key-1", 0);
   assert.equal(usage.length, 1);
   assert.equal(usage[0].request_count, 1);
+  assert.equal(keys.getUsageSummary(project.id, "key-1", 0, 1).length, 1);
+  assert.throws(() => keys.getUsageSummary(project.id, "key-1", 0, 501), { code: "INVALID_API_USAGE_QUERY" });
 
   assert.equal(keys.revoke("key-1", project.id), true);
   assert.equal(keys.revoke("key-1", project.id), false);
