@@ -227,6 +227,8 @@ export function createProjectRoutes(options = {}) {
   const projectAuthorization =
     options.projectAuthorization;
 
+  const apiKeys = options.apiKeys;
+
   if (
     !projectStore ||
     typeof projectStore.createProject !== "function" ||
