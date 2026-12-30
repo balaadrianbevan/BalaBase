@@ -88,3 +88,8 @@ This is initial request-count metering, not billing-grade reconciliation. API sc
 7. Keep PR #15 open and unmerged for review.
 
 No phase is declared complete by this document.
+
+
+## Integration branch reconciliation
+
+This work is based directly on the current `main` commit. The integration branch is a single-parent change set; CI and operational acceptance gates remain mandatory before merge or production use.
