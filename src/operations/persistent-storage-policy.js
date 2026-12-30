@@ -40,8 +40,10 @@ export function assessPersistentStorageConfiguration({
       status: "unconfigured",
       mountVerified: false,
       pathCount: entries.length,
-      outsidePathCount: entries.length,
-      outsidePaths: Object.freeze(entries.map(([name]) => name)),
+      outsidePathCount: 0,
+      outsidePaths: Object.freeze([]),
+      unclassifiedPathCount: entries.length,
+      unclassifiedPaths: Object.freeze(entries.map(([name]) => name)),
       reason: "BALABASE_PERSISTENT_DATA_DIRECTORY is not configured."
     });
   }
@@ -66,6 +68,8 @@ export function assessPersistentStorageConfiguration({
     pathCount: entries.length,
     outsidePathCount: outsidePaths.length,
     outsidePaths: Object.freeze(outsidePaths),
+    unclassifiedPathCount: 0,
+    unclassifiedPaths: Object.freeze([]),
     reason: configured
       ? "All configured data paths are within the declared persistent data directory; the underlying mount is not verified."
       : "One or more data paths are outside the declared persistent data directory."
