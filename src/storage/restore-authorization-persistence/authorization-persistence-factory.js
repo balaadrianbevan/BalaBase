@@ -5,8 +5,8 @@
  */
 
 import {
-  initializeRestoreAuthorizationSchema
-} from "./authorization-schema.js";
+  AuthorizationSchemaInitializer
+} from "./authorization-schema-initializer.js";
 
 import {
   AuthorizationRevocationStorage
@@ -48,7 +48,7 @@ export class AuthorizationPersistenceFactory {
       throw new TypeError("clock must be a function.");
     }
 
-    initializeRestoreAuthorizationSchema(database);
+    AuthorizationSchemaInitializer.initialize(database);
 
     const revocationStorage = new AuthorizationRevocationStorage({
       database,
