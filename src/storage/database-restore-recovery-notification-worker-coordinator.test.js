@@ -135,7 +135,7 @@ test("updates heartbeat while ownership is held", async () => {
   const f = fixture();
 
   try {
-    const started = f.coordinator.start();
+    const started = await f.coordinator.start({ principalId: "worker-1", resourceId: "notification-queue-1", operatorReference: "worker-coordinator-test" });
 
     f.coordinator.touch();
 
