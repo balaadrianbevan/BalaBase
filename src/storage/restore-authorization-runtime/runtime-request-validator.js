@@ -6,8 +6,11 @@
 
 export class RestoreAuthorizationRuntimeRequestValidator {
   static validate(request = {}) {
+    if (!request || typeof request !== "object" || Array.isArray(request)) {
+      throw new TypeError("A restore authorization request is required.");
+    }
+
     const required = [
-      "securityContext",
       "principalId",
       "projectId",
       "resourceId",
