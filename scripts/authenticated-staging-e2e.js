@@ -97,22 +97,15 @@ try {
   });
   console.log(`PASS: staging health and exact deployed commit ${health.deployedCommitSha}`);
 
-  // The dashboard currently has its own Firebase identity store, while
-  // the independent BalaBase API authenticates against its SQLite user
-  // store. Provision this dedicated test identity in the API if needed.
-  let login = await jsonRequest("/api/auth/login", "POST", { email, password });
-
+  // Staging E2E must use a pre-provisioned, active test identity. Do not
+  // create accounts here: email-verification policy may require an actual
+  // delivery and confirmation flow, and the generic registration response
+  // intentionally cannot prove that the identity is ready to authenticate.
+  const login = await jsonRequest("/api/auth/login", "POST", { email, password });
   if (login.response.status === 401) {
-    const registration = await jsonRequest("/api/auth/register", "POST", { email, password });
-
-    expectStatus(registration, 202, "BalaBase API test-account registration request");
-    assert(registration.body?.success === true, "Registration response did not confirm acceptance.");
-    console.log("PASS: generic BalaBase API registration response accepted");
-
-    // The generic registration response intentionally does not disclose
-    // whether the identity was new or already existed. Retry login in either
-    // case so an incorrect password still fails closed.
-    login = await jsonRequest("/api/auth/login", "POST", { email, password });
+    throw new Error(
+      "The staging E2E identity could not authenticate. Provision an active test account and complete email verification before running this check."
+    );
   }
 
   expectStatus(login, 200, "Login");
