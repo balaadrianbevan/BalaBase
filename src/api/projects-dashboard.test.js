@@ -58,3 +58,19 @@ test("Realtime dashboard connects to the authenticated SSE endpoint and publishe
   assert.match(html,/method:"POST",body:\{type:"message",payload\}/);
   assert.match(html,/realtimeSource\.close\(\)/);
 });
+
+test("API management dashboard creates scoped project keys and displays the secret only once",()=>{
+  assert.match(html,/async function renderApiManagement\(\)/);
+  assert.match(html,/\/api\/projects\/\+encodeURIComponent\(project\.value\)\+"\/api-keys"/);
+  assert.match(html,/body:\{name,scopes:selected\}/);
+  assert.match(html,/Only project owners can create, view or revoke keys/);
+  assert.match(html,/Copy this key now\. It will not be shown again/);
+  assert.match(html,/data-api-revoke/);
+});
+
+test("API management dashboard exposes per-key request usage summaries",()=>{
+  assert.match(html,/\/usage\?limit=200/);
+  assert.match(html,/row\.request_count/);
+  assert.match(html,/row\.route/);
+  assert.match(html,/data-api-usage/);
+});
