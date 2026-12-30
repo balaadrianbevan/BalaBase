@@ -182,6 +182,12 @@ export class SQLiteFunctionJobQueue {
     return this.listStatement.all(projectId, limit).map(decode);
   }
 
+  checkConnection() {
+    if (this.closed) return false;
+    try { this.db.prepare("SELECT 1").get(); return true; }
+    catch { return false; }
+  }
+
   close() {
     if (this.closed) return false;
     this.closed = true;
