@@ -446,7 +446,7 @@ test(
       calls.projectAuthorization[0];
 
     assert.equal(
-      authorization.securityContext.userId,
+      getTrustedUserId(authorization.securityContext),
       USER_ID
     );
 
@@ -618,7 +618,12 @@ test(
 
     assert.equal(
       calls.auditWrites.length,
-      0
+      1
+    );
+
+    assert.equal(
+      calls.auditWrites[0].decision,
+      "DENIED"
     );
   }
 );
@@ -796,11 +801,14 @@ test(
 
     assert.equal(result.statusCode, 200);
 
-    assert.equal(auditEvents.length, 1);
+    assert.equal(auditEvents.length, 2);
 
-    assert.equal(
-      auditEvents[0].eventType,
-      "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
+    assert.deepEqual(
+      auditEvents.map(event => event.eventType),
+      [
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
+      ]
     );
 
     assert.equal(
@@ -865,6 +873,16 @@ test(
         projectAuthorization:
           fixture.projectAuthorization,
         auditWriter: fixture.auditWriter,
+        recoveryAssessmentService: {
+          async assess({ planId, userId, projectId }) {
+            return {
+              planId,
+              userId,
+              projectId,
+              outcome: "ASSESSMENT_COMPLETE"
+            };
+          }
+        },
         cookieName: COOKIE_NAME
       });
 
@@ -987,9 +1005,15 @@ test(
       "NOT_RECOVERABLE"
     );
 
-    // Current v1.1.0 records the request.
-    // Final outcome events are added in the next route update.
-    assert.equal(auditEvents.length, 1);
+    assert.equal(auditEvents.length, 2);
+
+    assert.deepEqual(
+      auditEvents.map(event => event.eventType),
+      [
+        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
+        "DATABASE_SHARD_MIGRATION_RECOVERY_FAILED"
+      ]
+    );
   }
 );
 
