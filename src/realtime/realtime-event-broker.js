@@ -48,6 +48,9 @@ export class RealtimeEventBroker {
     }
     this.topics = new Map();
     this.subscriberCount = 0;
+    this.publishedEvents = 0;
+    this.deliveredEvents = 0;
+    this.failedDeliveries = 0;
     this.closed = false;
   }
 
@@ -110,6 +113,7 @@ export class RealtimeEventBroker {
       payload: immutablePayload,
       createdAt: Date.now()
     });
+    this.publishedEvents++;
     const listeners = this.topics.get(this.topicKey(projectId, topic));
     let delivered = 0;
     let failed = 0;
@@ -122,6 +126,8 @@ export class RealtimeEventBroker {
         failed++;
       }
     }
+    this.deliveredEvents += delivered;
+    this.failedDeliveries += failed;
     return Object.freeze({ event, delivered, failed });
   }
 
@@ -129,7 +135,10 @@ export class RealtimeEventBroker {
     return Object.freeze({
       closed: this.closed,
       topics: this.topics.size,
-      subscribers: this.subscriberCount
+      subscribers: this.subscriberCount,
+      publishedEvents: this.publishedEvents,
+      deliveredEvents: this.deliveredEvents,
+      failedDeliveries: this.failedDeliveries
     });
   }
 

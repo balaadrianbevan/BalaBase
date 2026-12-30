@@ -53,7 +53,13 @@ function validateId(value, label) {
   if (
     typeof value !== "string" ||
     !value.trim() ||
-    value.length > 128
+    value.length > 128 ||
+    value !== value.trim() ||
+    value.includes("/") ||
+    value.includes("\\") ||
+    value.includes("\0") ||
+    value === "." ||
+    value === ".."
   ) {
     throw new FileRouteError(
       `Invalid ${label}.`,
