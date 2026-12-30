@@ -16,6 +16,7 @@ import { DatabaseBackupRetentionManager } from "./database-backup-retention-mana
 import { DatabaseBackupScheduler } from "./database-backup-scheduler.js";
 import { RemoteDatabaseBackupService } from "./remote-database-backup-service.js";
 import { DatabaseBackupHealthMonitor } from "./database-backup-health-monitor.js";
+import { verifySQLiteBackup } from "./database-backup-integrity.js";
 
 const TRUE = "true";
 function requiredString(env, name) {
@@ -110,6 +111,9 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
   const backupHealthMonitor = new DatabaseBackupHealthMonitor({
     manifest,
     maxAgeMs: healthMaxAgeMs,
+    verifyBackup: backupPath => verifySQLiteBackup(backupPath, {
+      requiredTables: options.requiredTables
+    }),
     verifyRemoteBackup: remotePublisher
       ? receipt => remotePublisher.verifyRemoteBackup(receipt)
       : null,
