@@ -117,7 +117,9 @@ export class LocalObjectStorageAdapter {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new TypeError("List limit must be from 1 to 10000.");
     const found = [];
     const walk = async (directory, keyPrefix) => {
-      for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const entries = await readdir(directory, { withFileTypes: true });
+      entries.sort((a, b) => a.name.localeCompare(b.name));
+      for (const entry of entries) {
         if (entry.isSymbolicLink()) continue;
         const full = resolve(directory, entry.name);
         const key = keyPrefix ? keyPrefix + "/" + entry.name : entry.name;
