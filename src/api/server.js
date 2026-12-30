@@ -421,6 +421,24 @@ const realtimeHandler = createRealtimeRoutes({
   apiKeys: authenticationSystem.apiKeys
 });
 
+// AI API — provider registry starts empty; external inference stays disabled
+// until an operator explicitly registers and enables a trusted adapter.
+const aiProviderRegistry = new AiProviderRegistry();
+const aiQuotaStore = new SQLiteAiQuotaStore(
+  process.env.BALABASE_AI_USAGE_DATABASE_PATH ||
+  "./data/balabase-ai-usage.sqlite"
+);
+const aiRequestService = new BalaBaseAiRequestService({
+  registry: aiProviderRegistry,
+  projectAuthorization,
+  usageStore: aiQuotaStore
+});
+const aiHandler = createAiRoutes({
+  service: aiRequestService,
+  securityContextAuthenticator,
+  allowedOrigin: ALLOWED_ORIGIN
+});
+
 /*
  * DATABASE SHARD MIGRATION SERVICES
  *
@@ -869,6 +887,12 @@ const server = createServer(
         return;
       }
 
+      // AUTHENTICATED PROJECT AI API
+      if (pathname.startsWith("/api/ai/")) {
+        await aiHandler(request, response);
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -948,6 +972,11 @@ async function shutdown(signal) {
       [
         "Realtime broker",
         () => realtimeBroker.close()
+      ],
+
+      [
+        "AI usage store",
+        () => aiQuotaStore.close()
       ],
 
       [
