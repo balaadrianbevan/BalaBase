@@ -19,7 +19,8 @@ export function parseVersionedApiPath(pathname, supportedVersions = DEFAULT_SUPP
     throw new ApiVersionError("A valid URL pathname is required.");
   }
   if (!Array.isArray(supportedVersions) || supportedVersions.length === 0 ||
-      supportedVersions.some(version => typeof version !== "string" || !VERSION_PATTERN.test(version))) {
+      supportedVersions.some(version => typeof version !== "string" || !VERSION_PATTERN.test(version)) ||
+      new Set(supportedVersions).size !== supportedVersions.length) {
     throw new TypeError("Supported API versions are invalid.");
   }
 
