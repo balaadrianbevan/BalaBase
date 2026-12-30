@@ -71,3 +71,33 @@ test("times out slow providers and aborts their signal", async () => {
   await assert.rejects(slow.service.generate({ projectId: "p1", provider: "local", prompt: "hello" }), { code: "AI_PROVIDER_TIMEOUT" });
   assert.equal(signal.aborted, true);
 });
+
+test("propagates client cancellation to the provider and returns a cancellation error", async () => {
+  let providerSignal;
+  const pending = fixture({ generate: ({ signal }) => {
+    providerSignal = signal;
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+  } });
+  const client = new AbortController();
+  const generation = pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello", signal: client.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(providerSignal.aborted, false);
+  client.abort();
+  await assert.rejects(generation, { code: "AI_REQUEST_CANCELLED", status: 499 });
+  assert.equal(providerSignal.aborted, true);
+});
+
+test("rejects an already-aborted request before consuming quota", async () => {
+  const pending = fixture();
+  const client = new AbortController();
+  client.abort();
+  await assert.rejects(pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello", signal: client.signal }), { code: "AI_REQUEST_CANCELLED", status: 499 });
+  assert.equal(pending.consumed.length, 0);
+});
+
+test("rejects invalid cancellation signals", async () => {
+  const pending = fixture();
+  await assert.rejects(pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello", signal: {} }), { code: "INVALID_AI_SIGNAL" });
+});
