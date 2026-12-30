@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { S3CompatibleObjectStorageAdapter } from "./s3-compatible-object-storage-adapter.js";
@@ -98,6 +98,23 @@ test("streams local backup files to remote storage and downloads atomically", as
       expectedChecksum: uploaded.checksumSha256
     }), { code: "EEXIST" });
     await adapter.deleteObject({ key: "backups/streamed.sqlite" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("rejects symbolic-link upload sources without following their targets", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-s3-symlink-"));
+  const target = join(directory, "private-source.sqlite");
+  const linkPath = join(directory, "upload.sqlite");
+  try {
+    await writeFile(target, Buffer.from("must not be uploaded through a symlink"));
+    await symlink(target, linkPath);
+    await assert.rejects(
+      () => adapter.putFile({ key: "backups/symlink.sqlite", filePath: linkPath }),
+      error => error?.code === "ELOOP" || /symbolic link/i.test(error?.message ?? "")
+    );
+    assert.equal(objects.has("tenant-a/backups/symlink.sqlite"), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
