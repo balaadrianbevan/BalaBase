@@ -262,6 +262,30 @@ test(
   }
 );
 
+test("refuses to orphan remote backup objects during local retention", async () => {
+  const entry = await addBackup(
+    "remote-retained.sqlite",
+    "2026-10-01T00:00:00.000Z"
+  );
+  manifest.recordRemoteBackup(entry.id, {
+    success: true,
+    objectKey: "balabase/database-backups/remote-retained.sqlite",
+    sha256: entry.sha256,
+    sizeBytes: entry.sizeBytes,
+    verifiedAt: "2026-10-01T01:00:00.000Z"
+  });
+  assert.throws(
+    () => createManager().prune({
+      keepLast: 0,
+      maxAgeDays: 1,
+      now: new Date("2026-12-18T12:00:00.000Z")
+    }),
+    /Remote backup objects must be deleted/
+  );
+  assert.equal(existsSync(entry.backupPath), true);
+  assert.equal(manifest.listBackups().length, 1);
+});
+
 test(
   "reports missing backup files and removes their manifest entries",
   async () => {
