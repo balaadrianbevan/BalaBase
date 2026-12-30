@@ -82,3 +82,31 @@ test("enforces payload, identity, worker and project isolation constraints", () 
     f.projects.close(); rmSync(f.directory, { recursive: true, force: true });
   }
 });
+
+test("retains queued jobs across a database connection restart", () => {
+  const f = fixture();
+  try {
+    const job = f.queue.enqueue({
+      projectId: f.project.id,
+      functionName: "durable.afterRestart",
+      payload: { checkpoint: "committed" },
+      now: 5000
+    });
+    f.queue.close();
+
+    const reopened = new SQLiteFunctionJobQueue(
+      path.join(f.directory, "projects.sqlite")
+    );
+    try {
+      const restored = reopened.get(job.id);
+      assert.equal(restored.status, "queued");
+      assert.deepEqual(restored.payload, { checkpoint: "committed" });
+      assert.equal(restored.projectId, f.project.id);
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    f.projects.close();
+    rmSync(f.directory, { recursive: true, force: true });
+  }
+});
