@@ -484,7 +484,7 @@ const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
 // inconsistent duplicate snapshots of the same live database.
 const databaseBackupTargets = [];
 const backupTargetPaths = new Set();
-function addDatabaseBackupTarget(name, databasePath, database) {
+function addDatabaseBackupTarget(name, databasePath, database, requiredTables = []) {
   if (!database) return;
   const normalizedPath = resolve(databasePath);
   if (normalizedPath === resolve(":memory:") || backupTargetPaths.has(normalizedPath)) return;
@@ -495,11 +495,15 @@ function addDatabaseBackupTarget(name, databasePath, database) {
   databaseBackupTargets.push({
     name,
     databasePath: normalizedPath,
-    adapter: { database }
+    adapter: { database },
+    requiredTables
   });
 }
 
-addDatabaseBackupTarget("core", DATABASE_PATH, databaseRuntime.provider.database);
+addDatabaseBackupTarget("core", DATABASE_PATH, databaseRuntime.provider.database, [
+  "database_collections",
+  "database_records"
+]);
 addDatabaseBackupTarget("users", USERS_DATABASE_PATH, authenticationSystem.userStore?.db);
 addDatabaseBackupTarget("sessions", SESSIONS_DATABASE_PATH, authenticationSystem.sessionStore?.db);
 addDatabaseBackupTarget("projects-and-functions", PROJECTS_PATH, authenticationSystem.projectStore?.db);
