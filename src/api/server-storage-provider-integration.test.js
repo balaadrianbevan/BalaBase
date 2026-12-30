@@ -241,6 +241,7 @@ async function runTests() {
         "authentication",
         "database",
         "file-storage",
+        "realtime",
         "file-quotas",
         "migration-audit",
         "security-audit-anchor"
