@@ -403,6 +403,46 @@ export function createProjectRoutes(options = {}) {
         return;
       }
 
+
+      /*
+       * Project API key management. The service checks the trusted
+       * security context and owner permission for every operation.
+       */
+      const apiKeyMatch = url.pathname.match(
+        /^\/api\/projects\/([^/]+)\/api-keys(?:\/([^/]+))?$/
+      );
+      if (apiKeyMatch) {
+        if (!apiKeys) {
+          throw new ProjectRouteError("API key management is unavailable.", 503, "API_KEY_SERVICE_UNAVAILABLE");
+        }
+        const apiProjectId = decodeProjectId(apiKeyMatch[1]);
+        const keyId = apiKeyMatch[2] ? decodeProjectId(apiKeyMatch[2]) : null;
+        if (method === "GET" && !keyId) {
+          const keys = await apiKeys.list({ securityContext, projectId: apiProjectId });
+          sendJSON(response, 200, { success: true, keys });
+          return;
+        }
+        if (method === "POST" && !keyId) {
+          const body = await readJSON(request);
+          if (Object.keys(body).some(key => !["name", "scopes", "expiresAt"].includes(key))) {
+            throw new ProjectRouteError("Unsupported API key fields.", 400, "INVALID_API_KEY_FIELDS");
+          }
+          const created = await apiKeys.create({
+            securityContext, projectId: apiProjectId,
+            name: body.name, scopes: body.scopes,
+            expiresAt: body.expiresAt === undefined ? null : body.expiresAt
+          });
+          sendJSON(response, 201, { success: true, ...created });
+          return;
+        }
+        if (method === "DELETE" && keyId) {
+          const result = await apiKeys.revoke({ securityContext, projectId: apiProjectId, keyId });
+          sendJSON(response, 200, result);
+          return;
+        }
+        throw new ProjectRouteError("API key endpoint not found.", 404, "API_KEY_ENDPOINT_NOT_FOUND");
+      }
+
       /*
        * Project-specific routes.
        */
@@ -550,6 +590,16 @@ export function createProjectRoutes(options = {}) {
           code: error.code || "PROJECT_ACCESS_DENIED"
         });
 
+        return;
+      }
+
+      if (error.name === "ApiKeyServiceError") {
+        const status = Number.isInteger(error.status) ? error.status : 400;
+        sendJSON(response, status, {
+          success: false,
+          error: status >= 500 ? "The API key operation could not be completed." : error.message,
+          code: error.code || "API_KEY_ERROR"
+        });
         return;
       }
 
