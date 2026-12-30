@@ -101,7 +101,11 @@ export class DatabaseRestoreRecoveryNotificationHealth {
 
     return {
       healthy,
-      status: healthy ? "healthy" : "operational-health-failure",
+      status: healthy
+        ? "healthy"
+        : audit.valid === false
+          ? "audit-integrity-failure"
+          : "operational-health-failure",
       total: records.length,
       counts,
       audit,
