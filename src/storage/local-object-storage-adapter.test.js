@@ -43,3 +43,21 @@ test("does not follow a symlinked object directory", async () => {
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+test("does not follow symlinked object files when reading or describing objects", async () => {
+  const root = await mkdtemp(join(tmpdir(), "balabase-object-symlink-root-"));
+  const outside = await mkdtemp(join(tmpdir(), "balabase-object-symlink-outside-"));
+  const store = new LocalObjectStorageAdapter({ directory: root });
+  try {
+    await store.ready;
+    const secretPath = join(outside, "secret.txt");
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(secretPath, "private host data");
+    await symlink(secretPath, join(root, "linked-object"), "file");
+    await assert.rejects(store.getObject({ key: "linked-object" }));
+    await assert.rejects(store.headObject({ key: "linked-object" }));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});
