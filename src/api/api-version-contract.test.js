@@ -26,3 +26,19 @@ test("rejects duplicate or malformed supported-version configuration", () => {
     /Supported API versions are invalid/
   );
 });
+
+test("rejects encoded traversal, encoded separators and malformed path escapes", () => {
+  for (const pathname of [
+    "/api/v1/%2e%2e/admin",
+    "/api/v1/%2E/admin",
+    "/api/v1/projects%2fadmin",
+    "/api/v1/projects%5cadmin",
+    "/api/v1/%",
+    "/api/v1/%00"
+  ]) {
+    assert.throws(
+      () => parseVersionedApiPath(pathname),
+      error => error.code === "INVALID_API_VERSION"
+    );
+  }
+});
