@@ -195,7 +195,8 @@ async function runTests() {
           BALABASE_RATE_LIMIT_DATABASE_PATH:
             join(directory, "rate-limits.sqlite"),
           BALABASE_SECURITY_AUDIT_ANCHOR_MODULE: anchorProviderPath,
-          BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS: "60000"
+          BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS: "60000",
+          BALABASE_COMMIT_SHA: "a".repeat(40)
         },
         stdio: ["ignore", "pipe", "pipe"]
       }
@@ -226,9 +227,10 @@ async function runTests() {
       assert.equal(response.status, 200);
     });
 
-    check("Health response reports success", () => {
+    check("Health response reports success and exact deployment commit", () => {
       assert.equal(body.success, true);
       assert.equal(body.status, "operational");
+      assert.equal(body.deployment.commitSha, "a".repeat(40));
     });
 
     check("Configured immutable audit provider is active and verified", () => {
