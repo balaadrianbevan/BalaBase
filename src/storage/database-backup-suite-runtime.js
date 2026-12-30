@@ -73,7 +73,6 @@ export async function createDatabaseBackupSuiteRuntime(options = {}) {
         backupDirectory: join(baseBackupDirectory, target.name),
         manifestPath: join(baseManifestDirectory, `${target.name}.json`),
         backupKeyPrefix: `balabase/database-backups/${target.name}`,
-        requiredTables: target.requiredTables ?? [],
         runOnStart: options.runOnStart ?? true
       });
       runtimes.push({ name: target.name, runtime });
