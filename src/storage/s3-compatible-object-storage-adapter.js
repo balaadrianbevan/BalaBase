@@ -88,7 +88,16 @@ export class S3CompatibleObjectStorageAdapter {
       throw mapped;
     }
     const body = await bodyBuffer(response.Body);
-    return { key, body, checksumSha256: digest(body) };
+    const checksumSha256 = digest(body);
+    if (response.ChecksumSHA256) {
+      const expected = Buffer.from(response.ChecksumSHA256, "base64").toString("hex");
+      if (!/^[a-f0-9]{64}$/i.test(expected) || expected !== checksumSha256) {
+        throw Object.assign(new Error("Remote object checksum verification failed."), {
+          code: "OBJECT_CHECKSUM_MISMATCH"
+        });
+      }
+    }
+    return { key, body, checksumSha256 };
   }
   async headObject({ key } = {}) {
     let response;
