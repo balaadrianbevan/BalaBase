@@ -119,7 +119,12 @@ function createEnvironment() {
     new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock,
       executionStore,
-      heartbeat
+      heartbeat,
+      authorizationAdapter: {
+        async authorize() {
+          return { authorized: true, authorizationId: "stage-16-auth" };
+        }
+      }
     });
 
   const records = [{
@@ -240,7 +245,7 @@ test("runs notification delivery under exclusive ownership", async () => {
 test("does not execute delivery when ownership is unavailable", async () => {
   const environment = createEnvironment();
 
-  const first = environment.coordinator.start();
+  const first = await environment.coordinator.start();
 
   assert.equal(first.started, true);
 
