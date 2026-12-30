@@ -83,7 +83,7 @@ try {
     assert.equal(received[0].metadata.type, "recovery-alert");
     assert.equal(
       received[0].metadata.idempotencyKey,
-      "worker-success"
+      "b97749d7e97c8a56c45ab3fcbeadc104ccf12be344d115182e7048bad89b747c"
     );
 
     const record = outbox.list().find(
