@@ -53,13 +53,17 @@ export class DatabaseRestoreRecoveryExecutionGate {
       reasons.push("authorization-verification-error");
     }
 
-    if (!authorization.authorized) {
+    const authorized =
+      authorization === true ||
+      authorization?.authorized === true;
+
+    if (!authorized) {
       reasons.push("authorization-not-confirmed");
     }
 
     return {
       permittedToConsider:
-        reasons.length === 0 && authorization.authorized === true,
+        reasons.length === 0 && authorized === true,
       reasons,
       automaticRecovery: false,
       automaticRedelivery: false,
