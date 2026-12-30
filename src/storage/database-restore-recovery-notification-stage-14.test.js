@@ -67,7 +67,13 @@ function setup() {
     new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock,
       executionStore,
-      heartbeat
+      heartbeat,
+      authorizationAdapter: {
+        authorize: async () => ({
+          authorized: true,
+          authorizationId: "test-worker-authorization"
+        })
+      }
     });
 
   return {
