@@ -123,12 +123,16 @@ export class LocalObjectStorageAdapter {
         if (entry.isSymbolicLink()) continue;
         const full = resolve(directory, entry.name);
         const key = keyPrefix ? keyPrefix + "/" + entry.name : entry.name;
-        if (entry.isDirectory()) await walk(full, key);
-        else if (entry.isFile() && key.startsWith(prefix)) {
+        if (entry.isDirectory()) {
+          // Propagate the limit signal through every recursive directory so
+          // the bounded listing never continues collecting extra objects.
+          if (await walk(full, key)) return true;
+        } else if (entry.isFile() && key.startsWith(prefix)) {
           found.push({ key, size: (await stat(full)).size });
-          if (found.length >= limit) return;
+          if (found.length >= limit) return true;
         }
       }
+      return false;
     };
     await walk(this.root, "");
     return found.sort((a, b) => a.key.localeCompare(b.key));
