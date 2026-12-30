@@ -55,7 +55,8 @@ export class SQLiteApiKeyStore {
       );
       CREATE INDEX IF NOT EXISTS idx_project_api_key_usage_project_time
         ON project_api_key_usage(project_id, created_at DESC);
-
+      CREATE INDEX IF NOT EXISTS idx_project_api_key_usage_project_key_time
+        ON project_api_key_usage(project_id, key_id, created_at DESC);
     `);
     this.insert = this.db.prepare(`
       INSERT INTO project_api_keys
