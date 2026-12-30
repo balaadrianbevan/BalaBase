@@ -61,7 +61,8 @@ The branch now includes an explicit local filesystem adapter implementing put, g
 
 - Phase 1/10: add recovery evidence reporting and preserve the measured backup/restore acceptance gates.
 - Phase 2/3: complete project-scoped credential lifecycle and cross-route authorization tests.
-- Phase 3/5: implement project-scoped API credentials, scopes, revocation and usage metering on the trusted authorization boundary.\n- Phase 4: connect provider-neutral object storage to authorized routes with explicit opt-in configuration and integration tests.
+- Phase 3/5: implement project-scoped API credentials, scopes, revocation and usage metering on the trusted authorization boundary.
+- Phase 4: connect provider-neutral object storage to authorized routes with explicit opt-in configuration and integration tests.
 - Phase 6: implement an authenticated realtime transport behind the shared authorization boundary.
 - Phase 7/8: define an isolated function job contract before enabling execution.
 - Phase 9: define a provider-neutral AI interface with project quotas and disabled-by-default configuration.
