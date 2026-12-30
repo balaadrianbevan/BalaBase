@@ -14,7 +14,8 @@ function response() {
   return {
     statusCode: null, headers: {}, body: null,
     writeHead(status, headers) { this.statusCode = status; this.headers = headers; },
-    end(value) { this.body = value; }
+    end(value) { this.body = value; },
+    destroy() { this.destroyed = true; }
   };
 }
 const calls = [];
