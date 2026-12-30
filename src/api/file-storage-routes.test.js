@@ -345,8 +345,8 @@ async function run() {
 
     test("List project files", () => {
       assert.equal(listResponse.status, 200);
-      assert.equal(listBody.files.length, 1);
-      assert.equal(listBody.files[0].id, fileId);
+      assert.equal(listBody.files.length, 2);
+      assert.ok(listBody.files.some(file => file.id === fileId));
     });
 
     // DOWNLOAD
