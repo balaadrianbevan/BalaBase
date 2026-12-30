@@ -67,7 +67,7 @@ const realtimeClient = new BalaBaseClient({
     const stream = new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(
-          ": connected\\n\\nid: evt-1\\nevent: update\\ndata: {\"type\":\"update\",\"payload\":{\"ok\":true}}\\n\\n"
+          ": connected\n\nid: evt-1\nevent: update\ndata: {\"type\":\"update\",\"payload\":{\"ok\":true}}\n\n"
         ));
         controller.close();
       }
