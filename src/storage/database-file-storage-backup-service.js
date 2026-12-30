@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { verifySQLiteBackup } from "./database-backup-integrity.js";
+import { normalizeObjectKey } from "./object-storage-provider-contract.js";
 
 const STORED_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i;
 const SNAPSHOT_ID = /^[a-f0-9-]{16,64}$/i;
@@ -73,6 +74,7 @@ export class DatabaseFileStorageBackupService {
     this.remotePrefix = options.remotePrefix ?? DEFAULT_REMOTE_PREFIX;
     if (typeof this.remotePrefix !== "string" || !this.remotePrefix.trim()) throw new TypeError("remotePrefix is invalid.");
     this.remotePrefix = this.remotePrefix.replace(/\/$/, "");
+    normalizeObjectKey(this.remotePrefix);
     this.snapshotRoot = join(this.backupDirectory, "file-contents");
   }
 
