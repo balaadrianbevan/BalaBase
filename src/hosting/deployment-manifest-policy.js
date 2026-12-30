@@ -5,7 +5,7 @@
  */
 
 const SERVICE_NAME = /^[a-z][a-z0-9-]{1,62}$/;
-const REGION = /^(?=.{2,32}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])$/;
+const REGION = /^(?=.{2,32}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export class DeploymentManifestError extends Error {
   constructor(message, code = "INVALID_DEPLOYMENT_MANIFEST") {
