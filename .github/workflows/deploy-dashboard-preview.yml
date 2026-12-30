@@ -1,15 +1,16 @@
-name: BalaBase Dashboard Preview
+name: BalaBase Dashboard
 
 on:
   push:
     branches:
       - main
     paths:
+      - "index.html"
       - ".github/workflows/deploy-dashboard-preview.yml"
   workflow_dispatch:
 
 concurrency:
-  group: balabase-dashboard-preview
+  group: balabase-dashboard
   cancel-in-progress: true
 
 permissions:
@@ -22,16 +23,20 @@ jobs:
       contents: read
       pages: read
     steps:
-      - name: Check out dashboard source
+      - name: Check out the authenticated dashboard
         uses: actions/checkout@v4
         with:
-          ref: integration/all-phases-parallel
+          ref: main
+      - name: Prepare Pages site
+        run: |
+          mkdir -p site
+          cp index.html site/index.html
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload dashboard preview
+      - name: Upload authenticated dashboard
         uses: actions/upload-pages-artifact@v3
         with:
-          path: preview
+          path: site
 
   deploy:
     runs-on: ubuntu-latest
@@ -43,6 +48,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy dashboard preview
+      - name: Deploy BalaBase dashboard
         id: deployment
         uses: actions/deploy-pages@v4
