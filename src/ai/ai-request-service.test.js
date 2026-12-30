@@ -23,6 +23,24 @@ test("authorizes and accounts project AI generation before provider execution", 
   assert.equal(consumed[0].maxRequestsPerDay, 2);
 });
 
+test("records generated output usage after successful provider completion", async () => {
+  const records = [];
+  const service = new BalaBaseAiRequestService({
+    registry: { get() { return { generate: async () => ({ text: "measured output" }) }; } },
+    projectAuthorization: { requireAccess: async () => ({ authorized: true, userId: "user-1" }) },
+    usageStore: {
+      async consume() { return { allowed: true }; },
+      async recordOutput(input) { records.push(input); return true; }
+    }
+  });
+  const result = await service.generate({
+    securityContext: {}, projectId: "project-1", provider: "local", prompt: "hello"
+  });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].requestId, result.requestId);
+  assert.equal(records[0].outputChars, result.text.length);
+});
+
 test("rejects invalid input before quota consumption", async () => {
   const { service, consumed } = fixture();
   await assert.rejects(service.generate({ projectId: "p1", provider: "local", prompt: " " }), { code: "INVALID_PROMPT" });
