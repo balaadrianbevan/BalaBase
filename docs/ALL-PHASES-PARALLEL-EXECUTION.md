@@ -104,6 +104,10 @@ The existing `src/functions/sqlite-function-job-queue.js` provides SQLite-backed
 
 `src/ai/ai-quota-store.js` adds transactional per-project daily request/input-character/output-character accounting, idempotent request IDs, bounded request quotas and durable usage buckets. It stores aggregate usage metadata only and never stores prompts or completions. The store is compatible with the AI request service but is not enabled by default; provider integration, token/cost estimation, user-facing policy and safety enforcement remain open.
 
+### Phase 10: low-cardinality request metrics
+
+`src/operations/request-metrics-registry.js` aggregates request counts, server errors, status families and latency buckets using fixed route labels and bounded series cardinality. Query strings, project identifiers and request payloads are not retained. The HTTP server records completed responses and emits an aggregate snapshot during graceful shutdown. External metrics export, alert delivery and capacity forecasting remain open.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
