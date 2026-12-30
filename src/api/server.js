@@ -23,7 +23,7 @@
  */
 
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { resolve, join } from "node:path";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
 import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
 import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
@@ -97,6 +97,7 @@ import { createAiRoutes } from "./ai-routes.js";
 import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
 import { createFunctionJobRoutes } from "./function-job-routes.js";
 import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
+import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -487,12 +488,104 @@ const aiHandler = createAiRoutes({
 });
 const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
 
+const fileContentBackupDirectory = join(
+  resolve(process.env.BALABASE_BACKUP_DIRECTORY ?? "./data/backups"),
+  "file-metadata"
+);
+const fileContentBackupService = new DatabaseFileStorageBackupService({
+  storagePath: FILES_STORAGE_PATH,
+  backupDirectory: fileContentBackupDirectory
+});
+let fileContentBackupStatus = { status: "pending" };
+let fileContentRetentionStatus = { status: "pending" };
+
+const fileContentBackupHooks = {
+  afterBackup: async ({ backup, manifestEntry, remoteBackup, objectStorage, remoteRequired }) => {
+    try {
+      const snapshot = fileContentBackupService.createSnapshot({
+        databaseBackupPath: backup.backupPath,
+        databaseBackupSha256: backup.sha256,
+        snapshotId: manifestEntry.id
+      });
+      let remoteSnapshot = null;
+      if (remoteRequired) {
+        if (!remoteBackup?.objectKey || !objectStorage) {
+          throw new Error("Remote file snapshot requires its verified metadata backup object.");
+        }
+        remoteSnapshot = await fileContentBackupService.uploadSnapshot({
+          objectStorage,
+          directoryPath: snapshot.directoryPath,
+          databaseBackupKey: remoteBackup.objectKey
+        });
+      }
+      fileContentBackupStatus = {
+        status: "healthy",
+        snapshotId: snapshot.snapshotId,
+        directoryPath: snapshot.directoryPath,
+        databaseBackupSha256: snapshot.databaseBackupSha256,
+        fileCount: snapshot.fileCount,
+        totalBytes: snapshot.totalBytes,
+        remoteSnapshot
+      };
+      return { success: true, ...snapshot, remoteSnapshot };
+    } catch (error) {
+      fileContentBackupStatus = { status: "critical", reason: "file-content-snapshot-failed" };
+      throw error;
+    }
+  },
+  afterRetention: async ({ retainedEntries, objectStorage, remoteRequired }) => {
+    try {
+      const retainedSnapshotIds = retainedEntries.map(entry => entry.id);
+      const local = fileContentBackupService.pruneSnapshots({ retainedSnapshotIds });
+      const remote = remoteRequired
+        ? await fileContentBackupService.pruneRemoteSnapshots({ objectStorage, retainedSnapshotIds })
+        : null;
+      fileContentRetentionStatus = {
+        status: "healthy",
+        localRemoved: local.removed,
+        remoteRemoved: remote?.removed ?? 0
+      };
+      return { success: true, local, remote };
+    } catch (error) {
+      fileContentRetentionStatus = { status: "critical", reason: "file-content-retention-failed" };
+      throw error;
+    }
+  },
+  inspectAdditionalHealth: async ({ objectStorage, remoteRequired }) => {
+    if (fileContentBackupStatus.status !== "healthy" ||
+        fileContentRetentionStatus.status !== "healthy") {
+      return { status: "critical", reason: "file-content-backup-or-retention-not-verified" };
+    }
+    try {
+      const local = fileContentBackupService.verifySnapshot(fileContentBackupStatus.directoryPath);
+      let remote = null;
+      if (remoteRequired) {
+        remote = await fileContentBackupService.verifyRemoteSnapshot({
+          objectStorage,
+          snapshotId: local.snapshotId,
+          databaseBackupSha256: local.databaseBackupSha256
+        });
+        if (remote.valid !== true) return { status: "critical", reason: "remote-file-content-snapshot-verification-failed" };
+      }
+      return {
+        status: "healthy",
+        snapshotId: local.snapshotId,
+        fileCount: local.fileCount,
+        totalBytes: local.totalBytes,
+        remoteVerified: remoteRequired ? remote.valid === true : false
+      };
+    } catch {
+      return { status: "critical", reason: "file-content-backup-health-check-failed" };
+    }
+  }
+};
+
 // Every persistent SQLite store is included once. Project metadata and
 // function jobs share PROJECTS_PATH, so path-based de-duplication prevents
 // inconsistent duplicate snapshots of the same live database.
 const databaseBackupTargets = [];
 const backupTargetPaths = new Set();
-function addDatabaseBackupTarget(name, databasePath, database, requiredTables = []) {
+function addDatabaseBackupTarget(name, databasePath, database, requiredTables = [], hooks = {}) {
   if (!database) return;
   const normalizedPath = resolve(databasePath);
   if (normalizedPath === resolve(":memory:") || backupTargetPaths.has(normalizedPath)) return;
@@ -504,7 +597,8 @@ function addDatabaseBackupTarget(name, databasePath, database, requiredTables = 
     name,
     databasePath: normalizedPath,
     adapter: { database },
-    requiredTables
+    requiredTables,
+    ...hooks
   });
 }
 
@@ -520,7 +614,7 @@ addDatabaseBackupTarget("password-resets", PASSWORD_RESET_DATABASE_PATH, authent
 addDatabaseBackupTarget("email-verification", EMAIL_VERIFICATION_DATABASE_PATH, authenticationSystem.emailVerificationStore?.db);
 addDatabaseBackupTarget("mfa", MFA_DATABASE_PATH, authenticationSystem.mfaStore?.db);
 addDatabaseBackupTarget("security-audit", SECURITY_AUDIT_DATABASE_PATH, authenticationSystem.securityAudit?.db);
-addDatabaseBackupTarget("file-metadata", FILES_DATABASE_PATH, rawFileStorage.database);
+addDatabaseBackupTarget("file-metadata", FILES_DATABASE_PATH, rawFileStorage.database, ["stored_files"], fileContentBackupHooks);
 addDatabaseBackupTarget("file-quotas", FILE_QUOTAS_DATABASE_PATH, fileStorageQuota.database);
 addDatabaseBackupTarget("migration-recovery-audit", MIGRATION_RECOVERY_AUDIT_PATH, migrationRecoveryAuditStore.database);
 addDatabaseBackupTarget("ai-usage", AI_USAGE_DATABASE_PATH, aiQuotaStore.db);
