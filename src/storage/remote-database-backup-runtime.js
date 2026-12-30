@@ -122,6 +122,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         policy,
         getAdapter: async () => adapter,
         getSourcePath: async () => databasePath,
+        requiredTables: options.requiredTables,
         remotePublisher,
         retentionManager,
         runOnStart: options.runOnStart ?? true,
