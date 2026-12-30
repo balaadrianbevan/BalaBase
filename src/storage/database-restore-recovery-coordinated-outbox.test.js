@@ -135,7 +135,8 @@ try {
     const recovery =
       outbox.recoverAbandonedProcessing({
         confirmed: true,
-        minimumAgeMs: 60_000
+        minimumAgeMs: 60_000,
+        operatorReference: "coordinated-outbox-test"
       });
 
     assert.equal(recovery.recovered, 0);
@@ -161,7 +162,8 @@ try {
     const recovery =
       outbox.recoverAbandonedProcessing({
         confirmed: true,
-        minimumAgeMs: 60_000
+        minimumAgeMs: 60_000,
+        operatorReference: "coordinated-outbox-test"
       });
 
     assert.equal(recovery.recovered, 1);
