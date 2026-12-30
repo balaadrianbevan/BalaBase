@@ -156,7 +156,8 @@
     "test:all-discovered": "node scripts/run-all-tests.js",
     "test:remote-database-backup-runtime": "node src/storage/remote-database-backup-runtime.test.js",
     "test:ai-openai-compatible-provider": "node --test src/ai/openai-compatible-provider.test.js",
-    "test:ai-studio-dashboard": "node --test src/ai/ai-studio-dashboard.test.js"
+    "test:ai-studio-dashboard": "node --test src/ai/ai-studio-dashboard.test.js",
+    "test:projects-dashboard": "node --test src/api/projects-dashboard.test.js"
   },
   "copyright": "Copyright (c) 2026 BALABASE",
   "dependencies": {
