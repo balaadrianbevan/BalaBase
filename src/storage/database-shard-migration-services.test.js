@@ -78,6 +78,11 @@ function createOptions(directory) {
       "migration-history.sqlite"
     ),
 
+    executionCoordinatorDatabasePath: join(
+      directory,
+      "migration-execution.sqlite"
+    ),
+
     sourceShardId: "legacy-source",
 
     shards: [
