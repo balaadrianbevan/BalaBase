@@ -26,7 +26,10 @@ try {
   assert.throws(() => store.create({ projectId: "p", appId: "a", commitSha: "short" }), { code: "INVALID_COMMIT_SHA" });
   assert.throws(() => store.create({ projectId: "p", appId: "a", commitSha: "b".repeat(40), manifest: [] }), { code: "INVALID_DEPLOYMENT_MANIFEST" });
   assert.equal(store.checkConnection(), true);
-  store.close();
+  assert.equal(store.close(), true);
+  assert.equal(store.close(), false);
+  assert.equal(store.checkConnection(), false);
+  assert.throws(() => store.get("deploy-1"), { code: "STORE_CLOSED" });
   store = new SQLiteDeploymentLifecycleStore(path);
   assert.equal(store.get("deploy-1").status, "rolled_back");
   console.log("BalaBase deployment lifecycle store tests passed.");
