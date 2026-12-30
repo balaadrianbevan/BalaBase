@@ -65,7 +65,15 @@ async function calculateSHA256(path) {
   });
 }
 
-export async function verifySQLiteBackup(path) {
+const DEFAULT_REQUIRED_TABLES = Object.freeze(["database_collections", "database_records"]);
+
+export async function verifySQLiteBackup(path, options = {}) {
+  const requiredTables = options.requiredTables ?? DEFAULT_REQUIRED_TABLES;
+  if (!Array.isArray(requiredTables) ||
+      requiredTables.some(name => typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(name)) ||
+      new Set(requiredTables).size !== requiredTables.length) {
+    throw new TypeError("requiredTables must be a unique array of safe SQLite table names.");
+  }
   const file = validateFile(path);
 
   let database;
@@ -101,11 +109,6 @@ export async function verifySQLiteBackup(path) {
     const tableNames = tableRows.map(
       row => row.name
     );
-
-    const requiredTables = [
-      "database_collections",
-      "database_records"
-    ];
 
     const missingTables = requiredTables.filter(
       name => !tableNames.includes(name)
