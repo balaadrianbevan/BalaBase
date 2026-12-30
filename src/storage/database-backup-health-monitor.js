@@ -125,8 +125,7 @@ export class DatabaseBackupHealthMonitor {
         }
         checks.push({
           backupId: entry.id,
-          status: remoteBackupStatus === "failed" ? "failed" :
-            remoteBackupStatus === "unverified" ? "degraded" : "healthy",
+          status: remoteBackupStatus === "failed" ? "failed" : "healthy",
           sizeBytes: verification.sizeBytes,
           sha256: verification.sha256,
           integrityCheck: verification.integrityCheck,
@@ -170,6 +169,9 @@ export class DatabaseBackupHealthMonitor {
     ).length;
 
     const failedCount = checks.length - verifiedCount;
+    const remoteUnverifiedCount = checks.filter(
+      check => check.remoteBackupStatus === "unverified"
+    ).length;
 
     const stale =
       ageMs === null || ageMs > this.maxAgeMs;
@@ -178,7 +180,7 @@ export class DatabaseBackupHealthMonitor {
 
     if (entries.length === 0 || verifiedCount === 0) {
       status = "critical";
-    } else if (failedCount > 0 || stale) {
+    } else if (failedCount > 0 || stale || remoteUnverifiedCount > 0) {
       status = "degraded";
     }
 
@@ -188,6 +190,7 @@ export class DatabaseBackupHealthMonitor {
       backupCount: entries.length,
       verifiedCount,
       failedCount,
+      remoteUnverifiedCount,
       latestBackupAt,
       ageMs,
       stale,
