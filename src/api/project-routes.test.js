@@ -484,7 +484,7 @@ await test("Create a project API key with scoped permissions", async () => {
 
 await test("Read API key usage through the owner-only usage endpoint", async () => {
   const response = await send(handler, createRequest(
-    "/api/projects/project-1/api-keys/key-1/usage?since=0"
+    "/api/projects/project-1/api-keys/key-1/usage?since=0&limit=25"
   ));
   assert.equal(response.statusCode, 200);
   assert.equal(response.body.usage[0].request_count, 3);
