@@ -35,3 +35,13 @@ The application adapter cannot itself prove the bucket lock or IAM boundary. The
 ## Staging gate
 
 Do not point the existing Phase 1 Render service at Phase 2 code. Configure the adapters only in a separate Phase 2 staging service after its exact branch and deployment target are confirmed. Keep email verification enforcement disabled until a real sender domain and delivery test exist. Never place connection strings or keys in source control or CI variables that are printed.
+
+## Read-only R2 bucket-lock verification
+
+Run `npm run test:r2-bucket-lock-verifier` for mocked verifier tests. To inspect the actual bucket's lock configuration, provide these deployment environment values through the secret manager:
+
+- `BALABASE_R2_ACCOUNT_ID`
+- `BALABASE_R2_BUCKET`
+- `BALABASE_CLOUDFLARE_READ_TOKEN`: a Cloudflare API token restricted to read the R2 bucket lock configuration.
+
+Run `npm run phase2:r2-lock-check` for an informational check, or add `-- --strict` to fail closed unless an enabled rule covers `security-audit/anchors/`. The verifier performs only the Cloudflare API GET request for bucket lock rules. It does not create buckets, alter rules, or write/delete objects. It accepts an enabled indefinite rule, a positive age-based retention rule, or a future date-based retention rule whose prefix is the audit prefix or a parent prefix. A successful read verifies the configured rule only; it does not independently prove deletion resistance, token separation, operational monitoring, or retention behavior under adversarial tests.
