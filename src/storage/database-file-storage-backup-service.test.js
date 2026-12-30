@@ -78,28 +78,28 @@ function remoteStorage() {
   return storage;
 }
 
-test("creates a file snapshot from the exact verified metadata database backup", () => {
+test("creates a file snapshot from the exact verified metadata database backup", async () => {
   const f = fixture();
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
     });
     assert.equal(snapshot.success, true);
     assert.equal(snapshot.fileCount, 1);
-    assert.equal(f.service.verifySnapshot(snapshot.directoryPath).valid, true);
+    assert.equal(await f.service.verifySnapshot(snapshot.directoryPath).valid, true);
     assert.deepEqual(readFileSync(join(snapshot.directoryPath, f.storedName)), f.payload);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
 });
 
-test("fails closed when metadata references a missing or size-mismatched file", () => {
+test("fails closed when metadata references a missing or size-mismatched file", async () => {
   const f = fixture();
   try {
     rmSync(join(f.storagePath, f.storedName));
-    assert.throws(() => f.service.createSnapshot({
+    assert.throws(() => await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -109,13 +109,13 @@ test("fails closed when metadata references a missing or size-mismatched file", 
   }
 });
 
-test("restores verified file contents into a separate empty directory", () => {
+test("restores verified file contents into a separate empty directory", async () => {
   const f = fixture();
   const parent = join(f.root, "restore-targets");
   const destinationStoragePath = join(parent, "restored-files");
   mkdirSync(parent);
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -132,14 +132,14 @@ test("restores verified file contents into a separate empty directory", () => {
   }
 });
 
-test("refuses unsafe restore destinations and existing destinations", () => {
+test("refuses unsafe restore destinations and existing destinations", async () => {
   const f = fixture();
   const parent = join(f.root, "restore-targets");
   const destination = join(parent, "restored");
   mkdirSync(parent);
   mkdirSync(destination);
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -157,13 +157,13 @@ test("refuses unsafe restore destinations and existing destinations", () => {
   }
 });
 
-test("detects tampered payloads before restoring", () => {
+test("detects tampered payloads before restoring", async () => {
   const f = fixture();
   const parent = join(f.root, "restore-targets");
   const destination = join(parent, "restored");
   mkdirSync(parent);
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -183,7 +183,7 @@ test("uploads and reads back every remote payload and manifest", async () => {
   const f = fixture();
   const objectStorage = remoteStorage();
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -218,7 +218,7 @@ test("preserves a pre-existing remote manifest when conditional creation detects
   const f = fixture();
   const objectStorage = remoteStorage();
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -245,7 +245,7 @@ test("restores remote file payloads only when paired metadata backup matches", a
   const destinationStoragePath = join(parent, "restored-files");
   mkdirSync(parent);
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -281,7 +281,7 @@ test("cleans partially uploaded remote snapshot objects after a readback failure
     return result;
   };
   try {
-    const snapshot = f.service.createSnapshot({
+    const snapshot = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -300,13 +300,13 @@ test("prunes local and remote snapshots only when they are not retained", async 
   const f = fixture();
   const objectStorage = remoteStorage();
   try {
-    const first = f.service.createSnapshot({
+    const first = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
     });
     await f.service.uploadSnapshot({ objectStorage, directoryPath: first.directoryPath });
-    const second = f.service.createSnapshot({
+    const second = await f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
