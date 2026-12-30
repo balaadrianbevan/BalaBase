@@ -7,6 +7,7 @@ function createFixture(overrides = {}) {
   const calls = {
     backups: [],
     records: [],
+    remote: [],
     errors: []
   };
 
@@ -75,6 +76,23 @@ test("runs one backup and records it in the manifest", async () => {
     calls.records[0].backupPath,
     calls.backups[0].destinationPath
   );
+});
+
+test("publishes the verified manifest backup when a remote publisher is configured", async () => {
+  const { scheduler, calls } = createFixture({
+    remotePublisher: {
+      async publishBackup(options) {
+        calls.remote.push(options);
+        return { success: true, objectKey: "balabase/database-backups/test-backup-id.sqlite" };
+      }
+    }
+  });
+  const result = await scheduler.runOnce();
+  assert.equal(result.success, true);
+  assert.equal(result.remoteBackup.success, true);
+  assert.equal(calls.remote.length, 1);
+  assert.equal(calls.remote[0].backupId, "test-backup-id");
+  assert.equal(calls.remote[0].backupPath, calls.backups[0].destinationPath);
 });
 
 test("does not run when backup policy is disabled", async () => {
