@@ -618,12 +618,7 @@ test(
 
     assert.equal(
       calls.auditWrites.length,
-      1
-    );
-
-    assert.equal(
-      calls.auditWrites[0].decision,
-      "DENIED"
+      0
     );
   }
 );
@@ -779,8 +774,10 @@ test(
 
     assert.equal(
       calls.auditWrites.length,
-      0
+      1
     );
+
+    assert.equal(calls.auditWrites[0].decision, "DENIED");
   }
 );
 
@@ -893,7 +890,8 @@ test(
 
     assert.deepEqual(order, [
       "audit",
-      "reconcile"
+      "reconcile",
+      "audit"
     ]);
   }
 );
