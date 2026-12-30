@@ -153,6 +153,10 @@ const AI_USAGE_DATABASE_PATH =
   process.env.BALABASE_AI_USAGE_DATABASE_PATH ||
   "./data/balabase-ai-usage.sqlite";
 
+const AUTH_RATE_LIMIT_DATABASE_PATH =
+  process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
+  "./data/balabase-rate-limits.sqlite";
+
 const PROJECTS_PATH =
   process.env.BALABASE_PROJECTS_PATH ||
   "./data/balabase-projects.sqlite";
@@ -375,8 +379,7 @@ const postgresRateLimitPool = await loadPostgreSQLRateLimitPool({
 
 const authenticationRateLimitRuntime = await createAuthenticationRateLimiter({
   postgresPool: postgresRateLimitPool,
-  sqliteDatabasePath: process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
-    "./data/balabase-rate-limits.sqlite",
+  sqliteDatabasePath: AUTH_RATE_LIMIT_DATABASE_PATH,
   closePostgresPool: Boolean(postgresRateLimitPool)
 });
 
@@ -516,6 +519,9 @@ addDatabaseBackupTarget("file-metadata", FILES_DATABASE_PATH, rawFileStorage.dat
 addDatabaseBackupTarget("file-quotas", FILE_QUOTAS_DATABASE_PATH, fileStorageQuota.database);
 addDatabaseBackupTarget("migration-recovery-audit", MIGRATION_RECOVERY_AUDIT_PATH, migrationRecoveryAuditStore.database);
 addDatabaseBackupTarget("ai-usage", AI_USAGE_DATABASE_PATH, aiQuotaStore.db);
+if (authenticationRateLimitRuntime.provider === "sqlite") {
+  addDatabaseBackupTarget("authentication-rate-limits", AUTH_RATE_LIMIT_DATABASE_PATH, authenticationRateLimitRuntime.limiter.db);
+}
 
 const databaseBackupRuntime = await createDatabaseBackupSuiteRuntime({
   targets: databaseBackupTargets
