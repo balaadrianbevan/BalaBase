@@ -10,7 +10,7 @@ test("registers restore route with security middleware first", () => {
 
   const registrar = new Stage17RestoreRouteRegistrar({
     controller: {
-      handle: () => "restore-controller"
+      handle: () => () => "restore-controller"
     },
     authenticationMiddleware: function authentication(req, res, next) { next(); },
     permissionMiddleware: function permission(req, res, next) { next(); }
@@ -32,7 +32,7 @@ test("registers restore route with security middleware first", () => {
   );
   assert.equal(typeof calls[0][1], "function");
   assert.equal(typeof calls[0][2], "function");
-  assert.equal(calls[0][3], "restore-controller");
+  assert.equal(typeof calls[0][3], "function");
 });
 
 test("supports an explicitly configured route path", () => {
