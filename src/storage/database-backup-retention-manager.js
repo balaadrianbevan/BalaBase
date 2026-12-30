@@ -88,6 +88,12 @@ export class DatabaseBackupRetentionManager {
       }
     }
 
+    if (removeEntries.some(entry => entry.remoteBackup)) {
+      throw new Error(
+        "Remote backup objects must be deleted before pruning their manifest entries."
+      );
+    }
+
     const removedFiles = [];
     const missingFiles = [];
 
