@@ -91,6 +91,8 @@ import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
 import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
 import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
 import { createAiRoutes } from "./ai-routes.js";
+import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
+import { createFunctionJobRoutes } from "./function-job-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -438,6 +440,14 @@ const aiHandler = createAiRoutes({
   securityContextAuthenticator,
   allowedOrigin: ALLOWED_ORIGIN
 });
+const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
+const functionJobHandler = createFunctionJobRoutes({
+  queue: functionJobQueue,
+  securityContextAuthenticator,
+  projectAuthorization,
+  allowedOrigin: ALLOWED_ORIGIN
+});
+
 
 /*
  * DATABASE SHARD MIGRATION SERVICES
@@ -893,6 +903,12 @@ const server = createServer(
         return;
       }
 
+      // AUTHENTICATED PROJECT FUNCTION JOB API (queue only; no code execution)
+      if (pathname.startsWith("/api/functions/")) {
+        await functionJobHandler(request, response);
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -977,6 +993,11 @@ async function shutdown(signal) {
       [
         "AI usage store",
         () => aiQuotaStore.close()
+      ],
+
+      [
+        "Function job queue",
+        () => functionJobQueue.close()
       ],
 
       [
