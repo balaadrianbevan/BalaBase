@@ -209,7 +209,10 @@ function createEnvironment() {
 
   return {
     runner,
+    worker,
     coordinator,
+    executionStore,
+    heartbeat,
     executions,
     records,
     lock
@@ -249,7 +252,24 @@ test("does not execute delivery when ownership is unavailable", async () => {
 
   assert.equal(first.started, true);
 
-  const second = await environment.runner.runOnce();
+  const competingCoordinator =
+    new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
+      lock: environment.coordinator.lock,
+      executionStore: environment.executionStore,
+      heartbeat: environment.heartbeat,
+      authorizationAdapter: {
+        async authorize() {
+          return { authorized: true, authorizationId: "stage-16-competing-auth" };
+        }
+      }
+    });
+  const competingRunner =
+    new DatabaseRestoreRecoveryNotificationWorkerRunner({
+      worker: environment.worker,
+      coordinator: competingCoordinator
+    });
+
+  const second = await competingRunner.runOnce();
 
   assert.equal(second.started, false);
   assert.equal(
