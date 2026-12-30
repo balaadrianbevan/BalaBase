@@ -61,3 +61,15 @@ test("does not follow symlinked object files when reading or describing objects"
     await rm(outside, { recursive: true, force: true });
   }
 });
+
+test("returns a deterministic lexical subset when listing is bounded", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-object-order-"));
+  const store = new LocalObjectStorageAdapter({ directory });
+  try {
+    for (const key of ["zeta/file", "alpha/file", "middle/file"]) {
+      await store.putObject({ key, body: Buffer.from(key) });
+    }
+    const listed = await store.listObjects({ limit: 2 });
+    assert.deepEqual(listed.map(item => item.key), ["alpha/file", "middle/file"]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
