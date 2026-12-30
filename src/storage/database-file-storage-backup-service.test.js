@@ -88,7 +88,7 @@ test("creates a file snapshot from the exact verified metadata database backup",
     });
     assert.equal(snapshot.success, true);
     assert.equal(snapshot.fileCount, 1);
-    assert.equal(await f.service.verifySnapshot(snapshot.directoryPath).valid, true);
+    assert.equal((await f.service.verifySnapshot(snapshot.directoryPath)).valid, true);
     assert.deepEqual(readFileSync(join(snapshot.directoryPath, f.storedName)), f.payload);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
@@ -99,7 +99,7 @@ test("fails closed when metadata references a missing or size-mismatched file", 
   const f = fixture();
   try {
     rmSync(join(f.storagePath, f.storedName));
-    assert.throws(() => await f.service.createSnapshot({
+    await assert.rejects(f.service.createSnapshot({
       databaseBackupPath: f.databaseBackupPath,
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
@@ -120,7 +120,7 @@ test("restores verified file contents into a separate empty directory", async ()
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
     });
-    const result = f.service.restoreSnapshot({
+    const result = await f.service.restoreSnapshot({
       snapshotDirectory: snapshot.directoryPath,
       destinationStoragePath
     });
@@ -144,7 +144,7 @@ test("refuses unsafe restore destinations and existing destinations", async () =
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
     });
-    assert.throws(() => f.service.restoreSnapshot({
+    await assert.rejects(f.service.restoreSnapshot({
       snapshotDirectory: snapshot.directoryPath,
       destinationStoragePath: f.storagePath
     }), /separate from source storage/);
