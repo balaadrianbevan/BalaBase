@@ -50,7 +50,13 @@ function fixture() {
     new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock,
       executionStore,
-      heartbeat
+      heartbeat,
+      authorizationAdapter: {
+        authorize: async () => ({
+          authorized: true,
+          authorizationId: "test-worker-authorization"
+        })
+      }
     });
 
   return {
@@ -94,7 +100,13 @@ test("rejects a second coordinator while lock is held", () => {
         filePath: join(f.directory, "worker.lock")
       }),
       executionStore: f.executionStore,
-      heartbeat: f.heartbeat
+      heartbeat: f.heartbeat,
+      authorizationAdapter: {
+        authorize: async () => ({
+          authorized: true,
+          authorizationId: "test-worker-authorization"
+        })
+      }
     });
 
     assert.equal(first.started, true);
