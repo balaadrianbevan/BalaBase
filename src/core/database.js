@@ -79,6 +79,15 @@ export class BalaBaseDatabase {
     return transaction.result;
   }
 
+  getCommittedWriteWatermark() {
+    if (typeof this.storage.getCommittedWriteWatermark !== "function") return null;
+    const watermark = this.storage.getCommittedWriteWatermark();
+    return {
+      sequence: watermark.sequence,
+      committedAt: watermark.committedAt
+    };
+  }
+
   getWriteTransactionStats() {
     if (!this.writeCoordinator) {
       return null;
