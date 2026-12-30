@@ -497,6 +497,22 @@ await test("Reject malformed API key usage query", async () => {
   assert.equal(response.statusCode, 400);
 });
 
+await test("Reject duplicate API key usage query parameters", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1/usage?since=0&since=1"
+  ));
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.body.code, "INVALID_USAGE_QUERY");
+});
+
+await test("Reject unsupported API key usage query parameters", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1/usage?since=0&userId=user-1"
+  ));
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.body.code, "INVALID_USAGE_QUERY");
+});
+
 await test("Revoke a project API key", async () => {
   const response = await send(handler, createRequest(
     "/api/projects/project-1/api-keys/key-1", "DELETE"
