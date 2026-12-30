@@ -368,9 +368,6 @@ export function createDatabaseRoutes(options = {}) {
         if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
           throw new DatabaseRouteError("Project not found.", 404, "PROJECT_NOT_FOUND");
         }
-        apiKeys.recordUsage?.({
-          keyId: verifiedKey.keyId, projectId, method, route: url.pathname
-        });
         access = { authorized: true, ownerId: project.owner_user_id, projectId };
       }
 
