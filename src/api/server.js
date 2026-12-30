@@ -24,6 +24,7 @@
 
 import { createServer } from "node:http";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
+import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
 
 import {
@@ -522,7 +523,33 @@ const server = createServer(
         return;
       }
 
-      const pathname = requestURL.pathname;
+      let pathname = requestURL.pathname;
+
+      // Versioned public paths reuse the existing trusted route handlers.
+      // Authentication, rate limiting and project authorization therefore
+      // remain enforced by the same underlying route implementations.
+      if (pathname.startsWith("/api/v")) {
+        try {
+          const versionedRequest = resolveVersionedApiRequest(
+            pathname,
+            requestURL.search
+          );
+          if (versionedRequest) {
+            pathname = versionedRequest.pathname;
+            request.url = versionedRequest.requestUrl;
+          }
+        } catch (error) {
+          const unsupported = error?.code === "UNSUPPORTED_API_VERSION";
+          sendJSON(response, unsupported ? 404 : 400, {
+            success: false,
+            error: unsupported
+              ? "The requested API version is not supported."
+              : "The versioned API request is invalid.",
+            code: error?.code || "INVALID_API_VERSION"
+          });
+          return;
+        }
+      }
 
       // HEALTH CHECK
 
