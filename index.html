@@ -54,7 +54,7 @@ registerButton.addEventListener("click",async()=>{if(currentUser){showMessage("A
 async function loadCurrentUser(){const result=await apiRequest("/api/auth/me");if(!result.user)throw new Error("BalaBase did not return an authenticated account.");currentUser=result.user}
 function formatDate(value){if(!value)return "Not available";const date=new Date(value);if(Number.isNaN(date.getTime()))return "Not available";return date.toLocaleDateString("en-UG",{year:"numeric",month:"long",day:"numeric"})}
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,character=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character])}
-const modules={projects:{icon:"▦",title:"Projects",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"API Management",description:"Create API endpoints and connect applications."},ai:{icon:"✧",title:"BalaBase AI Studio",description:"Build AI applications using connected models."},hosting:{icon:"◎",title:"Hosting",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
+const modules={projects:{icon:"▦",title:"Projects",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"API Management",description:"Manage project API keys, permissions and request usage."},ai:{icon:"✧",title:"BalaBase AI Studio",description:"Build AI applications using connected models."},hosting:{icon:"◎",title:"Hosting",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
 function renderOverview(){const user=currentUser||{};pageContent.innerHTML=`
 <h1 class="welcome">Welcome to BalaBase</h1><div class="subtext">Your developer workspace. Build with wisdom.</div>
 <div class="section"><div class="section-title">Platform Overview</div><div class="cards">
@@ -263,10 +263,90 @@ async function renderRealtime(){
  disconnect.addEventListener("click",close);
  document.getElementById("rtPublishForm").addEventListener("submit",async event=>{event.preventDefault();try{const payload=JSON.parse(document.getElementById("rtPayload").value);const result=await apiRequest(eventPath(),{method:"POST",body:{type:"message",payload}});message.textContent="Event accepted. Delivered to "+(result.delivered??0)+" active subscriber(s)."}catch(error){message.textContent=readableError(error)}});
 }
+
+async function renderApiManagement(){
+ pageContent.innerHTML =
+  "<h1 class=\"welcome\">API Management</h1>" +
+  "<div class=\"subtext\">Create project-scoped API credentials, control permissions and inspect recorded API usage.</div>" +
+  "<section class=\"panel-message\" style=\"max-width:1000px\">" +
+  "<label for=\"apiProject\">Project</label><select id=\"apiProject\" style=\"width:100%;padding:12px;margin:8px 0;background:#101827;color:inherit;border:1px solid #526174;border-radius:8px\"></select>" +
+  "<div style=\"display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:16px\">" +
+  "<div><h3>Create API key</h3><form id=\"apiKeyForm\" style=\"display:grid;gap:8px\">" +
+  "<label for=\"apiKeyName\">Key name</label><input id=\"apiKeyName\" maxlength=\"80\" required placeholder=\"Production backend\">" +
+  "<div id=\"apiKeyScopes\" style=\"display:grid;gap:7px\"></div><button class=\"primary\" id=\"apiKeyCreate\" type=\"submit\">Create API key</button></form>" +
+  "<div id=\"apiKeySecret\" hidden style=\"margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:8px\"><strong>Copy this key now. It will not be shown again.</strong><textarea id=\"apiKeyToken\" rows=\"3\" readonly style=\"width:100%;margin-top:8px;background:#101827;color:inherit;overflow-wrap:anywhere\"></textarea><button class=\"secondary\" id=\"apiKeyCopy\" type=\"button\">Copy key</button></div></div>" +
+  "<div><h3>Credential safety</h3><p>Only project owners can create, view or revoke keys. Tokens are displayed once; BalaBase stores only their SHA-256 hashes. Give each key only the scopes it needs.</p><p id=\"apiKeyMessage\" role=\"status\" aria-live=\"polite\"></p></div></div>" +
+  "<div class=\"section-title\" style=\"margin-top:22px\">Project API keys</div><div id=\"apiKeyList\" class=\"cards\">Select a project to load API keys.</div>" +
+  "<div class=\"section-title\" style=\"margin-top:22px\">Request usage</div><div id=\"apiKeyUsage\" class=\"panel-message\" style=\"margin-top:0\">Choose Usage on a key to inspect recorded request counts by day, method and route.</div></section>";
+ const project=document.getElementById("apiProject");
+ const message=document.getElementById("apiKeyMessage");
+ const list=document.getElementById("apiKeyList");
+ const usage=document.getElementById("apiKeyUsage");
+ const secret=document.getElementById("apiKeySecret");
+ const tokenField=document.getElementById("apiKeyToken");
+ const scopes=["database:read","database:write","storage:read","storage:write","realtime:subscribe","realtime:publish","functions:read","functions:invoke"];
+ document.getElementById("apiKeyScopes").innerHTML=scopes.map(scope=>"<label style=\"display:flex;gap:8px;align-items:center;font-size:13px\"><input type=\"checkbox\" name=\"apiScope\" value=\""+scope+"\">"+scope+"</label>").join("");
+ const endpoint=()=>"/api/projects/"+encodeURIComponent(project.value)+"/api-keys";
+ async function loadKeys(){
+  if(!project.value){list.textContent="Select a project to load API keys.";return}
+  list.textContent="Loading API keys…";
+  try{
+   const result=await apiRequest(endpoint());
+   const keys=Array.isArray(result.keys)?result.keys:[];
+   if(!keys.length){list.textContent="No API keys have been created for this project.";return}
+   list.innerHTML=keys.map(key=>{
+    const active=key.revoked_at===null;
+    const keyScopes=Array.isArray(key.scopes)?key.scopes.join(", "):"";
+    return "<article class=\"card\"><h3>"+escapeHTML(key.name)+"</h3><p>"+escapeHTML(key.token_prefix)+"…</p><p>"+escapeHTML(keyScopes)+"</p><p>"+(active?"Active":"Revoked")+" · Last used: "+escapeHTML(key.last_used_at?new Date(key.last_used_at).toLocaleString():"Never")+"</p><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"secondary\" type=\"button\" data-api-usage=\""+escapeHTML(key.id)+"\">Usage</button>"+(active?"<button class=\"secondary\" type=\"button\" data-api-revoke=\""+escapeHTML(key.id)+"\">Revoke</button>":"")+"</div></article>";
+   }).join("");
+   list.querySelectorAll("[data-api-usage]").forEach(button=>button.addEventListener("click",()=>loadUsage(button.dataset.apiUsage)));
+   list.querySelectorAll("[data-api-revoke]").forEach(button=>button.addEventListener("click",async()=>{
+    if(!window.confirm("Revoke this API key? Applications using it will lose access."))return;
+    button.disabled=true;
+    try{await apiRequest(endpoint()+"/"+encodeURIComponent(button.dataset.apiRevoke),{method:"DELETE"});message.textContent="API key revoked.";await loadKeys()}
+    catch(error){message.textContent=readableError(error);button.disabled=false}
+   }));
+  }catch(error){list.textContent=readableError(error)}
+ }
+ async function loadUsage(keyId){
+  usage.textContent="Loading API usage…";
+  try{
+   const result=await apiRequest(endpoint()+"/"+encodeURIComponent(keyId)+"/usage?limit=200");
+   const rows=Array.isArray(result.usage)?result.usage:[];
+   if(!rows.length){usage.textContent="No recorded API requests are available for this key yet.";return}
+   usage.innerHTML="<div style=\"overflow:auto\"><table style=\"width:100%;border-collapse:collapse;text-align:left\"><thead><tr><th>Day</th><th>Method</th><th>Route</th><th>Requests</th></tr></thead><tbody>"+rows.map(row=>"<tr><td>"+escapeHTML(row.day)+"</td><td>"+escapeHTML(row.method)+"</td><td style=\"overflow-wrap:anywhere\">"+escapeHTML(row.route)+"</td><td>"+escapeHTML(row.request_count)+"</td></tr>").join("")+"</tbody></table></div>";
+  }catch(error){usage.textContent=readableError(error)}
+ }
+ try{await loadProjectOptions(project);await loadKeys()}
+ catch(error){message.textContent=readableError(error)}
+ project.addEventListener("change",()=>{secret.hidden=true;tokenField.value="";usage.textContent="Choose Usage on a key to inspect recorded request counts by day, method and route.";loadKeys()});
+ document.getElementById("apiKeyForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const selected=[...document.querySelectorAll("input[name=\"apiScope\"]:checked")].map(input=>input.value);
+  const name=document.getElementById("apiKeyName").value.trim();
+  if(!project.value){message.textContent="Select a project first.";return}
+  if(!selected.length){message.textContent="Select at least one permission scope.";return}
+  const button=document.getElementById("apiKeyCreate");button.disabled=true;message.textContent="Creating a project-scoped API key…";
+  try{
+   const result=await apiRequest(endpoint(),{method:"POST",body:{name,scopes:selected}});
+   if(typeof result.token!=="string"||!result.token.startsWith("bb_live_"))throw new Error("BalaBase did not return a valid one-time API key.");
+   tokenField.value=result.token;secret.hidden=false;message.textContent="API key created. Copy the token now; it cannot be retrieved later.";
+   document.getElementById("apiKeyName").value="";
+   document.querySelectorAll("input[name=\"apiScope\"]").forEach(input=>{input.checked=false});
+   await loadKeys();
+  }catch(error){message.textContent=readableError(error)}
+  finally{button.disabled=false}
+ });
+ document.getElementById("apiKeyCopy").addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText(tokenField.value);message.textContent="API key copied."}
+  catch{tokenField.focus();tokenField.select();message.textContent="Clipboard access is unavailable. Select and copy the key manually."}
+ });
+}
+
 function renderModule(key){const item=modules[key];if(!item)return renderOverview();pageContent.innerHTML=`<h1 class="welcome">${item.title}</h1><div class="subtext">BalaBase Developer Platform</div><div class="panel-message"><div style="font-size:35px">${item.icon}</div><h2>${item.title}</h2><p>${item.description}</p><span class="module-status">Module under development</span><p>This section is part of the BalaBase development roadmap. Its production functionality will be enabled as the corresponding backend services are completed.</p><button class="secondary" id="backButton">Back to Overview</button></div>`;document.getElementById("backButton").addEventListener("click",()=>openPage("overview"))}
 
 function updateNavigation(page){document.querySelectorAll(".nav-button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===page))}
-function showPage(page){if(realtimeSource){realtimeSource.close();realtimeSource=null}currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="ai")renderAiStudio();else if(page==="database")renderDatabase();else if(page==="storage")renderStorage();else if(page==="realtime")renderRealtime();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
+function showPage(page){if(realtimeSource){realtimeSource.close();realtimeSource=null}currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="ai")renderAiStudio();else if(page==="database")renderDatabase();else if(page==="storage")renderStorage();else if(page==="realtime")renderRealtime();else if(page==="apis")renderApiManagement();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
 function openPage(page){if(!modules[page]&&page!=="overview")return;if(page===currentPage){showPage(page);return}pageHistory.push(currentPage);history.pushState({balaBase:true,page},"",location.pathname+location.search+"#"+page);showPage(page)}
 function startBackNavigation(){pageHistory=[];historyReady=true;history.replaceState({balaBase:true,guard:true,page:"overview"},"",location.pathname+location.search+"#overview");history.pushState({balaBase:true,page:"overview"},"",location.pathname+location.search+"#overview");showPage("overview")}
 function showDashboard(){loginScreen.classList.add("hidden");dashboard.classList.remove("hidden");startBackNavigation()}
