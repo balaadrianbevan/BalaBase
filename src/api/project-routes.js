@@ -452,16 +452,6 @@ export function createProjectRoutes(options = {}) {
           sendJSON(response, 201, { success: true, ...created });
           return;
         }
-        if (method === "GET" && keyId && apiKeyMatch[3] === "usage") {
-          const sinceParam = url.searchParams.get("since");
-          const since = sinceParam === null ? 0 : Number(sinceParam);
-          if (!Number.isSafeInteger(since) || since < 0) {
-            throw new ProjectRouteError("Invalid usage start time.", 400, "INVALID_USAGE_QUERY");
-          }
-          const usage = await apiKeys.usage({ securityContext, projectId: apiProjectId, keyId, since });
-          sendJSON(response, 200, { success: true, usage });
-          return;
-        }
         if (method === "DELETE" && keyId && !apiKeyMatch[3]) {
           const result = await apiKeys.revoke({ securityContext, projectId: apiProjectId, keyId });
           sendJSON(response, 200, result);
