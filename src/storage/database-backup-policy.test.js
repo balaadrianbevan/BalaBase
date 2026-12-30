@@ -10,6 +10,7 @@ test("creates a valid default backup policy", () => {
   const policy = new DatabaseBackupPolicy(validOptions);
 
   assert.equal(policy.enabled, true);
+  assert.equal(policy.remoteRequired, false);
   assert.equal(policy.intervalMs, 86400000);
   assert.equal(policy.keepLast, 10);
   assert.equal(policy.maxAgeDays, 30);
@@ -26,6 +27,7 @@ test("supports custom backup policy settings", () => {
   const policy = new DatabaseBackupPolicy({
     ...validOptions,
     enabled: false,
+    remoteRequired: true,
     intervalMs: 3600000,
     keepLast: 5,
     maxAgeDays: 14,
@@ -33,6 +35,7 @@ test("supports custom backup policy settings", () => {
   });
 
   assert.equal(policy.enabled, false);
+  assert.equal(policy.remoteRequired, true);
   assert.equal(policy.intervalMs, 3600000);
   assert.equal(policy.keepLast, 5);
   assert.equal(policy.maxAgeDays, 14);
@@ -89,7 +92,14 @@ test("returns a serializable policy snapshot", () => {
   const snapshot = policy.toJSON();
 
   assert.equal(snapshot.enabled, true);
+  assert.equal(snapshot.remoteRequired, false);
   assert.equal(snapshot.keepLast, 10);
   assert.equal(typeof snapshot.backupDirectory, "string");
   assert.equal(Object.isFrozen(policy), true);
+});
+
+test("rejects invalid remote backup requirement flags", () => {
+  assert.throws(() => new DatabaseBackupPolicy({
+    ...validOptions, remoteRequired: "yes"
+  }), /remoteRequired/);
 });
