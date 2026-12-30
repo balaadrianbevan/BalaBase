@@ -176,7 +176,7 @@ async function renderProjects(){
             <input name="name" maxlength="100" required value="${escapeHTML(project.name||"")}" aria-label="New project name" style="width:100%;padding:10px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
             <button class="secondary" type="submit">Save name</button>
           </form>
-          <button class="secondary" type="button" data-open-ai style="margin-top:10px">Use in AI Studio</button>
+          <button class="secondary" type="button" data-open-ai style="margin-top:10px">Open AI Studio</button>
         </article>`).join("");
       list.querySelectorAll(".project-rename-form").forEach(form=>form.addEventListener("submit",async event=>{
         event.preventDefault();
