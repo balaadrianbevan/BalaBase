@@ -124,6 +124,7 @@ test("lists within configured prefix and deletes objects", async () => {
 
 test("validates bucket, key, content and connection", async () => {
   assert.throws(() => new S3CompatibleObjectStorageAdapter({ client, commands, bucket: "BadBucket" }), TypeError);
+  assert.throws(() => new S3CompatibleObjectStorageAdapter({ client, commands, bucket: "balabase-test-bucket", capabilities: { immutableRetention: true } }), /does not yet implement/);
   await assert.rejects(() => adapter.putObject({ key: "../escape", body: Buffer.from("x") }), { code: "INVALID_OBJECT_KEY" });
   assert.equal((await adapter.checkConnection()).connected, true);
 });
