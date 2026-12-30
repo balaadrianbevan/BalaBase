@@ -62,9 +62,9 @@ export class SQLiteAiQuotaStore {
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const existing = this.db.prepare("SELECT project_id, period_start FROM ai_usage_events WHERE request_id = ?").get(request);
+      const existing = this.db.prepare("SELECT project_id, period_start, input_chars FROM ai_usage_events WHERE request_id = ?").get(request);
       if (existing) {
-        if (existing.project_id !== project || existing.period_start !== period) {
+        if (existing.project_id !== project || existing.period_start !== period || existing.input_chars !== input) {
           throw new AiQuotaStoreError("Request ID is already assigned to another project or period.", "AI_USAGE_IDEMPOTENCY_CONFLICT");
         }
         const usage = this.getUsage(project, period);
@@ -72,6 +72,10 @@ export class SQLiteAiQuotaStore {
         return { allowed: true, duplicate: true, usage };
       }
       const current = this.getUsage(project, period);
+      if (!Number.isSafeInteger(current.requests + 1) ||
+          !Number.isSafeInteger(current.inputChars + input)) {
+        throw new AiQuotaStoreError("AI input usage counter overflow.", "AI_USAGE_OVERFLOW");
+      }
       if (current.requests + 1 > limit) {
         this.db.exec("COMMIT");
         return { allowed: false, duplicate: false, reason: "QUOTA_EXCEEDED", usage: current };
