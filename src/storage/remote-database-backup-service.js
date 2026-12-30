@@ -115,10 +115,10 @@ export class RemoteDatabaseBackupService {
   }
 
   async restoreBackup({ objectKey, destinationPath, expectedSHA256, confirmOfflineRestore = false, overwrite = false } = {}) {
+    if (confirmOfflineRestore !== true) throw new RemoteDatabaseBackupError("Offline restore confirmation is required.", "OFFLINE_CONFIRMATION_REQUIRED");
     const key = normalizeObjectKey(objectKey);
     if (!key.startsWith(`${this.keyPrefix}/`)) throw new RemoteDatabaseBackupError("Remote backup key is outside the configured backup prefix.", "INVALID_REMOTE_BACKUP_KEY");
     if (typeof destinationPath !== "string" || !destinationPath.trim()) throw new TypeError("A restore destination path is required.");
-    if (confirmOfflineRestore !== true) throw new RemoteDatabaseBackupError("Offline restore confirmation is required.", "OFFLINE_CONFIRMATION_REQUIRED");
     const expected = validSha(expectedSHA256);
     const temporaryDirectory = await mkdtemp(join(tmpdir(), "balabase-remote-restore-"));
     const localBackupPath = join(temporaryDirectory, "remote-backup.sqlite");
