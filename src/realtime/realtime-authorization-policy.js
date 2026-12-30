@@ -31,15 +31,23 @@ export class RealtimeAuthorizationPolicy {
     return topic;
   }
 
+  validateProjectId(projectId) {
+    if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) {
+      throw new RealtimeAuthorizationError("Realtime project ID is invalid.", "INVALID_REALTIME_PROJECT");
+    }
+    return projectId.trim();
+  }
+
   async authorizeSubscribe({ securityContext, projectId, topic } = {}) {
     const cleanTopic = this.validateTopic(topic);
+    const cleanProjectId = this.validateProjectId(projectId);
     try {
       const access = await this.projectAuthorization.authorize({
         securityContext,
-        projectId,
+        projectId: cleanProjectId,
         permission: PERMISSIONS.REALTIME_SUBSCRIBE
       });
-      return Object.freeze({ allowed: true, action: "subscribe", topic: cleanTopic, projectId, access });
+      return Object.freeze({ allowed: true, action: "subscribe", topic: cleanTopic, projectId: cleanProjectId, access });
     } catch {
       throw new RealtimeAuthorizationError("Realtime subscription is not authorized.");
     }
@@ -47,13 +55,14 @@ export class RealtimeAuthorizationPolicy {
 
   async authorizePublish({ securityContext, projectId, topic } = {}) {
     const cleanTopic = this.validateTopic(topic);
+    const cleanProjectId = this.validateProjectId(projectId);
     try {
       const access = await this.projectAuthorization.authorize({
         securityContext,
-        projectId,
+        projectId: cleanProjectId,
         permission: PERMISSIONS.REALTIME_PUBLISH
       });
-      return Object.freeze({ allowed: true, action: "publish", topic: cleanTopic, projectId, access });
+      return Object.freeze({ allowed: true, action: "publish", topic: cleanTopic, projectId: cleanProjectId, access });
     } catch {
       throw new RealtimeAuthorizationError("Realtime publishing is not authorized.");
     }
