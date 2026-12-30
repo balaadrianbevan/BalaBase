@@ -70,7 +70,7 @@ async function readBody(request) {
 }
 
 export function createFunctionJobRoutes({
-  queue, securityContextAuthenticator, projectAuthorization, allowedOrigin
+  queue, securityContextAuthenticator, projectAuthorization, allowedOrigin, apiKeys
 } = {}) {
   if (!queue || typeof queue.enqueue !== "function" ||
       typeof queue.listProject !== "function" ||
@@ -98,41 +98,73 @@ export function createFunctionJobRoutes({
         sendJSON(response, 403, { success: false, error: "Request origin is not allowed.", code: "ORIGIN_NOT_ALLOWED" });
         return;
       }
-      const token = sessionToken(request);
-      if (!token) {
-        sendJSON(response, 401, { success: false, error: "Authentication required.", code: "UNAUTHENTICATED" });
-        return;
-      }
-      let securityContext;
-      try { securityContext = await securityContextAuthenticator.authenticateSession(token); }
-      catch (error) {
-        const unavailable = error?.status === 503;
-        sendJSON(response, unavailable ? 503 : 401, {
-          success: false,
-          error: unavailable ? "Authentication is temporarily unavailable." : "Invalid or expired session.",
-          code: unavailable ? "AUTHENTICATION_UNAVAILABLE" : "UNAUTHENTICATED"
-        });
-        return;
-      }
-      if (!securityContext || typeof securityContext !== "object") {
-        sendJSON(response, 401, { success: false, error: "Invalid or expired session.", code: "UNAUTHENTICATED" });
-        return;
-      }
       const permission = request.method === "POST"
         ? PERMISSIONS.FUNCTION_INVOKE
         : PERMISSIONS.FUNCTION_READ;
-      let access;
-      try {
-        access = await projectAuthorization.requireAccess({
-          securityContext, projectId, permission
-        });
-      } catch {
-        sendJSON(response, 403, { success: false, error: "Function access is not authorized.", code: "FUNCTION_ACCESS_DENIED" });
+      const requiredScope = request.method === "POST"
+        ? "functions:invoke"
+        : "functions:read";
+      const token = sessionToken(request);
+      const authorizationHeader = request.headers.authorization || "";
+      const bearerMatch = typeof authorizationHeader === "string"
+        ? /^Bearer ([A-Za-z0-9._~-]+)$/.exec(authorizationHeader)
+        : null;
+      let securityContext = null;
+      let apiKeyAccess = null;
+      if (token) {
+        try { securityContext = await securityContextAuthenticator.authenticateSession(token); }
+        catch (error) {
+          const unavailable = error?.status === 503;
+          sendJSON(response, unavailable ? 503 : 401, {
+            success: false,
+            error: unavailable ? "Authentication is temporarily unavailable." : "Invalid or expired session.",
+            code: unavailable ? "AUTHENTICATION_UNAVAILABLE" : "UNAUTHENTICATED"
+          });
+          return;
+        }
+        if (!securityContext || typeof securityContext !== "object") {
+          sendJSON(response, 401, { success: false, error: "Invalid or expired session.", code: "UNAUTHENTICATED" });
+          return;
+        }
+      } else if (bearerMatch && apiKeys) {
+        const verified = apiKeys.verify(bearerMatch[1], { projectId, requiredScope });
+        if (!verified) {
+          sendJSON(response, 401, { success: false, error: "Invalid, expired, revoked, or insufficient API key.", code: "INVALID_API_KEY" });
+          return;
+        }
+        const projectStore = projectAuthorization.projectStore;
+        if (!projectStore || typeof projectStore.getProject !== "function") {
+          sendJSON(response, 503, { success: false, error: "Project ownership could not be verified.", code: "PROJECT_LOOKUP_UNAVAILABLE" });
+          return;
+        }
+        const project = await projectStore.getProject(projectId);
+        if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
+          sendJSON(response, 404, { success: false, error: "Project not found.", code: "PROJECT_NOT_FOUND" });
+          return;
+        }
+        apiKeyAccess = { ...verified, ownerId: project.owner_user_id };
+      } else {
+        sendJSON(response, 401, { success: false, error: "Authentication required.", code: "UNAUTHENTICATED" });
         return;
       }
-      if (access?.authorized !== true || typeof access.userId !== "string" || !access.userId) {
-        sendJSON(response, 403, { success: false, error: "Function access could not be verified.", code: "FUNCTION_ACCESS_DENIED" });
-        return;
+      let access;
+      if (securityContext) {
+        try {
+          access = await projectAuthorization.requireAccess({ securityContext, projectId, permission });
+        } catch {
+          sendJSON(response, 403, { success: false, error: "Function access is not authorized.", code: "FUNCTION_ACCESS_DENIED" });
+          return;
+        }
+        if (access?.authorized !== true || typeof access.userId !== "string" || !access.userId) {
+          sendJSON(response, 403, { success: false, error: "Function access could not be verified.", code: "FUNCTION_ACCESS_DENIED" });
+          return;
+        }
+      } else {
+        access = { authorized: true, ownerId: apiKeyAccess.ownerId };
+        apiKeys.recordUsage?.({
+          keyId: apiKeyAccess.keyId, projectId,
+          method: request.method, route: url.pathname
+        });
       }
 
       if (request.method === "GET") {
