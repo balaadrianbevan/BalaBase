@@ -18,8 +18,10 @@ export function discoverTestFiles(root = process.cwd()) {
     for (const entry of entries) {
       if (entry.name === "node_modules" || entry.name === ".git") continue;
       const fullPath = join(directory, entry.name);
-      if (entry.isDirectory()) visit(fullPath);
-      else if (entry.isFile() && entry.name.endsWith(".test.js")) {
+      // Test-named directories are fixtures, not executable test files.
+      if (entry.isDirectory()) {
+        if (!entry.name.endsWith(".test.js")) visit(fullPath);
+      } else if (entry.isFile() && entry.name.endsWith(".test.js")) {
         files.push(relative(root, fullPath));
       }
     }
