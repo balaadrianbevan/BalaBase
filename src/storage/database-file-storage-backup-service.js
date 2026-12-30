@@ -129,8 +129,13 @@ export class DatabaseFileStorageBackupService {
     if (!inside(this.backupDirectory, databaseBackupPath)) throw new Error("Metadata database backup is outside the configured backup directory.");
     regularFile(databaseBackupPath, "Metadata database backup");
     const databaseVerification = verifySQLiteBackup(databaseBackupPath, { requiredTables: ["stored_files"] });
-    if (!databaseVerification.valid || databaseVerification.sha256 !== options.databaseBackupSha256) {
-      throw new Error("Metadata database backup failed integrity or fingerprint verification.");
+    if (!databaseVerification.valid) {
+      throw new Error("Metadata database backup failed SQLite integrity verification.");
+    }
+    if (typeof options.databaseBackupSha256 !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(options.databaseBackupSha256) ||
+        databaseVerification.sha256.toLowerCase() !== options.databaseBackupSha256.toLowerCase()) {
+      throw new Error("Metadata database backup fingerprint does not match the verified manifest entry.");
     }
 
     regularDirectory(this.storagePath, "File storage root", true);
