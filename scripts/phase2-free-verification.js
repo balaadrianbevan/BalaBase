@@ -7,13 +7,17 @@ const testFiles = [
   "src/security/mfa-store.test.js",
   "src/security/mfa-service.test.js",
   "src/security/mfa-keyring.test.js",
+  "src/security/mfa-keyring-backup.test.js",
   "src/api/postgresql-host-pool.test.js",
   "src/security/postgresql-rate-limiter.integration.test.js",
   "src/security/r2-immutable-audit-store.test.js",
+  "src/security/r2-audit-access-policy.test.js",
   "src/security/r2-bucket-lock-verifier.test.js",
   "scripts/phase2-r2-lock-check.test.js",
   "src/security/authentication-system-restore-integration.test.js",
-  "scripts/deployment-smoke-check.test.js"
+  "scripts/deployment-smoke-check.test.js",
+  "scripts/authenticated-staging-e2e.test.js",
+  "scripts/phase2-security-review-package.test.js"
 ];
 
 console.log("BalaBase Phase 2 — free/local verification suite");
