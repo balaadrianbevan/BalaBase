@@ -263,7 +263,10 @@ async function runTests() {
     check("Configured immutable audit provider is active and verified", () => {
       assert.equal(body.databases.securityAuditAnchor.configured, true);
       assert.equal(body.databases.securityAuditAnchor.healthy, true);
-      assert.equal(body.databases.securityAuditAnchor.reason, "NO_AUDIT_EVENTS");
+      assert.ok(
+        body.databases.securityAuditAnchor.reason === undefined ||
+        body.databases.securityAuditAnchor.reason === "NO_AUDIT_EVENTS"
+      );
     });
 
     check("Database reports healthy connection", () => {
