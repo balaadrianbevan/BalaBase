@@ -351,6 +351,29 @@ async function runTests() {
     assert.equal(response.body.records.length, 1);
   });
 
+  await test("Reject duplicate database list query parameters", async () => {
+    const response = await send(
+      handler,
+      createRequest(
+        "/api/database/projects/project-1/collections/collection-1/records?limit=10&limit=20"
+      )
+    );
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_QUERY");
+  });
+
+  await test("Reject oversized database search text", async () => {
+    const search = "x".repeat(257);
+    const response = await send(
+      handler,
+      createRequest(
+        `/api/database/projects/project-1/collections/collection-1/records?search=${search}`
+      )
+    );
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_SEARCH");
+  });
+
   await test("Create record", async () => {
     const response = await send(
       handler,
