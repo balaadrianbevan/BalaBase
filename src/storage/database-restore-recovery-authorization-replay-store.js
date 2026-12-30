@@ -1,25 +1,17 @@
 /*
  * BALABASE RESTORE AUTHORIZATION REPLAY STORE
- * Version: 1.3.0
+ * Version: 1.3.1
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationReplayStore {
-  constructor({
-    store,
-    clock = Date.now
-  } = {}) {
-    if (
-      !store ||
-      typeof store.putIfAbsent !== "function"
-    ) {
+  constructor({ store, clock = Date.now } = {}) {
+    if (!store || typeof store.putIfAbsent !== "function") {
       throw new TypeError("Atomic persistent replay storage is required.");
     }
-
     if (typeof clock !== "function") {
       throw new TypeError("clock must be a function.");
     }
-
     this.store = store;
     this.clock = clock;
   }
@@ -34,35 +26,25 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
     }
 
     const now = this.clock();
-
     if (
       !Number.isSafeInteger(now) ||
       !Number.isSafeInteger(options.expiresAt) ||
       options.expiresAt <= now
     ) {
-      throw new Error("Authorization has expired or has invalid timestamps.");
+      throw new Error("Authorization expiration is invalid or expired.");
     }
 
     for (const field of [
-      "principalId",
-      "action",
-      "resourceId",
-      "operatorReference"
+      "principalId", "action", "resourceId", "operatorReference"
     ]) {
-      if (
-        typeof options[field] !== "string" ||
-        !options[field].trim()
-      ) {
+      if (typeof options[field] !== "string" || !options[field].trim()) {
         throw new TypeError(`${field} is required.`);
       }
     }
 
     if (
       options.projectId !== undefined &&
-      (
-        typeof options.projectId !== "string" ||
-        !options.projectId.trim()
-      )
+      (typeof options.projectId !== "string" || !options.projectId.trim())
     ) {
       throw new TypeError("projectId is invalid.");
     }
@@ -71,22 +53,17 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       authorizationId,
       claimedAt: now,
       expiresAt: options.expiresAt,
-      principalId: options.principalId,
-      action: options.action,
-      resourceId: options.resourceId,
-      projectId: options.projectId ?? null,
-      operatorReference: options.operatorReference
+      principalId: options.principalId.trim(),
+      action: options.action.trim(),
+      resourceId: options.resourceId.trim(),
+      projectId: options.projectId?.trim() ?? null,
+      operatorReference: options.operatorReference.trim()
     });
 
-    const inserted = await this.store.putIfAbsent(
-      authorizationId,
-      record
-    );
-
+    const inserted = await this.store.putIfAbsent(authorizationId, record);
     if (inserted !== true) {
       throw new Error("Authorization replay detected.");
     }
-
     return record;
   }
 }
