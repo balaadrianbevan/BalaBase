@@ -19,7 +19,7 @@ test("serves Prometheus exposition only to a valid bearer token", () => {
   const response = responseRecorder();
   handler({ method: "GET", headers: { authorization: `Bearer ${token}` } }, response);
   assert.equal(response.status, 200);
-  assert.match(response.headers["Content-Type"], /text\\/plain/);
+  assert.equal(response.headers["Content-Type"], "text/plain; version=0.0.4; charset=utf-8");
   assert.equal(response.headers["Cache-Control"], "no-store");
   assert.equal(response.body, "balabase_up 1\n");
 });
