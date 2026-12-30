@@ -111,6 +111,18 @@ export class BalaBaseClient {
         { method: "DELETE" }
       )
     });
+
+    this.realtime = Object.freeze({
+      publish: (projectId, topic, payload, type = "message") => {
+        const cleanTopic = requiredText(topic, "Realtime topic");
+        if (cleanTopic.length > 128) throw new TypeError("Realtime topic must be at most 128 characters.");
+        return this.request(
+          `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`,
+          { method: "POST", body: { type: requiredText(type, "Event type"), payload } }
+        );
+      },
+      subscribe: (projectId, topic, options = {}) => this.#subscribeRealtime(projectId, topic, options)
+    });
   }
 
   async request(path, { method = "GET", body, headers = {}, rawBody = false, responseType = "json" } = {}) {
@@ -176,4 +188,108 @@ export class BalaBaseClient {
       code: "BALABASE_API_ERROR"
     }));
   }
+
+  async #subscribeRealtime(projectId, topic, options = {}) {
+    const cleanTopic = requiredText(topic, "Realtime topic");
+    if (cleanTopic.length > 128) throw new TypeError("Realtime topic must be at most 128 characters.");
+    const onEvent = options.onEvent ?? (() => {});
+    const onError = options.onError ?? (() => {});
+    const externalSignal = options.signal;
+    if (typeof onEvent !== "function" || typeof onError !== "function") {
+      throw new TypeError("Realtime event and error handlers must be functions.");
+    }
+    if (externalSignal && typeof externalSignal.addEventListener !== "function") {
+      throw new TypeError("Realtime signal must be an AbortSignal.");
+    }
+    const controller = new AbortController();
+    const abortExternal = () => controller.abort(externalSignal?.reason);
+    if (externalSignal?.aborted) controller.abort(externalSignal.reason);
+    else externalSignal?.addEventListener("abort", abortExternal, { once: true });
+
+    const path = `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`;
+    let response;
+    try {
+      response = await this.fetch(`${this.baseUrl}${path}`, {
+        method: "GET",
+        headers: new Headers({
+          Authorization: `Bearer ${this.apiKey}`,
+          Accept: "text/event-stream"
+        }),
+        signal: controller.signal
+      });
+    } catch {
+      externalSignal?.removeEventListener("abort", abortExternal);
+      throw new BalaBaseApiError("Unable to open the BalaBase realtime stream.", {
+        code: "REALTIME_NETWORK_ERROR"
+      });
+    }
+    if (!response.ok) {
+      const details = await this.#readError(response);
+      externalSignal?.removeEventListener("abort", abortExternal);
+      throw new BalaBaseApiError(details.error || "Unable to open the BalaBase realtime stream.", {
+        status: response.status,
+        code: details.code || "REALTIME_API_ERROR",
+        details
+      });
+    }
+    if (!response.body || typeof response.body.getReader !== "function") {
+      externalSignal?.removeEventListener("abort", abortExternal);
+      throw new BalaBaseApiError("The response does not support streaming.", {
+        status: response.status,
+        code: "REALTIME_STREAM_UNAVAILABLE"
+      });
+    }
+
+    const reader = response.body.getReader();
+    const done = (async () => {
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const dispatch = frame => {
+        let id = null;
+        let event = "message";
+        const data = [];
+        for (const line of frame.replace(/\r/g, "").split("\n")) {
+          if (line.startsWith(":")) continue;
+          const separator = line.indexOf(":");
+          const field = separator < 0 ? line : line.slice(0, separator);
+          const value = separator < 0 ? "" : line.slice(separator + 1).replace(/^ /, "");
+          if (field === "id") id = value;
+          else if (field === "event") event = value || "message";
+          else if (field === "data") data.push(value);
+        }
+        if (!data.length) return;
+        const raw = data.join("\n");
+        let parsed = raw;
+        try { parsed = JSON.parse(raw); } catch {}
+        try { onEvent(Object.freeze({ id, event, data: parsed })); }
+        catch (error) { try { onError(error); } catch {} }
+      };
+      try {
+        while (!controller.signal.aborted) {
+          const { done: ended, value } = await reader.read();
+          if (ended) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary;
+          while ((boundary = buffer.indexOf("\n\n")) !== -1) {
+            dispatch(buffer.slice(0, boundary));
+            buffer = buffer.slice(boundary + 2);
+          }
+        }
+        buffer += decoder.decode();
+        if (buffer.trim()) dispatch(buffer);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          try { onError(error); } catch {}
+        }
+      } finally {
+        try { reader.releaseLock(); } catch {}
+        externalSignal?.removeEventListener("abort", abortExternal);
+      }
+    })();
+    return Object.freeze({
+      close: () => controller.abort(),
+      done
+    });
+  }
+
 }
