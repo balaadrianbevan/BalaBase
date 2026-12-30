@@ -44,13 +44,23 @@ export class RestoreDependencyValidator {
       throw new TypeError("identityResolver must be a function");
     }
 
+    const maximumBodyBytes = options.maximumBodyBytes ?? 65536;
+
+    if (
+      !Number.isSafeInteger(maximumBodyBytes) ||
+      maximumBodyBytes < 1 ||
+      maximumBodyBytes > 10485760
+    ) {
+      throw new TypeError("Invalid request body limit.");
+    }
+
     return Object.freeze({
       authorizationLifecycle: options.authorizationLifecycle,
       restoreExecutor: options.restoreExecutor,
       auditRecorder: options.auditRecorder,
       identityResolver: options.identityResolver,
       healthChecks: options.healthChecks ?? [],
-      maximumBodyBytes: options.maximumBodyBytes ?? 65536,
+      maximumBodyBytes,
       clock: options.clock ?? Date.now
     });
   }
