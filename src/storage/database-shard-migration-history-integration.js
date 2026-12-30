@@ -285,9 +285,9 @@ export class DatabaseShardMigrationHistoryIntegration {
   }
 
 
-  getFailureDetails(error) {
+  getFailureDetails(error, planId) {
     const executionStatus =
-      this.migrationExecutor.getExecutionStatus();
+      this.migrationExecutor.getExecutionStatus(planId);
 
     const uncertain =
       executionStatus?.status ===
@@ -328,6 +328,16 @@ export class DatabaseShardMigrationHistoryIntegration {
     const id = planId.trim();
 
     const history = this.getOwnedHistory(id, ownerId);
+
+    if (
+      this.activeExecutions.has(id) ||
+      history.status === "RUNNING"
+    ) {
+      throw new DatabaseShardMigrationHistoryIntegrationError(
+        "This migration is already executing or has an unresolved execution claim.",
+        "MIGRATION_ALREADY_RUNNING"
+      );
+    }
 
     if (history.status !== "PLANNED") {
       throw new DatabaseShardMigrationHistoryIntegrationError(
@@ -458,7 +468,8 @@ export class DatabaseShardMigrationHistoryIntegration {
             }
 
             const failure = this.getFailureDetails(
-              outcome.error || outcome
+              outcome.error || outcome,
+              id
             );
 
             this.historyStore.update(
@@ -489,7 +500,9 @@ export class DatabaseShardMigrationHistoryIntegration {
         });
       } catch (error) {
         if (
-          error.code === "EXECUTION_ALREADY_CLAIMED"
+          error.code === "EXECUTION_ALREADY_CLAIMED" ||
+          error.code === "CLAIM_ACQUISITION_FAILED" &&
+            error.cause?.code === "EXECUTION_ALREADY_CLAIMED"
         ) {
           throw new DatabaseShardMigrationHistoryIntegrationError(
             "Another execution process already owns this migration.",
