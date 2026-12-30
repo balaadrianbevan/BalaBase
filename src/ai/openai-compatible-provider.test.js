@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createConfiguredOpenAiCompatibleProvider,
+  createOpenAiCompatibleProvider
+} from "./openai-compatible-provider.js";
+
+function response(payload, options = {}) {
+  const body = JSON.stringify(payload);
+  return {
+    ok: options.ok ?? true,
+    status: options.status ?? 200,
+    headers: { get: name => name === "content-length" ? String(Buffer.byteLength(body)) : null },
+    body: (async function* () { yield Buffer.from(body); })(),
+    async text() { return body; }
+  };
+}
+
+const config = {
+  baseUrl: "https://ai.example.test/v1",
+  apiKey: "test-secret-token-123",
+  model: "model-default"
+};
+
+test("sends a bounded chat completion request to the configured endpoint", async () => {
+  let call;
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async (url, options) => {
+      call = { url, options };
+      return response({ model: "model-returned", choices: [{ message: { content: "A useful answer" } }] });
+    }
+  });
+  const result = await provider.generate({
+    prompt: "Explain database indexes", maxOutputChars: 3000, signal: new AbortController().signal
+  });
+  assert.equal(call.url, "https://ai.example.test/v1/chat/completions");
+  assert.equal(call.options.method, "POST");
+  assert.equal(call.options.headers.Authorization, "Bearer test-secret-token-123");
+  assert.equal(JSON.parse(call.options.body).model, "model-default");
+  assert.equal(JSON.parse(call.options.body).max_tokens, 1000);
+  assert.equal(result.text, "A useful answer");
+  assert.equal(result.model, "model-returned");
+});
+
+test("honors a validated per-request model and content-part response", async () => {
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async (_url, options) => {
+      assert.equal(JSON.parse(options.body).model, "model-override");
+      return response({ choices: [{ message: { content: [{ type: "text", text: "Part one" }, { type: "text", text: " part two" }] } }] });
+    }
+  });
+  const result = await provider.generate({ prompt: "hello", model: "model-override", maxOutputChars: 50 });
+  assert.equal(result.text, "Part one part two");
+  assert.equal(result.model, "model-override");
+});
+
+test("rejects insecure or credential-bearing provider URLs", () => {
+  for (const baseUrl of [
+    "http://ai.example.test/v1",
+    "https://user:pass@ai.example.test/v1",
+    "https://ai.example.test/v1?key=secret",
+    "https://ai.example.test/v1#fragment"
+  ]) {
+    assert.throws(() => createOpenAiCompatibleProvider({ ...config, baseUrl, fetchImpl: async () => response({}) }));
+  }
+  assert.doesNotThrow(() => createOpenAiCompatibleProvider({
+    ...config, baseUrl: "http://127.0.0.1:8080/v1", fetchImpl: async () => response({})
+  }));
+});
+
+test("rejects missing, malformed or oversized configuration", () => {
+  assert.throws(() => createOpenAiCompatibleProvider({ ...config, apiKey: "short", fetchImpl: async () => response({}) }));
+  assert.throws(() => createOpenAiCompatibleProvider({ ...config, model: "../bad", fetchImpl: async () => response({}) }));
+  assert.throws(() => createOpenAiCompatibleProvider({ ...config, baseUrl: "not a url", fetchImpl: async () => response({}) }));
+});
+
+test("fails closed for non-success HTTP responses and malformed output", async () => {
+  const rejected = createOpenAiCompatibleProvider({
+    ...config, fetchImpl: async () => response({}, { ok: false, status: 429 })
+  });
+  await assert.rejects(rejected.generate({ prompt: "hello", maxOutputChars: 20 }), { code: "AI_PROVIDER_HTTP_ERROR", status: 429 });
+  const malformed = createOpenAiCompatibleProvider({
+    ...config, fetchImpl: async () => response({ choices: [] })
+  });
+  await assert.rejects(malformed.generate({ prompt: "hello", maxOutputChars: 20 }), { code: "INVALID_AI_PROVIDER_RESPONSE" });
+});
+
+test("rejects oversized response bodies before parsing", async () => {
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      headers: { get: () => "1048577" },
+      body: (async function* () { yield Buffer.from("{}"); })()
+    })
+  });
+  await assert.rejects(provider.generate({ prompt: "hello", maxOutputChars: 20 }), { code: "AI_PROVIDER_RESPONSE_TOO_LARGE" });
+});
+
+test("uses an explicit opt-in and requires complete provider configuration", () => {
+  assert.equal(createConfiguredOpenAiCompatibleProvider({}), null);
+  assert.equal(createConfiguredOpenAiCompatibleProvider({ BALABASE_AI_OPENAI_COMPATIBLE_ENABLED: "false" }), null);
+  assert.throws(() => createConfiguredOpenAiCompatibleProvider({ BALABASE_AI_OPENAI_COMPATIBLE_ENABLED: "true" }));
+  const provider = createConfiguredOpenAiCompatibleProvider({
+    BALABASE_AI_OPENAI_COMPATIBLE_ENABLED: "true",
+    BALABASE_AI_OPENAI_COMPATIBLE_BASE_URL: config.baseUrl,
+    BALABASE_AI_OPENAI_COMPATIBLE_API_KEY: config.apiKey,
+    BALABASE_AI_OPENAI_COMPATIBLE_MODEL: config.model
+  }, async () => response({ data: [] }));
+  assert.equal(typeof provider.generate, "function");
+  assert.equal(typeof provider.checkHealth, "function");
+});
+
+test("reports health without exposing provider response data", async () => {
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async url => {
+      assert.equal(url, "https://ai.example.test/v1/models");
+      return response({ data: [] });
+    }
+  });
+  assert.equal(await provider.checkHealth(), true);
+  const unavailable = createOpenAiCompatibleProvider({
+    ...config, fetchImpl: async () => { throw new Error("secret transport detail"); }
+  });
+  assert.equal(await unavailable.checkHealth(), false);
+});
