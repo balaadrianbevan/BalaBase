@@ -22,3 +22,23 @@ test("rejects invalid adapters and duplicate providers", () => {
   assert.equal(unregister(), false);
   assert.equal(registry.list().length, 0);
 });
+
+test("unregisters a provider after it has been enabled or disabled", () => {
+  const registry = new AiProviderRegistry();
+  const adapter = { generate() {}, checkHealth() {} };
+  const unregister = registry.register("toggle-provider", adapter);
+  registry.setEnabled("toggle-provider", true);
+  registry.setEnabled("toggle-provider", false);
+  assert.equal(unregister(), true);
+  assert.equal(registry.list().length, 0);
+  assert.equal(unregister(), false);
+});
+
+test("rejects unknown provider registration options", () => {
+  const registry = new AiProviderRegistry();
+  const adapter = { generate() {}, checkHealth() {} };
+  assert.throws(
+    () => registry.register("provider", adapter, { enabled: false, endpoint: "https://example.invalid" }),
+    error => error.code === "INVALID_PROVIDER_OPTIONS"
+  );
+});
