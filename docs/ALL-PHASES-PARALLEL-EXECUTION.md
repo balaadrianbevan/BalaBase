@@ -73,6 +73,10 @@ This is initial request-count metering, not billing-grade reconciliation. API sc
 
 `docs/openapi-v1.json` publishes an OpenAPI 3.1 contract for project API-key management, database, file-storage and realtime endpoints. Its security declarations distinguish session-only key management from the required bearer scopes on data-plane operations. This is an initial contract for the currently implemented routes, not a generated SDK or a compatibility guarantee; route/schema parity and versioning policy remain open.
 
+### Phase 1 / 4: verified remote database backup transfer
+
+`src/storage/remote-database-backup-service.js` verifies a local SQLite backup, streams it to a remote object provider using an immutable create condition, verifies remote size and SHA-256 metadata, and restores a remote object only after explicit offline confirmation and a second local SQLite integrity/fingerprint check. The S3-compatible adapter supplies streaming file upload and atomic verified download. This code path is covered with a local fake object provider; **no live remote bucket or replacement-host experiment has been performed**, so Phase 1's remote durability and RPO/RTO gates remain open.
+
 ## Execution rules and gates
 
 1. Keep changes coherent, tested, documented and compatible with the existing API contracts.
