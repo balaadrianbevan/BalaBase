@@ -5,7 +5,7 @@
  */
 
 const SERVICE_NAME = /^[a-z][a-z0-9-]{1,62}$/;
-const REGION = /^[a-z0-9-]{2,32}$/;
+const REGION = /^(?=.{2,32}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])$/;
 
 export class DeploymentManifestError extends Error {
   constructor(message, code = "INVALID_DEPLOYMENT_MANIFEST") {
@@ -16,11 +16,12 @@ export class DeploymentManifestError extends Error {
 }
 
 export function validateDeploymentManifest(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new DeploymentManifestError("A deployment manifest object is required.");
+  if (!input || typeof input !== "object" || Array.isArray(input) ||
+      (Object.getPrototypeOf(input) !== Object.prototype && Object.getPrototypeOf(input) !== null)) {
+    throw new DeploymentManifestError("A plain deployment manifest object is required.");
   }
   const allowed = new Set(["service", "runtime", "region", "port", "replicas", "healthPath"]);
-  if (Object.keys(input).some(key => !allowed.has(key))) {
+  if (Reflect.ownKeys(input).some(key => typeof key !== "string" || !allowed.has(key))) {
     throw new DeploymentManifestError("The deployment manifest contains unsupported fields.");
   }
   if (typeof input.service !== "string" || !SERVICE_NAME.test(input.service)) {
