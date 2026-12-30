@@ -2,9 +2,8 @@
 
 /*
  * BalaBase authenticated staging end-to-end verification.
- * Uses a dedicated test identity. If the identity exists only in the
- * dashboard's separate identity provider, it provisions the matching
- * BalaBase API test identity through the public registration route.
+ * Uses a pre-provisioned, active, email-verified dedicated test identity.
+ * It never creates accounts or bypasses email verification.
  * All created project resources are removed in a finally block.
  */
 
