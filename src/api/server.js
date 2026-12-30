@@ -24,6 +24,7 @@
 
 import { createServer } from "node:http";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
+import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
 import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
 
@@ -458,6 +459,8 @@ if (migrationConfigurationRequested) {
   );
 }
 
+const requestMetrics = new RequestMetricsRegistry();
+
 let shuttingDown = false;
 
 function sendJSON(
@@ -507,6 +510,22 @@ const server = createServer(
     maxHeaderSize: 16 * 1024
   },
   async (request, response) => {
+    const requestStartedAt = Date.now();
+    let requestMetricRecorded = false;
+    response.once("finish", () => {
+      if (requestMetricRecorded) return;
+      requestMetricRecorded = true;
+      let pathname = "/other";
+      try { pathname = new URL(request.url, "http://localhost").pathname; } catch {}
+      try {
+        requestMetrics.record({
+          method: request.method,
+          pathname,
+          statusCode: response.statusCode || 500,
+          durationMs: Math.max(0, Date.now() - requestStartedAt)
+        });
+      } catch {}
+    });
     try {
       if (shuttingDown) {
         sendJSON(
@@ -977,6 +996,8 @@ async function shutdown(signal) {
         () => migrationRecoveryAuditStore.close()
       ]
     ];
+
+    console.log("Request metrics snapshot:", JSON.stringify(requestMetrics.snapshot()));
 
     for (const [name, close] of services) {
       try {
