@@ -256,3 +256,18 @@ test(
     );
   }
 );
+
+
+test("records and re-verifies a non-core SQLite database with an explicit empty schema requirement", async () => {
+  const backupPath = createValidBackup("session-store.sqlite");
+  const database = new DatabaseSync(backupPath);
+  database.exec("DROP TABLE database_collections; DROP TABLE database_records; CREATE TABLE sessions (token_hash TEXT PRIMARY KEY);");
+  database.close();
+
+  const manifest = createManifest();
+  const entry = await manifest.recordBackup({ backupPath, requiredTables: [] });
+  assert.deepEqual(entry.requiredTables, []);
+  const verification = await manifest.verifyEntry(entry.id);
+  assert.equal(verification.valid, true);
+  assert.equal(verification.hashMatches, true);
+});
