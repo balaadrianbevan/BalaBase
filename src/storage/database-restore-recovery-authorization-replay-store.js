@@ -64,6 +64,6 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
     if (inserted !== true) {
       throw new Error("Authorization replay detected.");
     }
-    return record;
+    return Object.freeze({ ...record, claimed: true });
   }
 }
