@@ -82,6 +82,9 @@ export class DatabaseBackupScheduler {
     if (options.afterRetention !== undefined && typeof options.afterRetention !== "function") {
       throw new TypeError("afterRetention must be a function.");
     }
+    if (options.afterRetention && typeof options.manifest.listBackups !== "function") {
+      throw new TypeError("afterRetention requires a manifest with listBackups.");
+    }
     this.afterBackup = options.afterBackup ?? null;
     this.afterRetention = options.afterRetention ?? null;
     this.objectStorage = options.objectStorage ?? null;
