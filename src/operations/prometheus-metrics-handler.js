@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
-const TOKEN_PATTERN = /^[\\x21-\\x7e]{32,512}$/;
+const TOKEN_PATTERN = /^[!-~]{32,512}$/;
 
 export function createPrometheusMetricsHandler({ registry, token } = {}) {
   if (!registry || typeof registry.toPrometheus !== "function") {
@@ -29,7 +29,7 @@ export function createPrometheusMetricsHandler({ registry, token } = {}) {
     }
     const header = request.headers?.authorization;
     const match = typeof header === "string"
-      ? /^Bearer ([\\x21-\\x7e]{32,512})$/.exec(header)
+      ? /^Bearer ([!-~]{32,512})$/.exec(header)
       : null;
     const supplied = match ? Buffer.from(match[1], "utf8") : Buffer.alloc(expected.length);
     const authorized = supplied.length === expected.length &&
