@@ -7,12 +7,13 @@
 
 const MAX_BODY_BYTES = 16 * 1024;
 
-function sendJSON(response, status, data) {
+function sendJSON(response, status, data, headers = {}) {
   if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    ...headers
   });
   response.end(JSON.stringify(data));
 }
