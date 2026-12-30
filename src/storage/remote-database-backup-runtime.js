@@ -70,7 +70,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         ListObjectsV2Command
       },
       bucket,
-      prefix: env.BALABASE_TIGRIS_PREFIX ?? "balabase"
+      prefix: env.BALABASE_TIGRIS_PREFIX ?? ""
     });
   }
   if (remoteRequired && !objectStorage) throw new Error("Remote backup storage is required but unavailable.");
