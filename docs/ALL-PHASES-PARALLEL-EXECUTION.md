@@ -23,6 +23,11 @@ This programme advances the ten product phases through shared, independently tes
 
 The table is an engineering inventory, not a claim that the unlisted capabilities do not exist anywhere in the repository. It records what was established from the current server routing, package scripts and targeted source inspection.
 
+### Phase 5: versioned API routing integrated
+
+`src/api/versioned-api-router.js` now maps `/api/v1/<resource>` requests onto the existing authenticated API handlers. The HTTP server applies this mapping before route dispatch, preserves query strings, rejects malformed paths and returns 404 for unsupported versions. Because the existing handlers remain in use, their trusted session, rate-limit and project-authorization checks are not bypassed. Dedicated router tests are included in the full test suite. This is initial v1 path routing; API keys, usage metering, SDKs, published schemas and compatibility guarantees remain open.
+
+
 ## Shared engineering work started
 
 ### Cross-phase service health registry
@@ -54,9 +59,9 @@ The branch now includes an explicit local filesystem adapter implementing put, g
 
 ## Immediate parallel backlog
 
-- Phase 1/10: connect the health registry to a safe operational readiness endpoint and add recovery evidence reporting.
+- Phase 1/10: add recovery evidence reporting and preserve the measured backup/restore acceptance gates.
 - Phase 2/3: complete project-scoped credential lifecycle and cross-route authorization tests.
-- Phase 4/5: define a provider-neutral object-storage and public API contract.
+- Phase 3/5: implement project-scoped API credentials, scopes, revocation and usage metering on the trusted authorization boundary.\n- Phase 4: connect provider-neutral object storage to authorized routes with explicit opt-in configuration and integration tests.
 - Phase 6: implement an authenticated realtime transport behind the shared authorization boundary.
 - Phase 7/8: define an isolated function job contract before enabling execution.
 - Phase 9: define a provider-neutral AI interface with project quotas and disabled-by-default configuration.
