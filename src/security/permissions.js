@@ -36,6 +36,7 @@ export const PERMISSIONS = Object.freeze({
   MEMBER_MANAGE: "member:manage",
 
   DATABASE_RESTORE: "database:restore",
+  API_KEY_MANAGE: "api-key:manage",
   REALTIME_SUBSCRIBE: "realtime:subscribe",
   REALTIME_PUBLISH: "realtime:publish"
 });
