@@ -202,16 +202,14 @@ export class DatabaseRestoreOperationJournal {
     }
 
     if (state === "reconciled") {
+      if (!VALID_RECONCILIATION_STATUSES.has(details.reconciliationStatus)) {
+        throw new Error("Invalid reconciliation status.");
+      }
       if (
-        !VALID_RECONCILIATION_STATUSES.has(
-          details.reconciliationStatus
-        ) ||
         typeof details.evidenceReference !== "string" ||
         !details.evidenceReference.trim()
       ) {
-        throw new Error(
-          "Reconciliation status and evidence reference are required."
-        );
+        throw new Error("Reconciliation evidence reference is required.");
       }
     }
 
