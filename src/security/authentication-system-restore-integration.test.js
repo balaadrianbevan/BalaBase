@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BalaBaseAuthenticationSystem } from "./authentication-system.js";
@@ -13,23 +14,27 @@ function snapshotDatabase(database, destination) {
 
 test("quiesced multi-store authentication snapshot restores sessions, tokens, verification, MFA, reset, and audit state", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-auth-restore-"));
-  const snapshotDirectory = path.join(directory, "snapshots");
+  const sourceHostDirectory = path.join(directory, "source-host");
+  const snapshotDirectory = path.join(directory, "backup-transfer");
+  const replacementHostDirectory = path.join(directory, "replacement-host");
+  mkdirSync(sourceHostDirectory, { recursive: true });
   mkdirSync(snapshotDirectory, { recursive: true });
+  mkdirSync(replacementHostDirectory, { recursive: true });
   const encryptionKey = "a".repeat(64);
   const deliveredVerification = [];
   const deliveredReset = [];
   const sourcePaths = {
-    userDatabase: path.join(directory, "users.sqlite"),
-    sessionDatabase: path.join(directory, "sessions.sqlite"),
-    projectDatabase: path.join(directory, "projects.sqlite"),
-    refreshTokenDatabase: path.join(directory, "refresh.sqlite"),
-    securityAuditDatabase: path.join(directory, "audit.sqlite"),
-    passwordResetDatabase: path.join(directory, "password-resets.sqlite"),
-    emailVerificationDatabase: path.join(directory, "email-verification.sqlite"),
-    mfaDatabase: path.join(directory, "mfa.sqlite")
+    userDatabase: path.join(sourceHostDirectory, "users.sqlite"),
+    sessionDatabase: path.join(sourceHostDirectory, "sessions.sqlite"),
+    projectDatabase: path.join(sourceHostDirectory, "projects.sqlite"),
+    refreshTokenDatabase: path.join(sourceHostDirectory, "refresh.sqlite"),
+    securityAuditDatabase: path.join(sourceHostDirectory, "audit.sqlite"),
+    passwordResetDatabase: path.join(sourceHostDirectory, "password-resets.sqlite"),
+    emailVerificationDatabase: path.join(sourceHostDirectory, "email-verification.sqlite"),
+    mfaDatabase: path.join(sourceHostDirectory, "mfa.sqlite")
   };
   const restoredPaths = Object.fromEntries(
-    Object.entries(sourcePaths).map(([key]) => [key, path.join(snapshotDirectory, path.basename(sourcePaths[key]))])
+    Object.entries(sourcePaths).map(([key]) => [key, path.join(replacementHostDirectory, path.basename(sourcePaths[key]))])
   );
   const options = {
     mfaEncryptionKey: encryptionKey,
@@ -90,11 +95,28 @@ test("quiesced multi-store authentication snapshot restores sessions, tokens, ve
       [sourcePaths.emailVerificationDatabase, source.emailVerificationStore.db],
       [sourcePaths.mfaDatabase, source.mfaStore.db]
     ];
+    const backupManifest = [];
     for (const [sourcePath, database] of sourceStores) {
-      snapshotDatabase(database, path.join(snapshotDirectory, path.basename(sourcePath)));
+      const backupPath = path.join(snapshotDirectory, path.basename(sourcePath));
+      snapshotDatabase(database, backupPath);
+      const bytes = readFileSync(backupPath);
+      backupManifest.push({
+        name: path.basename(sourcePath),
+        sizeBytes: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex")
+      });
+      const replacementPath = path.join(replacementHostDirectory, path.basename(sourcePath));
+      copyFileSync(backupPath, replacementPath, 0);
+      const restoredBytes = readFileSync(replacementPath);
+      assert.equal(restoredBytes.length, bytes.length, "Replacement-host database size differs from backup.");
+      assert.equal(createHash("sha256").update(restoredBytes).digest("hex"), backupManifest.at(-1).sha256,
+        "Replacement-host database checksum differs from backup.");
     }
+    assert.equal(backupManifest.length, 8, "Every authentication store must be included in the backup manifest.");
+    assert.equal(new Set(backupManifest.map(item => item.name)).size, 8, "Backup manifest contains duplicate stores.");
 
     source.close();
+    // Reopen only the copied backup files from an isolated replacement-host directory.
     const restored = new BalaBaseAuthenticationSystem(sourcePathsAndOptions(restoredPaths, options));
     try {
       assert.deepEqual(restored.securityAudit.verifyIntegrity(), {
