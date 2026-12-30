@@ -112,4 +112,10 @@ await oversizedHandle.done;
 assert.equal(oversizedErrors.length, 1);
 assert.equal(oversizedErrors[0].code, "REALTIME_EVENT_TOO_LARGE");
 
+
+await client.ai.getDailyUsage("project/one");
+assert.equal(requests[3].url, "https://api.balabase.example/api/ai/projects/project%2Fone/usage");
+assert.equal(requests[3].options.method, "GET");
+assert.equal(requests[3].options.headers.get("authorization"), `Bearer ${apiKey}`);
+
 console.log("BalaBase JavaScript SDK tests passed.");

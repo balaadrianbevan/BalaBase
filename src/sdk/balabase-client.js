@@ -81,6 +81,12 @@ export class BalaBaseClient {
       )
     });
 
+    this.ai = Object.freeze({
+      getDailyUsage: projectId => this.request(
+        `/api/ai/projects/${encode(projectId, "Project ID")}/usage`
+      )
+    });
+
     this.storage = Object.freeze({
       listFiles: projectId => this.request(
         `/api/storage/projects/${encode(projectId, "Project ID")}/files`
