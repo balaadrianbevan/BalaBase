@@ -23,6 +23,7 @@
  */
 
 import { createServer } from "node:http";
+import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
 import process from "node:process";
 
 import {
@@ -580,20 +581,29 @@ const server = createServer(
               ? migrationServices.getStatus()
               : null;
 
-          const healthy =
-            authenticationStatus.success === true &&
-            databaseStatus.connected === true &&
-            fileStatus.connected === true &&
-            quotaStatus === true &&
-            auditConnected &&
-            migrationConnected &&
-            (auditAnchorStatus === null || auditAnchorStatus.healthy === true);
+          // The shared readiness registry consumes already-observed provider
+          // results, so health reporting does not issue duplicate I/O checks.
+          const readinessRegistry = new ServiceHealthRegistry();
+          readinessRegistry.register("authentication", () => authenticationStatus.success === true);
+          readinessRegistry.register("database", () => databaseStatus.connected === true);
+          readinessRegistry.register("file-storage", () => fileStatus.connected === true);
+          readinessRegistry.register("file-quotas", () => quotaStatus === true);
+          readinessRegistry.register("migration-audit", () => auditConnected);
+          if (migrationServices !== null) {
+            readinessRegistry.register("database-migrations", () => migrationConnected);
+          }
+          if (auditAnchorStatus !== null) {
+            readinessRegistry.register("security-audit-anchor", () => auditAnchorStatus.healthy === true);
+          }
+          const readiness = await readinessRegistry.inspect();
+          const healthy = readiness.healthy;
 
           sendJSON(
             response,
             healthy ? 200 : 503,
             {
               success: healthy,
+              readiness,
               service: "BalaBase",
               status: healthy
                 ? "operational"
