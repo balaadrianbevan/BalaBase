@@ -385,7 +385,8 @@ const databaseHandler =
   createDatabaseRoutes({
     database,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 // FILE STORAGE API
