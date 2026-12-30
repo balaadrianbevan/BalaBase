@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import { S3CompatibleObjectStorageAdapter } from "./s3-compatible-object-storage-adapter.js";
 
 class Command { constructor(input) { this.input = input; } }
-const commands = Object.fromEntries([
-  "PutObjectCommand", "GetObjectCommand", "HeadObjectCommand",
-  "DeleteObjectCommand", "ListObjectsV2Command"
-].map(name => [name, class extends Command {}]));
+const commands = {
+  PutObjectCommand: class PutObjectCommand extends Command {},
+  GetObjectCommand: class GetObjectCommand extends Command {},
+  HeadObjectCommand: class HeadObjectCommand extends Command {},
+  DeleteObjectCommand: class DeleteObjectCommand extends Command {},
+  ListObjectsV2Command: class ListObjectsV2Command extends Command {}
+};
 const calls = [];
 let objects = new Map();
 const client = {
