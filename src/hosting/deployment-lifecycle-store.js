@@ -25,7 +25,7 @@ export class DeploymentLifecycleError extends Error {
   }
 }
 function id(value, label) {
-  if (typeof value !== "string" || !value.trim() || value.length > 128 || /[\\/\\0]/.test(value)) {
+  if (typeof value !== "string" || !value.trim() || value.length > 128 || value.includes("/") || value.includes("\\") || value.includes("\0")) {
     throw new DeploymentLifecycleError(`Invalid ${label}.`, "INVALID_DEPLOYMENT");
   }
   return value.trim();
