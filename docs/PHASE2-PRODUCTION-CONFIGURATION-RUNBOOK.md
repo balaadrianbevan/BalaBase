@@ -60,7 +60,11 @@ Set `BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS` between 60000 and 86400000; def
 
 A module that merely stores anchors in the same application database is not independent immutable evidence.
 
-## 6. Readiness and controlled rollout
+## 6. Deployment commit identity
+
+Set `BALABASE_COMMIT_SHA` to the exact 40-character Git commit SHA being deployed. The server also recognizes the platform-provided `RENDER_GIT_COMMIT` and `GITHUB_SHA` values when the explicit setting is absent. The value is exposed as `deployment.commitSha` in `GET /health`; malformed configured values stop startup. The staging smoke and authenticated E2E checks compare this value with the expected candidate commit before sending credentials or creating test resources.
+
+## 7. Readiness and controlled rollout
 
 Before rollout, verify:
 - `GET /health` reports all authentication databases healthy.
