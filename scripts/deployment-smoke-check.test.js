@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { waitForDeploymentSmokeCheck } from "./deployment-smoke-check.js";
+import { waitForDeploymentSmokeCheck, runDashboardSmokeCheck } from "./deployment-smoke-check.js";
 
 const expectedCommit = "a".repeat(40);
 function healthyResponse(commitSha = expectedCommit) {
@@ -56,4 +56,28 @@ test("rejects invalid retry limits before making a request", async () => {
     fetchImplementation: async () => { requests += 1; return healthyResponse(); }
   }), /attempts must be an integer/);
   assert.equal(requests, 0);
+});
+
+test("accepts a same-origin BalaBase dashboard response", async () => {
+  let requestedUrl = "";
+  const html = "<title>BalaBase</title><h1>Build With Wisdom</h1><form action='/api/auth/login'></form>";
+  const result = await runDashboardSmokeCheck("https://balabase-staging.onrender.com", async url => {
+    requestedUrl = url;
+    return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+  });
+  assert.equal(requestedUrl, "https://balabase-staging.onrender.com/");
+  assert.equal(result.passed, true);
+  assert.equal(result.status, 200);
+});
+
+test("rejects a dashboard route that returns an API error or non-HTML response", async () => {
+  await assert.rejects(runDashboardSmokeCheck("https://balabase-staging.onrender.com", async () =>
+    new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } })
+  ), /returned HTTP 404/);
+});
+
+test("rejects an HTML page without BalaBase login wiring", async () => {
+  await assert.rejects(runDashboardSmokeCheck("https://balabase-staging.onrender.com", async () =>
+    new Response("<html><body>Other website</body></html>", { status: 200, headers: { "content-type": "text/html" } })
+  ), /missing required BalaBase branding/);
 });
