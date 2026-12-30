@@ -23,3 +23,10 @@ test("rejects unknown fields, path traversal and excessive resources", () => {
   assert.throws(() => validateFunctionManifest({ ...base, entrypoint: "../index.mjs" }), /entrypoint/);
   assert.throws(() => validateFunctionManifest({ ...base, timeoutMs: 60000 }), /resource limits/);
 });
+
+test("rejects non-plain objects and symbol-keyed manifest fields", () => {
+  const base = { name: "thumbnailer", runtime: "nodejs22", entrypoint: "src/index.mjs" };
+  assert.throws(() => validateFunctionManifest(Object.assign(Object.create({ inherited: true }), base)), /plain function manifest/);
+  const withSymbol = { ...base, [Symbol("hidden")]: true };
+  assert.throws(() => validateFunctionManifest(withSymbol), /unsupported fields/);
+});
