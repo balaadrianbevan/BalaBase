@@ -12,9 +12,9 @@ This programme advances the ten product phases through shared, independently tes
 |---|---|---|---|
 | 1 | Database engine and reliability | SQLite storage, sharding/migration controls, backup and recovery tests | Reproducible durable remote backup, measured restore on a replacement host, CI and recovery SLO evidence |
 | 2 | Authentication | Registration, verification, sessions, refresh, password reset, MFA and audit modules | Live verified email, external PostgreSQL/R2 checks, staging E2E and independent review |
-| 3 | Authorization and security | Trusted security contexts, project membership/permissions, rate limits and audit | Project-scoped service credentials, security boundary tests across every new API, independent review |
+| 3 | Authorization and security | Trusted security contexts, project membership/permissions, rate limits, audit and owner-only API-key management | Cross-route API-key boundary tests, independent review and production key-rotation operations |
 | 4 | File storage | Authenticated project file API, quotas, integrity and reconciliation | Remote object provider, lifecycle/retention controls, multi-instance consistency and recovery evidence |
-| 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes, v1 contract and route adapter | API credentials, usage metering, SDK, published schemas and compatibility guarantees |
+| 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes, v1 contract, project-scoped API credentials, scopes, revocation and persisted usage summaries | Usage aggregation/retention policy, SDK, published schemas and compatibility guarantees |
 | 6 | Realtime services | No realtime route/runtime was identified in the inspected server routing inventory | Authenticated connection lifecycle, project authorization, delivery guarantees, backpressure and reconnect tests |
 | 7 | Compute and functions | No user-function execution runtime was identified in the inspected server routing inventory | Isolated execution, resource limits, secrets isolation, scheduling/queues and abuse controls |
 | 8 | Hosting and deployment | Existing server start and deployment smoke-check foundations | App build/release lifecycle, isolated workloads, rollback, logs and deployment verification |
@@ -44,6 +44,10 @@ The table is an engineering inventory, not a claim that the unlisted capabilitie
 The registry is now integrated into the HTTP GET /health endpoint. The endpoint aggregates already-observed dependency results through the registry (avoiding duplicate provider I/O), reports critical readiness status and per-service health/latency, and retains the existing detailed database/provider status. The server integration test verifies the healthy dependency set and checks that readiness output does not expose credentials or connection details. This does not replace live provider verification or recovery testing.
 
 
+### Phase 3 / 5: project-scoped API credentials and usage metering
+
+The project API now supports owner-managed API keys with hashed-at-rest bearer tokens, allowlisted database/storage/realtime scopes, expiry, revocation and project isolation. Database and file-storage routes accept the scoped bearer tokens and derive the storage owner from the trusted project store rather than caller-supplied identity. Usage events are persisted per key and project; owners can query grouped daily usage through the project API. This is initial request-count metering only: retention, billing-grade reconciliation, quota enforcement and public SDKs remain open.
+
 ### Phase 4: local object storage adapter
 
 The branch now includes an explicit local filesystem adapter implementing put, get, head, delete and list operations. It validates object keys, supports SHA-256 checksums and atomic conditional creation, uses temporary-file writes, and rejects symlinked directories during path traversal. Its runtime is opt-in and is not connected to the HTTP API. This is a development/single-host provider, not replicated production object storage; remote durability, multi-host consistency, API authorization and restore integration remain open gates. Both adapter test files are included in the full npm test sequence.
@@ -61,6 +65,10 @@ The current batch also tightens existing contracts across Phases 3, 6, 7, 8 and 
 
 Regression tests for these cases are included in the existing phase-specific test files and already participate in the full `npm test` command. These changes do not enable AI providers, execute user code, deploy workloads, or create external resources.
 
+### Phase 6: bounded realtime event broker
+
+`src/realtime/realtime-event-broker.js` adds a process-local event fan-out primitive with exact project/topic partitioning, bounded global and per-topic subscribers, JSON payload size limits, immutable event payloads, listener failure isolation, unsubscribe and close semantics. The existing trusted realtime authorization policy remains the required authorization boundary for subscribe/publish callers. This broker is not yet connected to an HTTP/WebSocket transport, does not persist events, and does not provide cross-instance delivery.
+
 ## Parallel execution rules
 
 1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
@@ -73,10 +81,10 @@ Regression tests for these cases are included in the existing phase-specific tes
 ## Immediate parallel backlog
 
 - Phase 1/10: add recovery evidence reporting and preserve the measured backup/restore acceptance gates.
-- Phase 2/3: complete project-scoped credential lifecycle and cross-route authorization tests.
-- Phase 3/5: implement project-scoped API credentials, scopes, revocation and usage metering on the trusted authorization boundary.
+- Phase 2/3/5: complete API-key cross-route authorization and usage metering tests; add quotas, rotation and retention.
+- Phase 3/5: finish SDK, schemas, compatibility guarantees and billing-grade usage reconciliation.
 - Phase 4: connect provider-neutral object storage to authorized routes with explicit opt-in configuration and integration tests.
-- Phase 6: implement an authenticated realtime transport behind the shared authorization boundary.
+- Phase 6: connect the bounded broker to an authenticated network transport with reconnect/backpressure tests and multi-instance delivery.
 - Phase 7/8: define an isolated function job contract before enabling execution.
 - Phase 9: define a provider-neutral AI interface with project quotas and disabled-by-default configuration.
 
