@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { S3CompatibleObjectStorageAdapter } from "./s3-compatible-object-storage-adapter.js";
 
 class Command { constructor(input) { this.input = input; } }
@@ -22,7 +25,15 @@ const client = {
       if (input.IfNoneMatch === "*" && objects.has(input.Key)) {
         throw Object.assign(new Error("exists"), { $metadata: { httpStatusCode: 412 } });
       }
-      objects.set(input.Key, Buffer.from(input.Body));
+      let uploadedBody;
+      if (Buffer.isBuffer(input.Body) || input.Body instanceof Uint8Array) {
+        uploadedBody = Buffer.from(input.Body);
+      } else {
+        const chunks = [];
+        for await (const chunk of input.Body) chunks.push(Buffer.from(chunk));
+        uploadedBody = Buffer.concat(chunks);
+      }
+      objects.set(input.Key, uploadedBody);
       return {};
     }
     if (name === "GetObjectCommand") {
@@ -65,6 +76,31 @@ test("rejects conditional overwrite and returns missing objects safely", async (
   await assert.rejects(() => adapter.putObject({ key: "backups/db.sqlite", body: Buffer.from("other"), ifAbsent: true }), { code: "OBJECT_ALREADY_EXISTS" });
   assert.equal(await adapter.getObject({ key: "missing.sqlite" }), null);
   assert.equal(await adapter.headObject({ key: "missing.sqlite" }), null);
+});
+
+test("streams local backup files to remote storage and downloads atomically", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-s3-file-transfer-"));
+  const source = join(directory, "source.sqlite");
+  const destination = join(directory, "downloaded.sqlite");
+  try {
+    await writeFile(source, Buffer.from("streamed sqlite backup"));
+    const uploaded = await adapter.putFile({
+      key: "backups/streamed.sqlite", filePath: source, ifAbsent: true
+    });
+    assert.equal(uploaded.size, 22);
+    const downloaded = await adapter.downloadToFile({
+      key: "backups/streamed.sqlite", destinationPath: destination,
+      expectedChecksum: uploaded.checksumSha256
+    });
+    assert.equal(downloaded.checksumSha256, uploaded.checksumSha256);
+    assert.deepEqual(await readFile(destination), await readFile(source));
+    await assert.rejects(() => adapter.downloadToFile({
+      key: "backups/streamed.sqlite", destinationPath: destination,
+      expectedChecksum: uploaded.checksumSha256
+    }), { code: "EEXIST" });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("rejects remote objects whose returned checksum does not match the bytes", async () => {
