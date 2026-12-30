@@ -15,7 +15,7 @@ test("accepts the first replay claim and rejects a duplicate", () => {
   try {
     const storage =
       new DatabaseRestoreRecoveryAuthorizationReplayStorage({
-        filePath: join(directory, "replay.sqlite")
+        databasePath: join(directory, "replay.sqlite")
       });
 
     const record = {
@@ -89,7 +89,7 @@ test("rejects expired replay records", () => {
   try {
     const storage =
       new DatabaseRestoreRecoveryAuthorizationReplayStorage({
-        filePath: join(directory, "replay.sqlite")
+        databasePath: join(directory, "replay.sqlite")
       });
 
     assert.throws(
@@ -100,7 +100,7 @@ test("rejects expired replay records", () => {
         action: "database.restore",
         resourceId: "project-1"
       }),
-      /expiresAt/
+      /expiration timestamp/
     );
 
     storage.close();
