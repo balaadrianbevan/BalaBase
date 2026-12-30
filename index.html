@@ -66,9 +66,84 @@ function renderOverview(){const user=currentUser||{};pageContent.innerHTML=`
 <div class="account-row"><span>Account email</span><span>${escapeHTML(user.email||"Not available")}</span></div><div class="account-row"><span>User ID</span><span>${escapeHTML(user.id||"Not available")}</span></div><div class="account-row"><span>Account created</span><span>${formatDate(user.createdAt)}</span></div><div class="account-row"><span>Authentication</span><span class="status">BalaBase API</span></div><div class="account-row"><span>Account store</span><span id="profileStatus" class="status">BalaBase user store</span></div></div><div id="notice"></div></div>
 <div class="section"><div class="section-title">BalaBase Services</div><div class="cards">${Object.entries(modules).map(([key,item])=>`<div class="card"><div class="card-icon">${item.icon}</div><h3>${item.title}</h3><p>${item.description}</p><button class="secondary module-open" data-page="${key}" style="margin-top:14px">Open section</button></div>`).join("")}</div></div>`;
 document.querySelectorAll(".module-open").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.page)))}
+
+async function renderAiStudio(){
+  pageContent.innerHTML=`
+    <h1 class="welcome">BalaBase AI Studio</h1>
+    <div class="subtext">Build AI-powered features using your BalaBase projects.</div>
+    <section class="panel-message" style="text-align:left;max-width:900px;margin:20px auto">
+      <h2>Generate with an AI model</h2>
+      <p>Choose a project you can access, enter a prompt and send it through BalaBase's authenticated AI API.</p>
+      <p style="font-size:13px;color:var(--muted,#9aa8ba)">The server operator must configure and enable an OpenAI-compatible provider. Provider credentials stay on the server and must never be entered here.</p>
+      <form id="aiStudioForm" style="display:grid;gap:12px;text-align:left">
+        <label for="aiProject">Project</label>
+        <select id="aiProject" required style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
+          <option value="">Loading your projects…</option>
+        </select>
+        <label for="aiModel">Model (optional)</label>
+        <input id="aiModel" maxlength="100" placeholder="Use the server's default model" autocomplete="off">
+        <label for="aiPrompt">Prompt</label>
+        <textarea id="aiPrompt" rows="7" maxlength="12000" required placeholder="Describe what you want your AI model to do…" style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit;resize:vertical"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="primary" id="aiGenerateButton" type="submit" disabled>Generate response</button>
+          <span id="aiUsage" aria-live="polite"></span>
+        </div>
+      </form>
+      <div id="aiStudioMessage" role="status" aria-live="polite" style="margin-top:14px"></div>
+      <section id="aiResultPanel" hidden style="margin-top:18px">
+        <h3>AI response</h3>
+        <pre id="aiResultText" style="white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:8px;background:#101827"></pre>
+        <div id="aiResultMeta" style="font-size:12px;color:var(--muted,#9aa8ba)"></div>
+      </section>
+    </section>
+  `;
+  const projectSelect=document.getElementById("aiProject");
+  const form=document.getElementById("aiStudioForm");
+  const generateButton=document.getElementById("aiGenerateButton");
+  const message=document.getElementById("aiStudioMessage");
+  const resultPanel=document.getElementById("aiResultPanel");
+  try{
+    const response=await apiRequest("/api/projects");
+    const projects=Array.isArray(response.projects)?response.projects:[];
+    projectSelect.innerHTML=projects.length
+      ? '<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("")
+      : '<option value="">No projects found</option>';
+    generateButton.disabled=projects.length===0;
+    if(!projects.length)message.textContent="No projects are available to this account yet. Create a project using the BalaBase Projects API, then return here.";
+  }catch(error){
+    projectSelect.innerHTML='<option value="">Projects could not be loaded</option>';
+    message.textContent=readableError(error);
+  }
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const projectId=projectSelect.value;
+    const prompt=document.getElementById("aiPrompt").value.trim();
+    const model=document.getElementById("aiModel").value.trim();
+    if(!projectId){message.textContent="Select a project first.";return}
+    if(!prompt){message.textContent="Enter a prompt first.";return}
+    generateButton.disabled=true;
+    message.textContent="Sending your request securely through BalaBase…";
+    resultPanel.hidden=true;
+    try{
+      const body={provider:"openai-compatible",prompt};
+      if(model)body.model=model;
+      const response=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/generate",{method:"POST",body});
+      const result=response.result||{};
+      document.getElementById("aiResultText").textContent=result.text||"The provider returned an empty response.";
+      document.getElementById("aiResultMeta").textContent=[result.provider||"AI provider",result.model||"Default model",result.usage?("Input "+result.usage.inputChars+" chars · Output "+result.usage.outputChars+" chars"):null].filter(Boolean).join(" · ");
+      resultPanel.hidden=false;
+      message.textContent="AI response received from BalaBase.";
+    }catch(error){
+      message.textContent=readableError(error);
+    }finally{
+      generateButton.disabled=!projectSelect.value;
+    }
+  });
+}
+
 function renderModule(key){const item=modules[key];if(!item)return renderOverview();pageContent.innerHTML=`<h1 class="welcome">${item.title}</h1><div class="subtext">BalaBase Developer Platform</div><div class="panel-message"><div style="font-size:35px">${item.icon}</div><h2>${item.title}</h2><p>${item.description}</p><span class="module-status">Module under development</span><p>This section is part of the BalaBase development roadmap. Its production functionality will be enabled as the corresponding backend services are completed.</p><button class="secondary" id="backButton">Back to Overview</button></div>`;document.getElementById("backButton").addEventListener("click",()=>openPage("overview"))}
 function updateNavigation(page){document.querySelectorAll(".nav-button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===page))}
-function showPage(page){currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
+function showPage(page){currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="ai")renderAiStudio();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
 function openPage(page){if(!modules[page]&&page!=="overview")return;if(page===currentPage){showPage(page);return}pageHistory.push(currentPage);history.pushState({balaBase:true,page},"",location.pathname+location.search+"#"+page);showPage(page)}
 function startBackNavigation(){pageHistory=[];historyReady=true;history.replaceState({balaBase:true,guard:true,page:"overview"},"",location.pathname+location.search+"#overview");history.pushState({balaBase:true,page:"overview"},"",location.pathname+location.search+"#overview");showPage("overview")}
 function showDashboard(){loginScreen.classList.add("hidden");dashboard.classList.remove("hidden");startBackNavigation()}
