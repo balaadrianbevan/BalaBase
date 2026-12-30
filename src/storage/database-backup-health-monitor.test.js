@@ -136,6 +136,23 @@ test("marks recorded remote backups unverified when no remote verifier is config
   assert.equal(result.checks[0].remoteBackupStatus, "unverified");
 });
 
+test("treats missing remote copies as critical when remote backup is required", async () => {
+  const monitor = new DatabaseBackupHealthMonitor({
+    manifest: createManifest([{
+      id: "remote-required-missing", backupPath,
+      sha256: verification.sha256,
+      sizeBytes: verification.sizeBytes,
+      createdAt: "2026-12-19T11:00:00.000Z"
+    }]),
+    remoteRequired: true,
+    clock: () => new Date("2026-12-19T12:00:00.000Z")
+  });
+  const result = await monitor.inspect();
+  assert.equal(result.status, "critical");
+  assert.equal(result.remoteMissingCount, 1);
+  assert.equal(result.checks[0].remoteBackupStatus, "missing");
+});
+
 test("verifies remote backup receipts through the configured remote verifier", async () => {
   const monitor = new DatabaseBackupHealthMonitor({
     manifest: createManifest([{
