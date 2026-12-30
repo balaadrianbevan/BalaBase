@@ -13,7 +13,7 @@ const token = "test-only-token-that-is-at-least-32-chars";
 
 test("serves Prometheus exposition only to a valid bearer token", () => {
   const handler = createPrometheusMetricsHandler({
-    registry: { toPrometheus: () => "balabase_up 1\\n" },
+    registry: { toPrometheus: () => "balabase_up 1\n" },
     token
   });
   const response = responseRecorder();
@@ -21,11 +21,11 @@ test("serves Prometheus exposition only to a valid bearer token", () => {
   assert.equal(response.status, 200);
   assert.match(response.headers["Content-Type"], /text\\/plain/);
   assert.equal(response.headers["Cache-Control"], "no-store");
-  assert.equal(response.body, "balabase_up 1\\n");
+  assert.equal(response.body, "balabase_up 1\n");
 });
 
 test("conceals the scrape endpoint when disabled or unauthorized", () => {
-  const registry = { toPrometheus: () => "balabase_up 1\\n" };
+  const registry = { toPrometheus: () => "balabase_up 1\n" };
   const disabled = responseRecorder();
   createPrometheusMetricsHandler({ registry })(
     { method: "GET", headers: {} }, disabled
@@ -39,7 +39,7 @@ test("conceals the scrape endpoint when disabled or unauthorized", () => {
 });
 
 test("rejects invalid tokens and non-GET requests", () => {
-  const registry = { toPrometheus: () => "balabase_up 1\\n" };
+  const registry = { toPrometheus: () => "balabase_up 1\n" };
   assert.throws(() => createPrometheusMetricsHandler({ registry, token: "short" }), TypeError);
   const response = responseRecorder();
   createPrometheusMetricsHandler({ registry, token })(
