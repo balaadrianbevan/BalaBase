@@ -56,8 +56,8 @@ function validateId(value, label) {
     value.length > 128 ||
     value !== value.trim() ||
     value.includes("/") ||
-    value.includes("\\\\") ||
-    value.includes("\\0") ||
+    value.includes("\\") ||
+    value.includes("\0") ||
     value === "." ||
     value === ".."
   ) {
