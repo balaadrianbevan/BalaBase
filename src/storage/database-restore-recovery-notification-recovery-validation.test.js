@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import {
   DatabaseRestoreRecoveryNotificationRecovery
-} from "./database-restore-recovery-notification-recovery.js";
+} from "./database-restore-recovery-notification-recovery.js/database-restore-recovery-notification-recovery.js";
 
 test("rejects a zero minimum processing age", () => {
   const recovery =

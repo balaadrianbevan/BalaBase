@@ -22,7 +22,7 @@
 
 import {
   DatabaseRestoreRecoveryIncidentLock
-} from "./database-restore-recovery-incident-lock.js";
+} from "./database-restore-recovery-incident-lock.js/database-restore-recovery-incident-lock.js";
 
 export class DatabaseRestoreRecoveryCoordinatedOutbox {
   constructor(options = {}) {
