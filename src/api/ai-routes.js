@@ -111,7 +111,10 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       }
       const body = await readBody(request);
       const cancellation = new AbortController();
-      const onRequestAborted = () => cancellation.abort();
+      const onRequestAborted = () => {
+        cancellation.abort();
+        if (!response.destroyed && typeof response.destroy === "function") response.destroy();
+      };
       const onResponseClosed = () => {
         if (!response.writableEnded) cancellation.abort();
       };
