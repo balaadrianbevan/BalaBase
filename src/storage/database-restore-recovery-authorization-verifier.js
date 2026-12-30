@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE RECOVERY AUTHORIZATION VERIFIER
- * Version: 1.1.1
+ * Version: 1.3.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -29,19 +29,21 @@ export class DatabaseRestoreRecoveryAuthorizationVerifier {
     this.clock = clock;
   }
 
-  async verify(decision, expected = {}) {
+  verify(decision, expected = {}) {
     try {
-      const allowed = await this.permissionPolicy.allows(
-        expected.action,
-        expected
-      );
-      if (allowed !== true) return false;
+      if (this.permissionPolicy.allows(expected.action, expected) !== true) {
+        return false;
+      }
 
       const validation = this.decisionValidator.validate(decision, expected);
-      if (!validation || validation.valid !== true) return false;
+      if (!validation || validation.valid !== true) {
+        return false;
+      }
 
       const scope = this.scopeValidator.validate(decision, expected);
-      if (!scope || scope.valid !== true) return false;
+      if (!scope || scope.valid !== true) {
+        return false;
+      }
 
       const verifiedAt = this.clock();
       return Number.isSafeInteger(verifiedAt) && verifiedAt >= 0;
