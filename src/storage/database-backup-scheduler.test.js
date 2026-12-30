@@ -9,6 +9,7 @@ function createFixture(overrides = {}) {
     records: [],
     remote: [],
     remoteRecords: [],
+    retention: [],
     errors: []
   };
 
@@ -81,6 +82,22 @@ test("runs one backup and records it in the manifest", async () => {
     calls.records[0].backupPath,
     calls.backups[0].destinationPath
   );
+});
+
+test("runs configured remote-aware retention after recording a backup", async () => {
+  const { scheduler, calls } = createFixture({
+    retentionManager: {
+      async pruneWithRemote(options) {
+        calls.retention.push(options);
+        return { success: true, removed: 0 };
+      }
+    }
+  });
+  const result = await scheduler.runOnce();
+  assert.equal(result.retention.success, true);
+  assert.equal(calls.retention.length, 1);
+  assert.equal(calls.retention[0].keepLast, scheduler.policy.keepLast);
+  assert.equal(calls.retention[0].maxAgeDays, scheduler.policy.maxAgeDays);
 });
 
 test("refuses a remote-required backup policy without a publisher", () => {
