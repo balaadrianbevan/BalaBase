@@ -76,6 +76,28 @@ test("accepts a correctly scoped API key for realtime publishing", async () => {
   await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { payload: "api-key" }, "key"), response);
   assert.equal(response.statusCode, 202);
 });
+test("enforces a bounded per-project publish rate limit", async () => {
+  let now = 10_000;
+  const limitedBroker = new RealtimeEventBroker();
+  const limited = createRealtimeRoutes({
+    broker: limitedBroker, authorizationPolicy: policy,
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({}); } },
+    maxPublishesPerMinute: 1, clock: () => now
+  });
+  const first = createResponse();
+  await limited(request("/api/realtime/projects/p1/events?topic=limited", "POST", { payload: 1 }), first);
+  assert.equal(first.statusCode, 202);
+  const second = createResponse();
+  await limited(request("/api/realtime/projects/p1/events?topic=limited", "POST", { payload: 2 }), second);
+  assert.equal(second.statusCode, 429);
+  assert.equal(second.chunks.join("").includes("RATE_LIMIT_EXCEEDED"), true);
+  now += 60_000;
+  const third = createResponse();
+  await limited(request("/api/realtime/projects/p1/events?topic=limited", "POST", { payload: 3 }), third);
+  assert.equal(third.statusCode, 202);
+  limitedBroker.close();
+});
+
 test("rejects malformed event fields and invalid topics", async () => {
   const badBody = createResponse();
   await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { admin: true }), badBody);
