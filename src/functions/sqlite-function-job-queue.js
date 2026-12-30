@@ -21,6 +21,9 @@ function encodeJson(value, limit, label) {
   let encoded;
   try { encoded = JSON.stringify(value === undefined ? null : value); }
   catch { throw new FunctionJobQueueError(`${label} must be JSON serializable.`, "INVALID_JOB_JSON"); }
+  if (typeof encoded !== "string") {
+    throw new FunctionJobQueueError(`${label} must be a JSON value.`, "INVALID_JOB_JSON");
+  }
   if (Buffer.byteLength(encoded, "utf8") > limit) {
     throw new FunctionJobQueueError(`${label} exceeds the configured size limit.`, "JOB_DATA_TOO_LARGE");
   }
