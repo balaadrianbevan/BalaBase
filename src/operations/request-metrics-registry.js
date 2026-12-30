@@ -1,6 +1,7 @@
 /*
  * BALABASE LOW-CARDINALITY REQUEST METRICS
  * In-memory operational counters; stores no query strings, identities or payloads.
+ * Prometheus exposition is generated from bounded labels only.
  * FOR THE GLORY OF YAHUAH
  */
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
@@ -8,7 +9,7 @@ const BUCKETS = Object.freeze([5, 10, 25, 50, 100, 250, 500, 1000, 5000]);
 function routeLabel(pathname) {
   if (pathname === "/health") return "/health";
   if (pathname === "/api/projects") return "/api/projects";
-  if (/^\/api\/projects\/[^/]+/.test(pathname)) return "/api/projects/:id";
+  if (/^\\/api\\/projects\\/[^/]+/.test(pathname)) return "/api/projects/:id";
   if (pathname.startsWith("/api/auth/")) return "/api/auth/*";
   if (pathname.startsWith("/api/database/")) return "/api/database/*";
   if (pathname.startsWith("/api/storage/")) return "/api/storage/*";
@@ -17,6 +18,10 @@ function routeLabel(pathname) {
   if (pathname.startsWith("/api/ai/")) return "/api/ai/*";
   if (pathname.startsWith("/api/v")) return "/api/v*";
   return "/other";
+}
+function metricLabels(method, route, extra = "") {
+  const base = `method="${method}",route="${route}"`;
+  return extra ? `{${base},${extra}}` : `{${base}}`;
 }
 export class RequestMetricsRegistry {
   constructor({ maxSeries = 64, clock = Date.now } = {}) {
@@ -66,6 +71,33 @@ export class RequestMetricsRegistry {
       }))),
       droppedSeries: this.droppedSeries
     });
+  }
+  toPrometheus() {
+    const lines = [
+      "# HELP balabase_http_requests_total Total completed HTTP requests.",
+      "# TYPE balabase_http_requests_total counter",
+      "# HELP balabase_http_responses_total Completed HTTP responses by status class.",
+      "# TYPE balabase_http_responses_total counter",
+      "# HELP balabase_http_request_duration_ms HTTP request duration in milliseconds.",
+      "# TYPE balabase_http_request_duration_ms histogram",
+      "# HELP balabase_http_metrics_dropped_series_total Metric series rejected by the cardinality limit.",
+      "# TYPE balabase_http_metrics_dropped_series_total counter"
+    ];
+    for (const entry of this.series.values()) {
+      const labels = metricLabels(entry.method, entry.route);
+      lines.push(`balabase_http_requests_total${labels} ${entry.requests}`);
+      for (const [statusClass, count] of Object.entries(entry.status)) {
+        lines.push(`balabase_http_responses_total${metricLabels(entry.method, entry.route, `status_class="${statusClass}"`)} ${count}`);
+      }
+      for (const bucket of BUCKETS) {
+        lines.push(`balabase_http_request_duration_ms_bucket${metricLabels(entry.method, entry.route, `le="${bucket}"`)} ${entry.latencyBuckets[String(bucket)]}`);
+      }
+      lines.push(`balabase_http_request_duration_ms_bucket${metricLabels(entry.method, entry.route, 'le="+Inf"')} ${entry.requests}`);
+      lines.push(`balabase_http_request_duration_ms_sum${labels} ${entry.totalDurationMs}`);
+      lines.push(`balabase_http_request_duration_ms_count${labels} ${entry.requests}`);
+    }
+    lines.push(`balabase_http_metrics_dropped_series_total ${this.droppedSeries}`);
+    return `${lines.join("\\n")}\\n`;
   }
   reset() { this.series.clear(); this.droppedSeries = 0; }
 }
