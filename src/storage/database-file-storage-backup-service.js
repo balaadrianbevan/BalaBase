@@ -87,7 +87,8 @@ function validateRemoteManifest(value, snapshotId) {
   if (!value || value.version !== 1 || value.snapshotId !== snapshotId ||
       !Array.isArray(value.files) || !Number.isSafeInteger(value.fileCount) ||
       value.fileCount !== value.files.length || !Number.isSafeInteger(value.totalBytes) ||
-      typeof value.databaseBackupSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(value.databaseBackupSha256)) {
+      typeof value.databaseBackupSha256 !== "string" || !/^[a-f0-9]{64}$/i.test(value.databaseBackupSha256) ||
+      !Number.isFinite(Date.parse(value.createdAt))) {
     throw new Error("Remote file snapshot manifest is invalid.");
   }
   const seen = new Set();
@@ -215,7 +216,8 @@ export class DatabaseFileStorageBackupService {
     regularFile(manifestPath, "Snapshot manifest");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
     safeSnapshotId(manifest?.snapshotId);
-    if (manifest.version !== 1 || basenameOf(directory) !== manifest.snapshotId || !Array.isArray(manifest.files)) {
+    if (manifest.version !== 1 || basenameOf(directory) !== manifest.snapshotId ||
+        !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files)) {
       throw new Error("File snapshot manifest is invalid.");
     }
     if (manifest.fileCount !== manifest.files.length || !Number.isSafeInteger(manifest.totalBytes)) {
