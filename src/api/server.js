@@ -23,6 +23,7 @@
  */
 
 import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
 import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
@@ -1142,6 +1143,41 @@ const server = createServer(
           response
         );
 
+        return;
+      }
+
+      // SAME-ORIGIN DASHBOARD
+      // Serving the dashboard from the API origin keeps session cookies
+      // first-party and avoids cross-site cookie/CORS dependencies.
+      if (
+        (pathname === "/" || pathname === "/index.html") &&
+        (request.method === "GET" || request.method === "HEAD")
+      ) {
+        try {
+          const dashboard = await readFile(resolve(process.cwd(), "index.html"));
+          response.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Length": String(dashboard.length),
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "X-Frame-Options": "DENY"
+          });
+          response.end(request.method === "HEAD" ? undefined : dashboard);
+        } catch {
+          sendJSON(response, 503, {
+            success: false,
+            error: "The BalaBase dashboard is not available on this deployment."
+          });
+        }
+        return;
+      }
+
+      if (pathname === "/" || pathname === "/index.html") {
+        sendJSON(response, 405, {
+          success: false,
+          error: "Method not allowed."
+        }, { Allow: "GET, HEAD" });
         return;
       }
 
