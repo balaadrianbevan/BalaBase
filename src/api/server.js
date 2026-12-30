@@ -502,7 +502,7 @@ let fileContentRetentionStatus = { status: "pending" };
 const fileContentBackupHooks = {
   afterBackup: async ({ backup, manifestEntry, remoteBackup, objectStorage, remoteRequired }) => {
     try {
-      const snapshot = fileContentBackupService.createSnapshot({
+      const snapshot = await fileContentBackupService.createSnapshot({
         databaseBackupPath: backup.backupPath,
         // Use the manifest's independently verified fingerprint as the
         // canonical identity for the paired file-content snapshot.
@@ -559,7 +559,7 @@ const fileContentBackupHooks = {
       return { status: "critical", reason: "file-content-backup-or-retention-not-verified" };
     }
     try {
-      const local = fileContentBackupService.verifySnapshot(fileContentBackupStatus.directoryPath);
+      const local = await fileContentBackupService.verifySnapshot(fileContentBackupStatus.directoryPath);
       let remote = null;
       if (remoteRequired) {
         remote = await fileContentBackupService.verifyRemoteSnapshot({
