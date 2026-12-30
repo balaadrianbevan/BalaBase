@@ -55,7 +55,7 @@ export class DatabaseRestoreRecoveryNotificationWorkerRunner {
     let started;
 
     try {
-      started = this.coordinator.start();
+      started = await this.coordinator.start();
 
       if (!started || started.started !== true) {
         return {
