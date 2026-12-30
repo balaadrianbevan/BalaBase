@@ -1,26 +1,40 @@
 const ALLOWED_ACTIONS = new Set(["s3:GetObject", "s3:PutObject", "s3:ListBucket"]);
+const ALLOWED_STATEMENT_FIELDS = new Set(["Effect", "Principal", "Action", "Resource", "Sid"]);
 
 export function validateR2AuditAccessPolicy(policy, { bucketArn, writerPrincipal } = {}) {
   if (!policy || typeof policy !== "object" || !Array.isArray(policy.Statement) ||
-      typeof bucketArn !== "string" || !bucketArn.startsWith("arn:") ||
-      typeof writerPrincipal !== "string" || !writerPrincipal.startsWith("arn:")) {
+      typeof bucketArn !== "string" || !/^arn:[^:*]+:s3:::[^/]+$/.test(bucketArn) ||
+      typeof writerPrincipal !== "string" || !/^arn:[^:*]+:[^:]+::[0-9]{12}:.+$/.test(writerPrincipal)) {
     return { valid: false, reason: "A policy, exact bucket ARN, and scoped writer principal are required." };
   }
   const statements = policy.Statement;
   if (statements.length !== 2) {
     return { valid: false, reason: "The audit policy must contain exactly two narrowly scoped allow statements." };
   }
-  const objectArn = `${bucketArn}/security-audit/anchors/*`;
-  const normalized = statements.map(statement => ({
-    effect: statement?.Effect,
-    principal: statement?.Principal?.AWS,
-    actions: Array.isArray(statement?.Action) ? statement.Action : [statement?.Action],
-    resources: Array.isArray(statement?.Resource) ? statement.Resource : [statement?.Resource]
-  }));
-  if (normalized.some(item => item.effect !== "Allow" || item.principal !== writerPrincipal ||
-      item.actions.some(action => !ALLOWED_ACTIONS.has(action)))) {
-    return { valid: false, reason: "Only the named writer principal and approved S3 actions may be allowed." };
+
+  const normalized = [];
+  for (const statement of statements) {
+    if (!statement || typeof statement !== "object" || Array.isArray(statement) ||
+        Object.keys(statement).some(key => !ALLOWED_STATEMENT_FIELDS.has(key)) ||
+        statement.Effect !== "Allow" ||
+        !statement.Principal || typeof statement.Principal !== "object" ||
+        Array.isArray(statement.Principal) ||
+        Object.keys(statement.Principal).length !== 1 ||
+        statement.Principal.AWS !== writerPrincipal) {
+      return { valid: false, reason: "Only the named writer principal and the supported least-privilege statement shape may be allowed." };
+    }
+    const actions = Array.isArray(statement.Action) ? statement.Action : [statement.Action];
+    const resources = Array.isArray(statement.Resource) ? statement.Resource : [statement.Resource];
+    if (actions.some(action => typeof action !== "string" || !ALLOWED_ACTIONS.has(action)) ||
+        new Set(actions).size !== actions.length ||
+        resources.some(resource => typeof resource !== "string" || !resource.trim()) ||
+        new Set(resources).size !== resources.length) {
+      return { valid: false, reason: "The policy contains an unsupported action or resource." };
+    }
+    normalized.push({ actions, resources });
   }
+
+  const objectArn = `${bucketArn}/security-audit/anchors/*`;
   const bucketStatement = normalized.find(item =>
     item.actions.length === 1 && item.actions[0] === "s3:ListBucket");
   const objectStatement = normalized.find(item =>
