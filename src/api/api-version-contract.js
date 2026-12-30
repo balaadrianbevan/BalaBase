@@ -52,7 +52,7 @@ export function parseVersionedApiPath(pathname, supportedVersions = DEFAULT_SUPP
     }
     if (decoded === "." || decoded === ".." ||
         decoded.includes("/") || decoded.includes("\\") ||
-        decoded.includes("%") || /[\\u0000-\\u001f\\u007f]/.test(decoded)) {
+        decoded.includes("%") || /[\u0000-\u001f\u007f]/.test(decoded)) {
       throw new ApiVersionError("The API resource path is invalid.");
     }
   }
