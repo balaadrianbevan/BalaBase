@@ -427,8 +427,14 @@ export function createProjectRoutes(options = {}) {
           if (!Number.isSafeInteger(since) || since < 0) {
             throw new ProjectRouteError("Invalid usage start time.", 400, "INVALID_USAGE_QUERY");
           }
+          const rawLimit = url.searchParams.has("limit")
+            ? Number(url.searchParams.get("limit"))
+            : 100;
+          if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 500) {
+            throw new ProjectRouteError("Usage limit must be an integer from 1 to 500.", 400, "INVALID_USAGE_QUERY");
+          }
           const usage = await apiKeys.usage({
-            securityContext, projectId: apiProjectId, keyId, since
+            securityContext, projectId: apiProjectId, keyId, since, limit: rawLimit
           });
           sendJSON(response, 200, { success: true, usage });
           return;
