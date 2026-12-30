@@ -1,85 +1,57 @@
 /*
  * BALABASE RESTORE RECOVERY AUTHORIZATION VERIFIER
- * Version: 1.1.0
+ * Version: 1.2.0
  * FOR THE GLORY OF YAHUAH
  */
 
 export class DatabaseRestoreRecoveryAuthorizationVerifier {
   constructor({
-    permissionPolicy,
-    decisionValidator,
-    scopeValidator,
-    clock = Date.now
+    permissionPolicy, decisionValidator, scopeValidator, clock = Date.now
   } = {}) {
-    if (
-      !permissionPolicy ||
-      typeof permissionPolicy.allows !== "function"
-    ) {
+    if (!permissionPolicy || typeof permissionPolicy.allows !== "function") {
       throw new TypeError("Permission policy is required.");
     }
-
-    if (
-      !decisionValidator ||
-      typeof decisionValidator.validate !== "function"
-    ) {
+    if (!decisionValidator || typeof decisionValidator.validate !== "function") {
       throw new TypeError("Decision validator is required.");
     }
-
-    if (
-      !scopeValidator ||
-      typeof scopeValidator.validate !== "function"
-    ) {
+    if (!scopeValidator || typeof scopeValidator.validate !== "function") {
       throw new TypeError("Resource scope validator is required.");
     }
-
     if (typeof clock !== "function") {
       throw new TypeError("clock must be a function.");
     }
-
     this.permissionPolicy = permissionPolicy;
     this.decisionValidator = decisionValidator;
     this.scopeValidator = scopeValidator;
     this.clock = clock;
   }
 
-  async verify(decision, expected = {}) {
+  verify(decision, expected = {}) {
+    const deny = (reason) => Object.freeze({
+      authorized: false,
+      reason,
+      verifiedAt: null
+    });
+
     try {
-      const allowed = await this.permissionPolicy.allows(
-        expected.action,
-        expected
-      );
-
-      if (allowed !== true) {
-        return false;
+      if (this.permissionPolicy.allows(expected.action, expected) !== true) {
+        return deny("permission-denied");
       }
-
-      const validation = this.decisionValidator.validate(
-        decision,
-        expected
-      );
-
+      const validation = this.decisionValidator.validate(decision, expected);
       if (!validation || validation.valid !== true) {
-        return false;
+        return deny("decision-invalid");
       }
-
-      const scope = this.scopeValidator.validate(
-        decision,
-        expected
-      );
-
+      const scope = this.scopeValidator.validate(decision, expected);
       if (!scope || scope.valid !== true) {
-        return false;
+        return deny("resource-scope-invalid");
       }
-
       const verifiedAt = this.clock();
-
-      if (!Number.isSafeInteger(verifiedAt)) {
-        return false;
+      if (!Number.isSafeInteger(verifiedAt) || verifiedAt < 0) {
+        return deny("verification-clock-invalid");
       }
-
-      return true;
+      return Object.freeze({ authorized: true, reason: null, verifiedAt });
     } catch {
-      return false;
+      return deny("verification-failed");
     }
   }
 }
