@@ -39,13 +39,25 @@ test("replacement-host recovery restores the keyring and decrypts retained MFA r
   assert.throws(() => decryptTotpSecretWithKeyring(oldRecord, retiredRing), { code: "MFA_KEY_UNAVAILABLE" });
 });
 
-test("MFA keyring backup rejects a wrong backup key and tampering", () => {
+test("MFA keyring backup rejects a wrong backup key and ciphertext tampering", () => {
   const backup = createEncryptedMfaKeyringBackup(ROTATED_RING, BACKUP_KEY);
   assert.throws(() => restoreEncryptedMfaKeyringBackup(backup, "bb".repeat(32)),
     { code: "MFA_KEYRING_BACKUP_RECOVERY_FAILED" });
   const firstCharacter = backup.ciphertext[0] === "A" ? "B" : "A";
   const tampered = { ...backup, ciphertext: firstCharacter + backup.ciphertext.slice(1) };
   assert.throws(() => restoreEncryptedMfaKeyringBackup(tampered, BACKUP_KEY),
+    { code: "MFA_KEYRING_BACKUP_RECOVERY_FAILED" });
+});
+
+test("MFA backup key must be independent from all MFA encryption keys", () => {
+  assert.throws(() => createEncryptedMfaKeyringBackup(OLD_RING, OLD_KEY), /different from every MFA encryption key/);
+});
+
+test("MFA backup rejects malformed nonce, tag and base64url data", () => {
+  const backup = createEncryptedMfaKeyringBackup(ROTATED_RING, BACKUP_KEY);
+  assert.throws(() => restoreEncryptedMfaKeyringBackup({ ...backup, nonce: "AA" }, BACKUP_KEY),
+    { code: "MFA_KEYRING_BACKUP_RECOVERY_FAILED" });
+  assert.throws(() => restoreEncryptedMfaKeyringBackup({ ...backup, tag: "not-base64!" }, BACKUP_KEY),
     { code: "MFA_KEYRING_BACKUP_RECOVERY_FAILED" });
 });
 
