@@ -31,3 +31,14 @@ test("rejects invalid observations and supports reset", () => {
   metrics.reset();
   assert.equal(metrics.snapshot().series.length, 0);
 });
+
+test("labels AI and function routes without retaining project identifiers or query data", () => {
+  const metrics = new RequestMetricsRegistry();
+  metrics.record({ method: "POST", pathname: "/api/ai/projects/private-project/generate?prompt=secret", statusCode: 200, durationMs: 40 });
+  metrics.record({ method: "POST", pathname: "/api/functions/projects/another-private-project/jobs", statusCode: 202, durationMs: 25 });
+  const snapshot = metrics.snapshot();
+  assert.deepEqual(snapshot.series.map(item => item.route), ["/api/ai/*", "/api/functions/*"]);
+  const serialized = JSON.stringify(snapshot);
+  assert.equal(serialized.includes("private-project"), false);
+  assert.equal(serialized.includes("secret"), false);
+});
