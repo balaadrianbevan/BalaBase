@@ -72,6 +72,13 @@ export class BalaBaseAiRequestService {
       throw new AiRequestError("AI access could not be verified.", "AI_ACCESS_DENIED", 403);
     }
 
+    let adapter;
+    try {
+      adapter = this.registry.get(provider);
+    } catch {
+      throw new AiRequestError("The requested AI provider is unavailable.", "AI_PROVIDER_UNAVAILABLE", 503);
+    }
+
     const requestId = randomUUID();
     let quota;
     try {
@@ -87,13 +94,6 @@ export class BalaBaseAiRequestService {
     }
     if (!quota || quota.allowed !== true) {
       throw new AiRequestError("The project AI request allowance has been reached.", "AI_QUOTA_EXCEEDED", 429);
-    }
-
-    let adapter;
-    try {
-      adapter = this.registry.get(provider);
-    } catch {
-      throw new AiRequestError("The requested AI provider is unavailable.", "AI_PROVIDER_UNAVAILABLE", 503);
     }
 
     const controller = new AbortController();
