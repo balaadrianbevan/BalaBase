@@ -106,7 +106,8 @@ try {
           database: new DatabaseSync(sourcePath)
         },
         sourcePath,
-        destinationPath: backupPath
+        destinationPath: backupPath,
+        requiredTables: ["recovery_records"]
       });
 
       assert.equal(backupResult.success, true);
