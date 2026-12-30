@@ -95,6 +95,9 @@ export class RealtimeEventBroker {
     } catch {
       throw new RealtimeBrokerError("Realtime payload must be JSON serializable.", "INVALID_EVENT_PAYLOAD");
     }
+    if (typeof encoded !== "string") {
+      throw new RealtimeBrokerError("Realtime payload must be a JSON value.", "INVALID_EVENT_PAYLOAD");
+    }
     if (Buffer.byteLength(encoded, "utf8") > this.maxPayloadBytes) {
       throw new RealtimeBrokerError("Realtime payload exceeds the configured limit.", "EVENT_TOO_LARGE");
     }
