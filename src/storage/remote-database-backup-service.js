@@ -35,6 +35,10 @@ export class RemoteDatabaseBackupService {
         typeof objectStorage.downloadToFile !== "function") {
       throw new TypeError("A remote object storage provider with file upload and download support is required.");
     }
+    if (objectStorage.capabilities?.conditionalCreate !== true ||
+        objectStorage.capabilities?.sha256Checksums !== true) {
+      throw new TypeError("Remote backup storage must guarantee conditional creation and SHA-256 checksums.");
+    }
     if (!restoreService || typeof restoreService.restoreDatabase !== "function" ||
         typeof verifyBackup !== "function" || typeof clock !== "function") {
       throw new TypeError("Remote backup verification and restore dependencies are required.");
