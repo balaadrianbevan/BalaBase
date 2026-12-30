@@ -235,6 +235,7 @@ test(
   "rejects a backup that fails SQLite schema verification",
   async () => {
     database.close();
+    rmSync(sourcePath, { force: true });
 
     database = createDatabase(
       sourcePath,
