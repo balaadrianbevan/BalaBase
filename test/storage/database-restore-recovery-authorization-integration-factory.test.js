@@ -64,7 +64,7 @@ function createIntegration() {
   };
 
   const permissionPolicy = {
-    allows: async () => true
+    allows: () => true
   };
 
   const integration =
