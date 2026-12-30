@@ -59,7 +59,7 @@ const created = await client.database.createRecord(
 const files = await client.storage.listFiles("PROJECT_ID");
 ```
 
-The SDK requires HTTPS except for localhost development, sends credentials only in the Authorization header, encodes path identifiers, and exposes structured `BalaBaseApiError` failures. Its current convenience methods cover database collections/records and file listing/upload/download/deletion. It does not embed a credential, perform key management, or enable an AI provider.
+The SDK requires HTTPS except for localhost development, sends credentials only in the Authorization header, encodes path identifiers, and exposes structured `BalaBaseApiError` failures. Its current convenience methods cover database collections/records, file listing/upload/download/deletion, and authenticated realtime event publishing/SSE subscription. It does not embed a credential, perform key management, or enable an AI provider.
 
 ## Realtime transport
 
