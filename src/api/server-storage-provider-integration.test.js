@@ -284,6 +284,9 @@ async function runTests() {
         target.status === "healthy" && target.backupCount === 1 &&
         target.verifiedCount === 1 && target.failedCount === 0
       ));
+      const coreBackup = body.databaseBackups.health.targets.find(target => target.name === "core");
+      assert.equal(coreBackup.checks[0].watermarkAvailable, true);
+      assert.equal(coreBackup.checks[0].committedWriteWatermark.sequence, 0);
     });
 
     check("Readiness output contains no provider exception or connection details", () => {
