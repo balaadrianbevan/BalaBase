@@ -16,6 +16,9 @@ test("rejects invalid adapters and duplicate providers", () => {
   const registry = new AiProviderRegistry();
   assert.throws(() => registry.register("provider", {}), /adapter contract/);
   const adapter = { generate() {}, checkHealth() {} };
-  registry.register("provider", adapter);
+  const unregister = registry.register("provider", adapter);
   assert.throws(() => registry.register("provider", adapter), /already registered/);
+  assert.equal(unregister(), true);
+  assert.equal(unregister(), false);
+  assert.equal(registry.list().length, 0);
 });
