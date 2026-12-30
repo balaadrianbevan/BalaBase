@@ -5,6 +5,8 @@
  * FOR THE GLORY OF YAHUAH
  */
 
+const MAX_REALTIME_FRAME_CHARS = 1024 * 1024;
+
 function requiredText(value, label) {
   if (typeof value !== "string" || !value.trim() || value.length > 256) {
     throw new TypeError(`${label} must be a non-empty string of at most 256 characters.`);
@@ -269,6 +271,12 @@ export class BalaBaseClient {
           const { done: ended, value } = await reader.read();
           if (ended) break;
           buffer += decoder.decode(value, { stream: true });
+          if (buffer.length > MAX_REALTIME_FRAME_CHARS) {
+            throw new BalaBaseApiError("Realtime event exceeded the 1 MiB frame limit.", {
+              status: response.status,
+              code: "REALTIME_EVENT_TOO_LARGE"
+            });
+          }
           buffer = buffer.replace(/\r\n/g, "\n");
           let boundary;
           while ((boundary = buffer.indexOf("\n\n")) !== -1) {
