@@ -421,6 +421,11 @@ export function createProjectRoutes(options = {}) {
         const keyId = apiKeyMatch[2] ? decodeProjectId(apiKeyMatch[2]) : null;
         const usageEndpoint = apiKeyMatch[3] === "usage";
         if (method === "GET" && usageEndpoint && keyId) {
+          const queryNames = [...url.searchParams.keys()];
+          if (queryNames.some(name => !["since", "limit"].includes(name)) ||
+              new Set(queryNames).size !== queryNames.length) {
+            throw new ProjectRouteError("Unsupported or duplicated usage query parameters.", 400, "INVALID_USAGE_QUERY");
+          }
           const since = url.searchParams.has("since")
             ? Number(url.searchParams.get("since"))
             : 0;
