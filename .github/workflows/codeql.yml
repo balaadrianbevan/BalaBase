@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - security/enable-codeql-on-main
   pull_request:
     branches:
       - main
