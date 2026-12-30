@@ -12,7 +12,7 @@ export class AiQuotaStoreError extends Error {
   }
 }
 function required(value, label) {
-  if (typeof value !== "string" || !value.trim() || value.length > 128 || /[\\/\\0]/.test(value)) {
+  if (typeof value !== "string" || !value.trim() || value.length > 128 || value.includes("/") || value.includes("\\") || value.includes("\0")) {
     throw new AiQuotaStoreError(`Invalid ${label}.`, "INVALID_AI_USAGE");
   }
   return value.trim();
