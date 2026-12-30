@@ -42,3 +42,12 @@ test("rejects unknown provider registration options", () => {
     error => error.code === "INVALID_PROVIDER_OPTIONS"
   );
 });
+
+test("rejects symbol-keyed AI provider registration options", () => {
+  const registry = new AiProviderRegistry();
+  const adapter = { generate() {}, checkHealth() {} };
+  assert.throws(
+    () => registry.register("provider", adapter, { enabled: false, [Symbol("hidden")]: true }),
+    error => error.code === "INVALID_PROVIDER_OPTIONS"
+  );
+});
