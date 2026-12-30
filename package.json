@@ -18,7 +18,7 @@
     "test:authentication-system": "node src/security/authentication-system.test.js",
     "test:authentication-api": "node src/security/authentication-api.test.js",
     "test:database-storage-runtime": "node src/api/database-storage-runtime.test.js",
-    "test:server": "node src/api/server.test.js && node src/api/server-storage-provider-integration.test.js",
+    "test:server": "node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js && node src/api/server.test.js && node src/api/server-storage-provider-integration.test.js",
     "test:rate-limiter": "node src/security/rate-limiter.test.js",
     "test:auth-rate-limit": "node src/security/auth-rate-limit.test.js",
     "test:rate-limit-integration": "node src/api/rate-limit-integration.test.js",
