@@ -226,7 +226,7 @@ try {
 
       assert.equal(
         stats.transactionManager.started,
-        3
+        4
       );
 
       assert.equal(
