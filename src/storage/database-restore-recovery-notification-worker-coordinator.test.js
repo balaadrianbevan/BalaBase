@@ -68,11 +68,11 @@ function fixture() {
   };
 }
 
-test("starts and finishes a coordinated execution", () => {
+test("starts and finishes a coordinated execution", async () => {
   const f = fixture();
 
   try {
-    const started = f.coordinator.start();
+    const started = await f.coordinator.start({ principalId: "worker-1", resourceId: "notification-queue-1", operatorReference: "worker-coordinator-test" });
 
     assert.equal(started.started, true);
 
@@ -89,11 +89,11 @@ test("starts and finishes a coordinated execution", () => {
   }
 });
 
-test("rejects a second coordinator while lock is held", () => {
+test("rejects a second coordinator while lock is held", async () => {
   const f = fixture();
 
   try {
-    const first = f.coordinator.start();
+    const first = await f.coordinator.start({ principalId: "worker-1", resourceId: "notification-queue-1", operatorReference: "worker-coordinator-test" });
 
     const second = new DatabaseRestoreRecoveryNotificationWorkerCoordinator({
       lock: new DatabaseRestoreRecoveryIncidentLock({
@@ -110,7 +110,7 @@ test("rejects a second coordinator while lock is held", () => {
     });
 
     assert.equal(first.started, true);
-    assert.equal(second.start().started, false);
+    assert.equal((await second.start({ principalId: "worker-2", resourceId: "notification-queue-1", operatorReference: "worker-coordinator-test-2" })).started, false);
 
     f.coordinator.finish();
   } finally {
@@ -118,7 +118,7 @@ test("rejects a second coordinator while lock is held", () => {
   }
 });
 
-test("rejects ownership verification without an active execution", () => {
+test("rejects ownership verification without an active execution", async () => {
   const f = fixture();
 
   try {
@@ -131,7 +131,7 @@ test("rejects ownership verification without an active execution", () => {
   }
 });
 
-test("updates heartbeat while ownership is held", () => {
+test("updates heartbeat while ownership is held", async () => {
   const f = fixture();
 
   try {
