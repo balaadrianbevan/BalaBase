@@ -80,6 +80,9 @@ export async function createDatabaseBackupSuiteRuntime(options = {}) {
           ? resolve(legacyCoreManifestPath)
           : join(baseManifestDirectory, `${target.name}.json`),
         backupKeyPrefix: `balabase/database-backups/${target.name}`,
+        afterBackup: target.afterBackup,
+        afterRetention: target.afterRetention,
+        inspectAdditionalHealth: target.inspectAdditionalHealth,
         runOnStart: options.runOnStart ?? true
       });
       runtimes.push({ name: target.name, runtime });
