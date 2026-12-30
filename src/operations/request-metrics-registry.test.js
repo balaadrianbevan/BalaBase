@@ -49,11 +49,11 @@ test("exports Prometheus counters and histogram using only bounded labels", () =
   metrics.record({ method: "GET", pathname: "/api/database/projects/another-project/records", statusCode: 503, durationMs: 1500 });
   const output = metrics.toPrometheus();
   assert.match(output, /# TYPE balabase_http_requests_total counter/);
-  assert.match(output, /balabase_http_requests_total\\{method="GET",route="\\/api\\/database\\/\\*"\\} 2/);
-  assert.match(output, /balabase_http_responses_total\\{method="GET",route="\\/api\\/database\\/\\*",status_class="5xx"\\} 1/);
-  assert.match(output, /balabase_http_request_duration_ms_bucket\\{method="GET",route="\\/api\\/database\\/\\*",le="\\+Inf"\\} 2/);
-  assert.match(output, /balabase_http_request_duration_ms_count\\{method="GET",route="\\/api\\/database\\/\\*"\\} 2/);
+  assert.equal(output.includes('balabase_http_requests_total{method="GET",route="/api/database/*"} 2'), true);
+  assert.equal(output.includes('balabase_http_responses_total{method="GET",route="/api/database/*",status_class="5xx"} 1'), true);
+  assert.equal(output.includes('balabase_http_request_duration_ms_bucket{method="GET",route="/api/database/*",le="+Inf"} 2'), true);
+  assert.equal(output.includes('balabase_http_request_duration_ms_count{method="GET",route="/api/database/*"} 2'), true);
   assert.equal(output.includes("private-project"), false);
   assert.equal(output.includes("secret"), false);
-  assert.equal(output.endsWith("\\n"), true);
+  assert.equal(output.endsWith("\n"), true);
 });
