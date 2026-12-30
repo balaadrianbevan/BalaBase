@@ -83,6 +83,9 @@ import {
 import {
   createFileStorageRoutes
 } from "./file-storage-routes.js";
+import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
+import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
+import { createRealtimeRoutes } from "./realtime-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -401,6 +404,17 @@ const fileStorageHandler =
 
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
+
+// Bounded in-process realtime broker. This transport is not a durable or
+// multi-instance event bus; production fan-out requires a shared adapter.
+const realtimeBroker = new RealtimeEventBroker();
+const realtimeAuthorizationPolicy = new RealtimeAuthorizationPolicy(projectAuthorization);
+const realtimeHandler = createRealtimeRoutes({
+  broker: realtimeBroker,
+  authorizationPolicy: realtimeAuthorizationPolicy,
+  securityContextAuthenticator,
+  apiKeys: authenticationSystem.apiKeys
+});
 
 /*
  * DATABASE SHARD MIGRATION SERVICES
@@ -822,6 +836,12 @@ const server = createServer(
           response
         );
 
+        return;
+      }
+
+      // AUTHENTICATED REALTIME API
+      if (pathname.startsWith("/api/realtime/")) {
+        await realtimeHandler(request, response);
         return;
       }
 
