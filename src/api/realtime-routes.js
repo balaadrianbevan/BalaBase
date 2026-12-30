@@ -23,7 +23,7 @@ function getSessionCookie(request) {
 function decodeId(value) {
   try {
     const decoded = decodeURIComponent(value);
-    if (!decoded || decoded.length > 128 || decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0") || decoded === "." || decoded === "..") throw new Error();
+    if (!decoded || decoded.trim() !== decoded || decoded.length > 128 || decoded.includes("/") || decoded.includes("\\") || decoded.includes("\0") || decoded === "." || decoded === "..") throw new Error();
     return decoded;
   } catch { throw new RealtimeRouteError("Invalid project ID.", 400, "INVALID_PROJECT_ID"); }
 }
