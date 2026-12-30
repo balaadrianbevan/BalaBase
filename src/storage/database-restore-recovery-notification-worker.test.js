@@ -194,6 +194,13 @@ try {
 
     assert.equal(result.examined, 2);
     assert.equal(result.sent, 2);
+
+    const remaining = outbox.list({ status: "pending" }).find(
+      item => item.dedupeKey === "worker-limit-2"
+    );
+    assert.ok(remaining);
+    outbox.claim(remaining.id);
+    outbox.markSent(remaining.id);
   });
 
   await test("does not mark sent when acknowledgement fails", async () => {
