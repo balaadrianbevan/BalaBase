@@ -87,6 +87,10 @@ import {
 import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
 import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
 import { createRealtimeRoutes } from "./realtime-routes.js";
+import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
+import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
+import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
+import { createAiRoutes } from "./ai-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -1089,6 +1093,9 @@ server.listen(PORT, HOST, () => {
   console.log("Database API: Active");
   console.log("File storage API: Active");
   console.log("Realtime API: Active (single-instance SSE)");
+  console.log(
+    `AI API: Active (providers enabled: ${aiProviderRegistry.list().filter(provider => provider.enabled).length})`
+  );
 
   console.log("Project authorization: Active");
 
