@@ -122,6 +122,20 @@ export class BalaBaseAiRequestService {
       if (result.text.length > this.limits.maxOutputChars) {
         throw new AiRequestError("AI provider response exceeded the configured output limit.", "AI_OUTPUT_TOO_LARGE", 502);
       }
+      if (typeof this.usageStore.recordOutput === "function") {
+        try {
+          const recorded = await this.usageStore.recordOutput({
+            requestId,
+            projectId: projectId.trim(),
+            outputChars: result.text.length
+          });
+          if (recorded !== true) {
+            throw new Error("AI output usage record was not persisted.");
+          }
+        } catch {
+          throw new AiRequestError("AI usage could not be recorded.", "AI_USAGE_RECORD_FAILED", 503);
+        }
+      }
       return Object.freeze({
         requestId,
         provider,
