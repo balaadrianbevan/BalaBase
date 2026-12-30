@@ -12,8 +12,8 @@ test("uses trusted project authorization for subscribe and publish", async () =>
   await policy.authorizeSubscribe({ securityContext: context, projectId: "p1", topic: "orders.created" });
   await policy.authorizePublish({ securityContext: context, projectId: "p1", topic: "orders.created" });
   assert.equal(calls[0].securityContext, context);
-  assert.equal(calls[0].permission, PERMISSIONS.RECORD_READ);
-  assert.equal(calls[1].permission, PERMISSIONS.RECORD_CREATE);
+  assert.equal(calls[0].permission, PERMISSIONS.REALTIME_SUBSCRIBE);
+  assert.equal(calls[1].permission, PERMISSIONS.REALTIME_PUBLISH);
 });
 
 test("fails closed on authorization errors and invalid topics", async () => {
