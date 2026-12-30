@@ -185,7 +185,7 @@ test("recovery gate rejects missing authorization", () => {
   const gate =
     new DatabaseRestoreRecoveryExecutionGate({
       authorizationVerifier: {
-        verify: () => false
+        verify: () => ({ authorized: false })
       }
     });
 
@@ -210,7 +210,7 @@ test("recovery gate permits consideration with all evidence", () => {
   const gate =
     new DatabaseRestoreRecoveryExecutionGate({
       authorizationVerifier: {
-        verify: () => true
+        verify: () => ({ authorized: true })
       }
     });
 
