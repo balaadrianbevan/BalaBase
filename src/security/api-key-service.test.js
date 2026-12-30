@@ -47,7 +47,7 @@ try {
     method: "GET", route: "/api/database/projects/project-1/collections"
   });
   const usage = await service.usage({
-    securityContext: context, projectId: project.id, keyId: created.key.id, since: 0
+    securityContext: context, projectId: project.id, keyId: created.key.id, since: 0, limit: 100
   });
   assert.equal(usage.length, 1);
   assert.equal(usage[0].request_count, 1);
