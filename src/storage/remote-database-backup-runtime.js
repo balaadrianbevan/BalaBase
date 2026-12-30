@@ -98,12 +98,15 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
   const remotePublisher = remoteRequired
     ? new RemoteDatabaseBackupService({ objectStorage })
     : null;
+  // Health freshness follows the configured schedule. A fixed 48-hour
+  // minimum can hide missed short-interval backups and falsely report readiness.
+  const healthMaxAgeMs = Math.min(
+    Number.MAX_SAFE_INTEGER,
+    policy.intervalMs * 2
+  );
   const backupHealthMonitor = new DatabaseBackupHealthMonitor({
     manifest,
-    maxAgeMs: Math.min(
-      Number.MAX_SAFE_INTEGER,
-      Math.max(policy.intervalMs * 2, 48 * 60 * 60 * 1000)
-    ),
+    maxAgeMs: healthMaxAgeMs,
     verifyRemoteBackup: remotePublisher
       ? receipt => remotePublisher.verifyRemoteBackup(receipt)
       : null,
@@ -171,6 +174,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         enabled,
         remoteRequired,
         provider: remoteRequired ? providerName || "injected" : "local",
+        healthMaxAgeMs,
         scheduler: scheduler?.getStatus() ?? null
       };
     }

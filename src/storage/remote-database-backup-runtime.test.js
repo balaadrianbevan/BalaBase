@@ -62,3 +62,31 @@ test("backup runtime rejects in-memory source databases", async () => {
     databasePath: ":memory:"
   }), /persistent SQLite database path/);
 });
+
+test("backup health freshness window tracks the configured schedule", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-backup-health-window-"));
+  const databasePath = join(directory, "db.sqlite");
+  const db = new DatabaseSync(databasePath);
+  db.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY);");
+  db.close();
+  const adapter = { database: new DatabaseSync(databasePath) };
+  let runtime;
+  try {
+    runtime = await createRemoteDatabaseBackupRuntime({
+      env: { BALABASE_DATABASE_BACKUP_INTERVAL_MS: "900000" },
+      enabled: true,
+      remoteRequired: false,
+      adapter,
+      databasePath,
+      backupDirectory: join(directory, "backups"),
+      manifestPath: join(directory, "manifest.json")
+    });
+    assert.equal(runtime.getStatus().healthMaxAgeMs, 1800000);
+    await runtime.scheduler.waitForIdle();
+    assert.equal((await runtime.inspectBackupHealth()).status, "healthy");
+  } finally {
+    if (runtime) await runtime.close();
+    adapter.database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
