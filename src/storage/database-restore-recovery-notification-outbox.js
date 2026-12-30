@@ -309,8 +309,6 @@ export class DatabaseRestoreRecoveryNotificationOutbox {
 
     return clone(
       records
-        .slice()
-        .sort((a, b) => a.createdAt - b.createdAt)
         .slice(0, limit)
     );
   }
