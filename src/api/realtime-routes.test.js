@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
+import { createRealtimeRoutes } from "./realtime-routes.js";
+function createResponse() {
+  const emitter = new EventEmitter();
+  return Object.assign(emitter, {
+    headersSent: false, writableEnded: false, statusCode: null, headers: {}, chunks: [],
+    writeHead(status, headers) { this.headersSent = true; this.statusCode = status; this.headers = headers; },
+    write(chunk) { this.chunks.push(chunk); return true; },
+    end(chunk) { if (chunk) this.chunks.push(chunk); this.writableEnded = true; this.emit("finish"); this.emit("close"); }
+  });
+}
+function request(url, method = "GET", body = null, auth = "session") {
+  const req = new EventEmitter();
+  req.url = url; req.method = method;
+  req.headers = { cookie: auth === "session" ? "balabase_session=valid-session-token-123456789" : "", authorization: auth === "key" ? "Bearer bb_live_realtime_key" : "", "content-type": "application/json" };
+  req[Symbol.asyncIterator] = async function* () { if (body !== null) yield Buffer.from(JSON.stringify(body)); };
+  return req;
+}
+const broker = new RealtimeEventBroker();
+const authorized = [];
+const policy = {
+  async authorizeSubscribe(args) { authorized.push(["subscribe", args.topic]); },
+  async authorizePublish(args) { authorized.push(["publish", args.topic]); }
+};
+const apiKeys = {
+  verify(token, { projectId, requiredScope }) {
+    if (token !== "bb_live_realtime_key" || projectId !== "p1" || !["realtime:subscribe", "realtime:publish"].includes(requiredScope)) return null;
+    return { keyId: "key-1", projectId, scopes: [requiredScope] };
+  },
+  recordUsage() {}
+};
+const handler = createRealtimeRoutes({
+  broker, authorizationPolicy: policy,
+  securityContextAuthenticator: { async authenticateSession(token) {
+    if (token !== "valid-session-token-123456789") throw new Error("bad session");
+    return Object.freeze({});
+  } },
+  apiKeys
+});
+test("rejects unauthenticated realtime requests", async () => {
+  const response = createResponse();
+  await handler(request("/api/realtime/projects/p1/events?topic=updates", "GET", null, "none"), response);
+  assert.equal(response.statusCode, 401);
+});
+test("publishes authorized project events", async () => {
+  let received;
+  broker.subscribe({ projectId: "p1", topic: "updates", listener: event => { received = event; } });
+  const response = createResponse();
+  await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { type: "changed", payload: { id: 7 } }), response);
+  assert.equal(response.statusCode, 202);
+  assert.equal(received.payload.id, 7);
+  assert.deepEqual(authorized.at(-1), ["publish", "updates"]);
+});
+test("streams authorized events to SSE subscribers and releases them on disconnect", async () => {
+  const response = createResponse();
+  const req = request("/api/realtime/projects/p1/events?topic=stream", "GET");
+  const pending = handler(req, response);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(response.statusCode, 200);
+  assert.equal(broker.getStats().subscribers, 2);
+  broker.publish({ projectId: "p1", topic: "stream", type: "update", payload: { ok: true } });
+  assert.ok(response.chunks.some(chunk => String(chunk).includes("event: update")));
+  response.emit("close");
+  await pending;
+  assert.equal(broker.getStats().subscribers, 1);
+});
+test("accepts a correctly scoped API key for realtime publishing", async () => {
+  const response = createResponse();
+  await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { payload: "api-key" }, "key"), response);
+  assert.equal(response.statusCode, 202);
+});
+test("rejects malformed event fields and invalid topics", async () => {
+  const badBody = createResponse();
+  await handler(request("/api/realtime/projects/p1/events?topic=updates", "POST", { admin: true }), badBody);
+  assert.equal(badBody.statusCode, 400);
+  const badTopic = createResponse();
+  await handler(request("/api/realtime/projects/p1/events?topic=../private"), badTopic);
+  assert.equal(badTopic.statusCode, 403);
+});
