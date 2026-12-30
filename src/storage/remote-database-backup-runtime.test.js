@@ -90,3 +90,52 @@ test("backup health freshness window tracks the configured schedule", async () =
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("backup runtime executes file-content backup, retention and additional health hooks", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-backup-hooks-"));
+  const databasePath = join(directory, "db.sqlite");
+  const db = new DatabaseSync(databasePath);
+  db.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY);");
+  db.close();
+  const adapter = { database: new DatabaseSync(databasePath) };
+  const calls = { backup: [], retention: [], health: [] };
+  let runtime;
+  try {
+    runtime = await createRemoteDatabaseBackupRuntime({
+      env: {},
+      enabled: true,
+      remoteRequired: false,
+      adapter,
+      databasePath,
+      backupDirectory: join(directory, "backups"),
+      manifestPath: join(directory, "manifest.json"),
+      afterBackup: async context => {
+        calls.backup.push(context);
+        return { success: true, snapshotId: context.manifestEntry.id };
+      },
+      afterRetention: async context => {
+        calls.retention.push(context);
+        return { success: true, removed: 0 };
+      },
+      inspectAdditionalHealth: async context => {
+        calls.health.push(context);
+        return { status: "healthy", fileCount: 0 };
+      }
+    });
+    await runtime.scheduler.waitForIdle();
+    assert.equal(calls.backup.length, 1);
+    assert.equal(calls.retention.length, 1);
+    assert.equal(calls.backup[0].manifestEntry.id, calls.retention[0].manifestEntry.id);
+    assert.equal(calls.retention[0].retainedEntries.length, 1);
+    assert.equal(calls.backup[0].remoteRequired, false);
+    const health = await runtime.inspectBackupHealth();
+    assert.equal(health.status, "healthy");
+    assert.equal(health.additional.status, "healthy");
+    assert.equal(calls.health.length, 1);
+  } finally {
+    if (runtime) await runtime.close();
+    adapter.database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -287,6 +287,9 @@ async function runTests() {
       const coreBackup = body.databaseBackups.health.targets.find(target => target.name === "core");
       assert.equal(coreBackup.checks[0].watermarkAvailable, true);
       assert.equal(coreBackup.checks[0].committedWriteWatermark.sequence, 0);
+      const fileMetadataBackup = body.databaseBackups.health.targets.find(target => target.name === "file-metadata");
+      assert.equal(fileMetadataBackup.additional.status, "healthy");
+      assert.equal(fileMetadataBackup.additional.fileCount, 0);
     });
 
     check("Readiness output contains no provider exception or connection details", () => {

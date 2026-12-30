@@ -29,6 +29,9 @@ function requiredString(env, name) {
 
 export async function createRemoteDatabaseBackupRuntime(options = {}) {
   const env = options.env ?? process.env;
+  if (options.afterBackup !== undefined && typeof options.afterBackup !== "function") throw new TypeError("afterBackup must be a function.");
+  if (options.afterRetention !== undefined && typeof options.afterRetention !== "function") throw new TypeError("afterRetention must be a function.");
+  if (options.inspectAdditionalHealth !== undefined && typeof options.inspectAdditionalHealth !== "function") throw new TypeError("inspectAdditionalHealth must be a function.");
   const databasePath = options.databasePath;
   const adapter = options.adapter;
   const backupDirectory = resolve(options.backupDirectory ?? env.BALABASE_BACKUP_DIRECTORY ?? "./data/backups");
@@ -128,6 +131,9 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         getSourcePath: async () => databasePath,
         requiredTables: options.requiredTables,
         remotePublisher,
+        objectStorage,
+        afterBackup: options.afterBackup,
+        afterRetention: options.afterRetention,
         retentionManager,
         runOnStart: options.runOnStart ?? true,
         onError: error => console.error("BalaBase database backup failed:", error?.message ?? "unknown error")
@@ -152,7 +158,26 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
       if (!enabled) {
         return { status: "disabled", reason: "disabled", backupCount: 0, verifiedCount: 0, failedCount: 0 };
       }
-      return backupHealthMonitor.inspect();
+      const health = await backupHealthMonitor.inspect();
+      if (!options.inspectAdditionalHealth) return health;
+      let additional;
+      try {
+        additional = await options.inspectAdditionalHealth({
+          objectStorage,
+          remoteRequired,
+          backupDirectory,
+          manifest
+        });
+      } catch {
+        additional = { status: "critical", reason: "additional-backup-health-check-failed" };
+      }
+      return {
+        ...health,
+        status: health.status === "healthy" && additional?.status === "healthy"
+          ? "healthy"
+          : "critical",
+        additional
+      };
     },
     async checkConnection() {
       if (closed) return { connected: false, reason: "closed" };
@@ -183,6 +208,7 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         remoteRequired,
         provider: remoteRequired ? providerName || "injected" : "local",
         healthMaxAgeMs,
+        additionalBackupHealthEnabled: typeof options.inspectAdditionalHealth === "function",
         scheduler: scheduler?.getStatus() ?? null
       };
     }

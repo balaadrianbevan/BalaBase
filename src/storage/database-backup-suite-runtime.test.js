@@ -153,3 +153,33 @@ test("suite performs and verifies independent online SQLite backups", async () =
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("forwards file-content backup hooks to the registered database target", async () => {
+  const afterBackup = async () => ({ success: true });
+  const afterRetention = async () => ({ success: true });
+  const inspectAdditionalHealth = async () => ({ status: "healthy" });
+  let received;
+  const runtime = await createDatabaseBackupSuiteRuntime({
+    enabled: true,
+    targets: [{
+      ...target("file-metadata"),
+      afterBackup,
+      afterRetention,
+      inspectAdditionalHealth
+    }],
+    createRuntime: async options => {
+      received = options;
+      return {
+        checkConnection: async () => ({ connected: true }),
+        inspectBackupHealth: async () => ({ status: "healthy" }),
+        close: async () => true,
+        getStatus: () => ({ remoteRequired: false })
+      };
+    }
+  });
+  assert.equal(received.afterBackup, afterBackup);
+  assert.equal(received.afterRetention, afterRetention);
+  assert.equal(received.inspectAdditionalHealth, inspectAdditionalHealth);
+  await runtime.close();
+});
