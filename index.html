@@ -288,11 +288,23 @@ label { color:#c4d1e1; font-size:13px; }
 <div id="app" class="app hidden">
   <aside id="sidebar" class="sidebar">
     <div class="side-brand">BALABASE</div>
-    <div class="nav-label">PLATFORM</div>
-    <button class="nav-btn active" onclick="showPage('overview')">Overview</button>
-    <button class="nav-btn" onclick="showPage('projects')">My Projects</button>
+    <div class="nav-label">WORKSPACE</div>
+    <button class="nav-btn active" data-page="overview" onclick="showPage('overview')">Overview</button>
+    <button class="nav-btn" data-page="projects" onclick="showPage('projects')">My Projects</button>
+    <div class="nav-label">PLATFORM SERVICES</div>
+    <button class="nav-btn" data-page="authentication" onclick="showPage('authentication')">Authentication</button>
+    <button class="nav-btn" data-page="database" onclick="showPage('database')">Database</button>
+    <button class="nav-btn" data-page="storage" onclick="showPage('storage')">File Storage</button>
+    <button class="nav-btn" data-page="api" onclick="showPage('api')">API Management</button>
+    <button class="nav-btn" data-page="realtime" onclick="showPage('realtime')">Realtime</button>
+    <button class="nav-btn" data-page="functions" onclick="showPage('functions')">Functions</button>
+    <button class="nav-btn" data-page="hosting" onclick="showPage('hosting')">Hosting</button>
+    <button class="nav-btn" data-page="ai" onclick="showPage('ai')">BalaAI Studio</button>
+    <div class="nav-label">OPERATIONS</div>
+    <button class="nav-btn" data-page="analytics" onclick="showPage('analytics')">Analytics</button>
+    <button class="nav-btn" data-page="settings" onclick="showPage('settings')">Settings</button>
     <div class="nav-label">ACCOUNT</div>
-    <button class="nav-btn" onclick="showPage('account')">My Account</button>
+    <button class="nav-btn" data-page="account" onclick="showPage('account')">My Account</button>
     <div class="sidebar-bottom">
       <button class="nav-btn" onclick="logout()">Sign Out</button>
       <div class="footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div>
@@ -409,6 +421,106 @@ label { color:#c4d1e1; font-size:13px; }
           <label>Account name</label>
           <p id="accountName"></p>
           <button class="secondary" onclick="logout()">Sign Out</button>
+        </div>
+      </div>
+
+      <div id="authenticationPage" class="hidden">
+        <h1 class="heading">Authentication</h1>
+        <p class="subheading">Identity, registration, sign-in, sessions and account security.</p>
+        <div class="panel">
+          <h2 class="section-title">Authentication workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="databasePage" class="hidden">
+        <h1 class="heading">Database</h1>
+        <p class="subheading">Create and manage data collections, records, queries and transactions.</p>
+        <div class="panel">
+          <h2 class="section-title">Database workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="storagePage" class="hidden">
+        <h1 class="heading">File Storage</h1>
+        <p class="subheading">Manage file objects, metadata, access rules and storage usage.</p>
+        <div class="panel">
+          <h2 class="section-title">File Storage workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="apiPage" class="hidden">
+        <h1 class="heading">API Management</h1>
+        <p class="subheading">Manage API access, endpoints, credentials and usage.</p>
+        <div class="panel">
+          <h2 class="section-title">API Management workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="realtimePage" class="hidden">
+        <h1 class="heading">Realtime</h1>
+        <p class="subheading">Configure live events, subscriptions and access policies.</p>
+        <div class="panel">
+          <h2 class="section-title">Realtime workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="functionsPage" class="hidden">
+        <h1 class="heading">Functions</h1>
+        <p class="subheading">Manage server-side functions and controlled execution.</p>
+        <div class="panel">
+          <h2 class="section-title">Functions workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="hostingPage" class="hidden">
+        <h1 class="heading">Hosting</h1>
+        <p class="subheading">Manage application deployments, domains and releases.</p>
+        <div class="panel">
+          <h2 class="section-title">Hosting workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="aiPage" class="hidden">
+        <h1 class="heading">BalaAI Studio</h1>
+        <p class="subheading">Explore AI provider configuration and developer tools.</p>
+        <div class="panel">
+          <h2 class="section-title">BalaAI Studio workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="analyticsPage" class="hidden">
+        <h1 class="heading">Analytics</h1>
+        <p class="subheading">Review service health, usage insights and operational metrics.</p>
+        <div class="panel">
+          <h2 class="section-title">Analytics workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
+        </div>
+      </div>
+
+      <div id="settingsPage" class="hidden">
+        <h1 class="heading">Settings</h1>
+        <p class="subheading">Manage project configuration and platform preferences.</p>
+        <div class="panel">
+          <h2 class="section-title">Settings workspace</h2>
+          <p class="muted">This dashboard section is being prepared. Live controls will be connected after the corresponding BalaBase service and API integration are implemented and verified.</p>
+          <p class="muted"><strong>Status:</strong> Dashboard integration pending</p>
         </div>
       </div>
     </section>
@@ -863,21 +975,35 @@ window.copyProjectId = async function() {
 };
 
 window.showPage = function(page,remember=true) {
-  const pages = ["overview","projects","workspace","account"];
+  const pages = ["overview","projects","workspace","account","authentication","database","storage","api","realtime","functions","hosting","ai","analytics","settings"];
   if (!pages.includes(page)) return;
 
   pages.forEach(p => {
-    $(`${p}Page`).classList.toggle("hidden",p !== page);
+    const section = $(`${p}Page`);
+    if (section) section.classList.toggle("hidden",p !== page);
   });
 
   const titles = {
     overview:"Overview",
     projects:"My Projects",
     workspace:"Project Workspace",
-    account:"My Account"
+    account:"My Account",
+    authentication:"Authentication",
+    database:"Database",
+    storage:"File Storage",
+    api:"API Management",
+    realtime:"Realtime",
+    functions:"Functions",
+    hosting:"Hosting",
+    ai:"BalaAI Studio",
+    analytics:"Analytics",
+    settings:"Settings"
   };
 
   $("pageTitle").textContent = titles[page];
+  document.querySelectorAll(".nav-btn[data-page]").forEach(button => {
+    button.classList.toggle("active",button.dataset.page === page);
+  });
   $("sidebar").classList.remove("open");
 };
 
