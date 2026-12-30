@@ -366,13 +366,16 @@ test("reports inconsistent and unknown outcomes", async () => {
 });
 
 test("rejects history records with mismatched ownership", async () => {
-  const recoveryManager = createRecoveryManager({
-    records: [
-      createRecord({
-        userId: "another-user"
-      })
-    ]
-  });
+  const recoveryManager = createRecoveryManager();
+
+  // Simulate a corrupted or untrusted manager response that
+  // violates the requested tenant scope; the lifecycle must
+  // reject it rather than silently accepting or filtering it.
+  recoveryManager.listRecoverableMigrations = () => [
+    createRecord({
+      userId: "another-user"
+    })
+  ];
 
   const { lifecycle } = createLifecycle({
     recoveryManager
