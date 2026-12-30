@@ -75,7 +75,7 @@ test("requires explicit offline confirmation and rejects incorrect backup finger
     }
   });
   await assert.rejects(() => service.restoreBackup({
-    objectKey: "backup.sqlite", destinationPath: "/tmp/restore.sqlite",
+    objectKey: "balabase/database-backups/backup.sqlite", destinationPath: "/tmp/restore.sqlite",
     expectedSHA256: "a".repeat(64)
   }), { code: "OFFLINE_CONFIRMATION_REQUIRED" });
   await assert.rejects(() => service.restoreBackup({
