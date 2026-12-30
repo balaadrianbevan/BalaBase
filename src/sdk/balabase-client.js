@@ -1,0 +1,179 @@
+/*
+ * BALABASE JAVASCRIPT DEVELOPER CLIENT
+ * Uses project-scoped API keys; never sends credentials in URLs.
+ * Copyright (c) 2026 BALABASE
+ * FOR THE GLORY OF YAHUAH
+ */
+
+function requiredText(value, label) {
+  if (typeof value !== "string" || !value.trim() || value.length > 256) {
+    throw new TypeError(`${label} must be a non-empty string of at most 256 characters.`);
+  }
+  return value.trim();
+}
+
+function encode(value, label) {
+  return encodeURIComponent(requiredText(value, label));
+}
+
+export class BalaBaseApiError extends Error {
+  constructor(message, { status = 0, code = "BALABASE_API_ERROR", details = null } = {}) {
+    super(message);
+    this.name = "BalaBaseApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export class BalaBaseClient {
+  constructor({ baseUrl, apiKey, fetchImpl = globalThis.fetch } = {}) {
+    if (typeof baseUrl !== "string" || !baseUrl.trim()) {
+      throw new TypeError("A BalaBase API base URL is required.");
+    }
+    const parsed = new URL(baseUrl);
+    const localHttp = parsed.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (parsed.protocol !== "https:" && !localHttp) {
+      throw new TypeError("BalaBase API URLs must use HTTPS (HTTP is allowed only on localhost).");
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new TypeError("The API base URL must not contain credentials, query parameters, or a fragment.");
+    }
+    if (typeof apiKey !== "string" || !/^bb_live_[A-Za-z0-9_-]{32,}$/.test(apiKey)) {
+      throw new TypeError("A valid project-scoped BalaBase API key is required.");
+    }
+    if (typeof fetchImpl !== "function") {
+      throw new TypeError("A fetch implementation is required.");
+    }
+
+    this.baseUrl = parsed.toString().replace(/\/$/, "");
+    this.apiKey = apiKey;
+    this.fetch = fetchImpl;
+
+    this.database = Object.freeze({
+      listCollections: projectId => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections`
+      ),
+      createCollection: (projectId, body) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections`,
+        { method: "POST", body }
+      ),
+      listRecords: (projectId, collectionId) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records`
+      ),
+      createRecord: (projectId, collectionId, body) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records`,
+        { method: "POST", body }
+      ),
+      getRecord: (projectId, collectionId, recordId) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`
+      ),
+      updateRecord: (projectId, collectionId, recordId, body) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`,
+        { method: "PATCH", body }
+      ),
+      deleteRecord: (projectId, collectionId, recordId) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`,
+        { method: "DELETE" }
+      )
+    });
+
+    this.storage = Object.freeze({
+      listFiles: projectId => this.request(
+        `/api/storage/projects/${encode(projectId, "Project ID")}/files`
+      ),
+      uploadFile: (projectId, filename, content, contentType = "application/octet-stream") => {
+        const name = requiredText(filename, "Filename");
+        if (!(typeof content === "string" || content instanceof ArrayBuffer ||
+            ArrayBuffer.isView(content) || (typeof Blob !== "undefined" && content instanceof Blob))) {
+          throw new TypeError("File content must be a string, Blob, ArrayBuffer, or typed array.");
+        }
+        return this.request(
+          `/api/storage/projects/${encode(projectId, "Project ID")}/files`,
+          {
+            method: "POST",
+            body: content,
+            headers: {
+              "Content-Type": requiredText(contentType, "Content type"),
+              "X-File-Name": name
+            },
+            rawBody: true
+          }
+        );
+      },
+      downloadFile: (projectId, fileId) => this.request(
+        `/api/storage/projects/${encode(projectId, "Project ID")}/files/${encode(fileId, "File ID")}`,
+        { responseType: "arrayBuffer" }
+      ),
+      deleteFile: (projectId, fileId) => this.request(
+        `/api/storage/projects/${encode(projectId, "Project ID")}/files/${encode(fileId, "File ID")}`,
+        { method: "DELETE" }
+      )
+    });
+  }
+
+  async request(path, { method = "GET", body, headers = {}, rawBody = false, responseType = "json" } = {}) {
+    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) {
+      throw new TypeError("API paths must be absolute paths on the configured BalaBase host.");
+    }
+    const requestHeaders = new Headers(headers);
+    requestHeaders.set("Authorization", `Bearer ${this.apiKey}`);
+    requestHeaders.set("Accept", responseType === "json" ? "application/json" : "*/*");
+    let requestBody;
+    if (body !== undefined) {
+      if (rawBody) {
+        requestBody = body;
+      } else {
+        requestHeaders.set("Content-Type", "application/json");
+        requestBody = JSON.stringify(body);
+      }
+    }
+
+    let response;
+    try {
+      response = await this.fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers: requestHeaders,
+        body: requestBody
+      });
+    } catch {
+      throw new BalaBaseApiError("Unable to reach the BalaBase API.", {
+        code: "NETWORK_ERROR"
+      });
+    }
+
+    if (responseType === "arrayBuffer") {
+      if (!response.ok) {
+        const details = await this.#readError(response);
+        throw new BalaBaseApiError(details.error || "BalaBase API request failed.", {
+          status: response.status,
+          code: details.code || "BALABASE_API_ERROR",
+          details
+        });
+      }
+      return {
+        data: await response.arrayBuffer(),
+        contentType: response.headers.get("content-type"),
+        headers: response.headers
+      };
+    }
+
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.success === false) {
+      throw new BalaBaseApiError(payload?.error || "BalaBase API request failed.", {
+        status: response.status,
+        code: payload?.code || "BALABASE_API_ERROR",
+        details: payload
+      });
+    }
+    return payload;
+  }
+
+  async #readError(response) {
+    return response.json().catch(() => ({
+      error: "BalaBase API request failed.",
+      code: "BALABASE_API_ERROR"
+    }));
+  }
+}

@@ -23,6 +23,8 @@
  */
 
 import { createServer } from "node:http";
+import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
+import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
 
 import {
@@ -32,6 +34,11 @@ import {
 import {
   BalaBaseAuthRateLimit
 } from "../security/auth-rate-limit.js";
+import { createAuthenticationRateLimiter } from "../security/authentication-rate-limiter-runtime.js";
+import { loadPostgreSQLRateLimitPool } from "./postgresql-rate-limit-pool.js";
+import { loadEmailDeliveryProvider } from "./email-delivery-provider.js";
+import { loadSecurityAuditAnchorProvider } from "./security-audit-anchor-provider.js";
+import { SecurityAuditAnchorRuntime } from "../security/security-audit-anchor-runtime.js";
 
 import {
   BalaBaseFileStorageRateLimit
@@ -76,6 +83,9 @@ import {
 import {
   createFileStorageRoutes
 } from "./file-storage-routes.js";
+import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
+import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
+import { createRealtimeRoutes } from "./realtime-routes.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -85,6 +95,17 @@ const ALLOWED_ORIGIN =
 
 const secureCookies =
   process.env.NODE_ENV === "production";
+
+const deploymentCommitSha =
+  process.env.BALABASE_COMMIT_SHA ||
+  process.env.RENDER_GIT_COMMIT ||
+  process.env.GITHUB_SHA ||
+  null;
+
+if (deploymentCommitSha !== null &&
+    !/^[a-f0-9]{40}$/i.test(deploymentCommitSha)) {
+  throw new Error("The configured deployment commit SHA must be a full 40-character Git commit SHA.");
+}
 
 const DATABASE_PATH =
   process.env.BALABASE_DATABASE_PATH ||
@@ -193,10 +214,60 @@ if (migrationConfigurationRequested) {
 
 // AUTHENTICATION SYSTEM
 
+const emailDeliveryProvider = await loadEmailDeliveryProvider({
+  modulePath: process.env.BALABASE_EMAIL_DELIVERY_MODULE
+});
+const securityAuditAnchorStore = await loadSecurityAuditAnchorProvider({
+  modulePath: process.env.BALABASE_SECURITY_AUDIT_ANCHOR_MODULE
+});
+const requireVerifiedEmail = process.env.BALABASE_REQUIRE_VERIFIED_EMAIL === "true";
+if (requireVerifiedEmail &&
+    typeof emailDeliveryProvider?.sendEmailVerification !== "function") {
+  throw new Error(
+    "Verified-email enforcement requires a configured trusted email-verification delivery provider."
+  );
+}
+
 const authenticationSystem =
   new BalaBaseAuthenticationSystem({
-    projectDatabase: PROJECTS_PATH
+    projectDatabase: PROJECTS_PATH,
+    mfaEncryptionKey: process.env.BALABASE_MFA_ENCRYPTION_KEY,
+    mfaDatabase: process.env.BALABASE_MFA_DATABASE_PATH,
+    refreshTokenDatabase: process.env.BALABASE_REFRESH_TOKEN_DATABASE_PATH,
+    requireVerifiedEmail,
+    emailVerificationDelivery:
+      typeof emailDeliveryProvider?.sendEmailVerification === "function"
+        ? emailDeliveryProvider
+        : undefined,
+    passwordResetDelivery:
+      typeof emailDeliveryProvider?.sendPasswordReset === "function"
+        ? emailDeliveryProvider
+        : undefined,
+    securityNotificationDelivery:
+      typeof emailDeliveryProvider?.sendSecurityNotification === "function"
+        ? emailDeliveryProvider
+        : undefined,
+    securityAuditAnchorStore: securityAuditAnchorStore || undefined
   });
+
+const auditAnchorIntervalMs = process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS === undefined
+  ? 60000
+  : Number(process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS);
+if (securityAuditAnchorStore &&
+    (!Number.isSafeInteger(auditAnchorIntervalMs) ||
+     auditAnchorIntervalMs < 60000 ||
+     auditAnchorIntervalMs > 86400000)) {
+  throw new Error("BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS must be between 60000 and 86400000.");
+}
+const securityAuditAnchorRuntime = securityAuditAnchorStore
+  ? new SecurityAuditAnchorRuntime({
+      coordinator: authenticationSystem.securityAuditAnchor,
+      auditStore: authenticationSystem.securityAudit,
+      intervalMs: auditAnchorIntervalMs,
+      logger: console
+    })
+  : null;
+securityAuditAnchorRuntime?.start();
 
 /*
  * DATABASE ENGINE
@@ -250,8 +321,31 @@ const migrationRecoveryAuditStore =
 
 // RATE LIMITING
 
+const postgresRateLimitPool = await loadPostgreSQLRateLimitPool({
+  modulePath: process.env.BALABASE_POSTGRES_RATE_LIMIT_POOL_MODULE,
+  connectionString: process.env.BALABASE_POSTGRES_RATE_LIMIT_URL
+});
+
+const authenticationRateLimitRuntime = await createAuthenticationRateLimiter({
+  postgresPool: postgresRateLimitPool,
+  sqliteDatabasePath: process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
+    "./data/balabase-rate-limits.sqlite",
+  closePostgresPool: Boolean(postgresRateLimitPool)
+});
+
+const persistentAuthenticationRateLimiter =
+  authenticationRateLimitRuntime.limiter;
+
+const trustedProxyCidrs = (process.env.BALABASE_TRUSTED_PROXY_CIDRS || "")
+  .split(",")
+  .map(value => value.trim())
+  .filter(Boolean);
+
 const authenticationRateLimit =
-  new BalaBaseAuthRateLimit();
+  new BalaBaseAuthRateLimit({
+    limiter: persistentAuthenticationRateLimiter,
+    trustedProxyCidrs
+  });
 
 const fileStorageRateLimit =
   new BalaBaseFileStorageRateLimit();
@@ -284,7 +378,8 @@ const projectHandler =
   createProjectRoutes({
     projectStore,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 // DATABASE API
@@ -293,7 +388,8 @@ const databaseHandler =
   createDatabaseRoutes({
     database,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 // FILE STORAGE API
@@ -302,11 +398,23 @@ const fileStorageHandler =
   createFileStorageRoutes({
     fileStorage,
     securityContextAuthenticator,
-    projectAuthorization
+    projectAuthorization,
+    apiKeys: authenticationSystem.apiKeys
   });
 
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
+
+// Bounded in-process realtime broker. This transport is not a durable or
+// multi-instance event bus; production fan-out requires a shared adapter.
+const realtimeBroker = new RealtimeEventBroker();
+const realtimeAuthorizationPolicy = new RealtimeAuthorizationPolicy(projectAuthorization);
+const realtimeHandler = createRealtimeRoutes({
+  broker: realtimeBroker,
+  authorizationPolicy: realtimeAuthorizationPolicy,
+  securityContextAuthenticator,
+  apiKeys: authenticationSystem.apiKeys
+});
 
 /*
  * DATABASE SHARD MIGRATION SERVICES
@@ -432,7 +540,33 @@ const server = createServer(
         return;
       }
 
-      const pathname = requestURL.pathname;
+      let pathname = requestURL.pathname;
+
+      // Versioned public paths reuse the existing trusted route handlers.
+      // Authentication, rate limiting and project authorization therefore
+      // remain enforced by the same underlying route implementations.
+      if (pathname.startsWith("/api/v")) {
+        try {
+          const versionedRequest = resolveVersionedApiRequest(
+            pathname,
+            requestURL.search
+          );
+          if (versionedRequest) {
+            pathname = versionedRequest.pathname;
+            request.url = versionedRequest.requestUrl;
+          }
+        } catch (error) {
+          const unsupported = error?.code === "UNSUPPORTED_API_VERSION";
+          sendJSON(response, unsupported ? 404 : 400, {
+            success: false,
+            error: unsupported
+              ? "The requested API version is not supported."
+              : "The versioned API request is invalid.",
+            code: error?.code || "INVALID_API_VERSION"
+          });
+          return;
+        }
+      }
 
       // HEALTH CHECK
 
@@ -458,7 +592,8 @@ const server = createServer(
             authenticationStatus,
             databaseStatus,
             auditStatus,
-            migrationConnectionStatus
+            migrationConnectionStatus,
+            auditAnchorStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
@@ -466,6 +601,9 @@ const server = createServer(
 
             migrationServices
               ? migrationServices.checkConnection()
+              : Promise.resolve(null),
+            securityAuditAnchorRuntime
+              ? securityAuditAnchorRuntime.check()
               : Promise.resolve(null)
           ]);
 
@@ -487,27 +625,47 @@ const server = createServer(
               ? migrationServices.getStatus()
               : null;
 
-          const healthy =
-            authenticationStatus.success === true &&
-            databaseStatus.connected === true &&
-            fileStatus.connected === true &&
-            quotaStatus === true &&
-            auditConnected &&
-            migrationConnected;
+          // The shared readiness registry consumes already-observed provider
+          // results, so health reporting does not issue duplicate I/O checks.
+          const readinessRegistry = new ServiceHealthRegistry();
+          readinessRegistry.register("authentication", () => authenticationStatus.success === true);
+          readinessRegistry.register("database", () => databaseStatus.connected === true);
+          readinessRegistry.register("file-storage", () => fileStatus.connected === true);
+          readinessRegistry.register("realtime", () => realtimeBroker.getStats().closed === false);
+          readinessRegistry.register("file-quotas", () => quotaStatus === true);
+          readinessRegistry.register("migration-audit", () => auditConnected);
+          if (migrationServices !== null) {
+            readinessRegistry.register("database-migrations", () => migrationConnected);
+          }
+          if (auditAnchorStatus !== null) {
+            readinessRegistry.register("security-audit-anchor", () => auditAnchorStatus.healthy === true);
+          }
+          const readiness = await readinessRegistry.inspect();
+          const healthy = readiness.healthy;
 
           sendJSON(
             response,
             healthy ? 200 : 503,
             {
               success: healthy,
+              readiness,
               service: "BalaBase",
               status: healthy
                 ? "operational"
                 : "degraded",
+              deployment: deploymentCommitSha
+                ? { commitSha: deploymentCommitSha.toLowerCase() }
+                : null,
 
               databases: {
                 users: authenticationStatus.users,
                 sessions: authenticationStatus.sessions,
+                emailVerification:
+                  authenticationStatus.emailVerification,
+                mfa: authenticationStatus.mfa,
+                refreshTokens: authenticationStatus.refreshTokens,
+                securityAudit: authenticationStatus.securityAudit,
+                securityAuditAnchor: auditAnchorStatus,
 
                 projects:
                   authenticationStatus.projects.success,
@@ -589,7 +747,7 @@ const server = createServer(
 
         try {
           rateLimitResult =
-            authenticationRateLimit.check({
+            await authenticationRateLimit.checkAsync({
               url: pathname,
               method: request.method,
               socket: request.socket
@@ -682,6 +840,12 @@ const server = createServer(
         return;
       }
 
+      // AUTHENTICATED REALTIME API
+      if (pathname.startsWith("/api/realtime/")) {
+        await realtimeHandler(request, response);
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -759,13 +923,38 @@ async function shutdown(signal) {
 
     const services = [
       [
+        "Realtime broker",
+        () => realtimeBroker.close()
+      ],
+
+      [
         "Database shard migration services",
         () => migrationServices?.close()
       ],
 
       [
+        "Security audit anchor runtime",
+        () => securityAuditAnchorRuntime?.close()
+      ],
+
+      [
         "Authentication",
         () => authenticationSystem.close()
+      ],
+
+      [
+        "Security audit anchor provider",
+        () => securityAuditAnchorStore?.close?.()
+      ],
+
+      [
+        "Email delivery provider",
+        () => emailDeliveryProvider?.close?.()
+      ],
+
+      [
+        "Authentication rate limits",
+        () => authenticationRateLimitRuntime.close()
       ],
 
       [
@@ -857,14 +1046,33 @@ server.listen(PORT, HOST, () => {
     "Migration recovery audit: Independent SQLite"
   );
 
+  console.log(
+    emailDeliveryProvider
+      ? "Email delivery provider: Configured"
+      : "Email delivery provider: Disabled"
+  );
+
+  console.log(
+    securityAuditAnchorStore
+      ? `External security audit anchoring: Active (every ${auditAnchorIntervalMs} ms)`
+      : "External security audit anchoring: Disabled"
+  );
+
+  console.log(
+    trustedProxyCidrs.length > 0
+      ? `Trusted proxy networks: ${trustedProxyCidrs.length} configured`
+      : "Trusted proxy networks: None (socket peer only)"
+  );
+
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
+  console.log("Realtime API: Active (single-instance SSE)");
 
   console.log("Project authorization: Active");
 
   console.log(
-    "Authentication rate limiting: Active"
+    `Authentication rate limiting: ${authenticationRateLimitRuntime.provider}`
   );
 
   console.log(

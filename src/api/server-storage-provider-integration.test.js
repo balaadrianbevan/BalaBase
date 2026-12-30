@@ -12,7 +12,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import {
   mkdtemp,
-  rm
+  rm,
+  writeFile
 } from "node:fs/promises";
 
 import { tmpdir } from "node:os";
@@ -122,6 +123,23 @@ async function stopServer() {
 }
 
 async function runTests() {
+  const anchorProviderPath = join(directory, "audit-anchor-provider.mjs");
+  await writeFile(anchorProviderPath, `
+    const anchors = new Map();
+    export async function createSecurityAuditAnchorStore() {
+      return {
+        async appendImmutableAnchor(checkpoint) {
+          if (anchors.has(checkpoint.sequenceNumber)) throw new Error("Immutable checkpoint exists.");
+          anchors.set(checkpoint.sequenceNumber, Object.freeze({ ...checkpoint }));
+        },
+        async getImmutableAnchor(sequenceNumber) { return anchors.get(sequenceNumber) || null; },
+        async getLatestImmutableAnchor() {
+          return [...anchors.values()].sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0] || null;
+        },
+        async close() {}
+      };
+    }
+  `);
   let passed = 0;
   let failed = 0;
 
@@ -173,7 +191,12 @@ async function runTests() {
             join(directory, "quotas.sqlite"),
 
           BALABASE_MIGRATION_RECOVERY_AUDIT_PATH:
-            join(directory, "migration-audit.sqlite")
+            join(directory, "migration-audit.sqlite"),
+          BALABASE_RATE_LIMIT_DATABASE_PATH:
+            join(directory, "rate-limits.sqlite"),
+          BALABASE_SECURITY_AUDIT_ANCHOR_MODULE: anchorProviderPath,
+          BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS: "60000",
+          BALABASE_COMMIT_SHA: "a".repeat(40)
         },
         stdio: ["ignore", "pipe", "pipe"]
       }
@@ -204,9 +227,41 @@ async function runTests() {
       assert.equal(response.status, 200);
     });
 
-    check("Health response reports success", () => {
+    check("Health response reports success and exact deployment commit", () => {
       assert.equal(body.success, true);
       assert.equal(body.status, "operational");
+      assert.equal(body.deployment.commitSha, "a".repeat(40));
+    });
+
+    check("Shared readiness registry reports all critical dependencies healthy", () => {
+      assert.equal(body.readiness.healthy, true);
+      assert.equal(body.readiness.status, "ready");
+      const names = body.readiness.services.map(service => service.name);
+      assert.deepEqual(names, [
+        "authentication",
+        "database",
+        "file-storage",
+        "realtime",
+        "file-quotas",
+        "migration-audit",
+        "security-audit-anchor"
+      ]);
+      assert.ok(body.readiness.services.every(service =>
+        service.healthy === true && service.status === "healthy"
+      ));
+    });
+
+    check("Readiness output contains no provider exception or connection details", () => {
+      const serialized = JSON.stringify(body.readiness);
+      assert.equal(serialized.includes("password"), false);
+      assert.equal(serialized.includes("connectionString"), false);
+      assert.equal(serialized.includes("stack"), false);
+    });
+
+    check("Configured immutable audit provider is active and verified", () => {
+      assert.equal(body.databases.securityAuditAnchor.configured, true);
+      assert.equal(body.databases.securityAuditAnchor.healthy, true);
+      assert.equal(body.databases.securityAuditAnchor.reason, "NO_AUDIT_EVENTS");
     });
 
     check("Database reports healthy connection", () => {

@@ -8,6 +8,7 @@
  */
 
 import assert from "node:assert/strict";
+import { BalaBaseSecurityContext, getTrustedUserId } from "../security/security-context.js";
 import { createProjectRoutes } from "./project-routes.js";
 
 let passed = 0;
@@ -130,12 +131,13 @@ function createStore() {
 function createSessionManager() {
   return {
     async validateSession(token) {
-      if (token !== "valid-test-session-token") {
+      if (token !== "valid-test-session-token-1234567890") {
         return null;
       }
 
       return {
-        userId: "user-1"
+        userId: "user-1",
+        expiresAt: Date.now() + 60_000
       };
     }
   };
@@ -148,10 +150,11 @@ function createAuthorization(store, options = {}) {
     calls,
 
     async requireAccess({
-      userId,
+      securityContext,
       projectId,
       permission
     }) {
+      const userId = getTrustedUserId(securityContext);
       calls.push({
         userId,
         projectId,
@@ -195,7 +198,7 @@ function createRequest(path, method = "GET", body = null) {
     method,
 
     headers: {
-      cookie: "balabase_session=valid-test-session-token",
+      cookie: "balabase_session=valid-test-session-token-1234567890",
       "content-type": "application/json"
     },
 
@@ -217,12 +220,33 @@ async function send(handler, request) {
 
 const store = createStore();
 const sessionManager = createSessionManager();
+const securityContextAuthenticator = new BalaBaseSecurityContext(sessionManager);
 const authorization = createAuthorization(store);
+const apiKeys = {
+  async list({ securityContext, projectId }) {
+    assert.equal(getTrustedUserId(securityContext), "user-1");
+    assert.equal(projectId, "project-1");
+    return [{ id: "key-1", name: "test" }];
+  },
+  async create({ securityContext, projectId, name, scopes, expiresAt }) {
+    assert.equal(getTrustedUserId(securityContext), "user-1");
+    return { key: { id: "key-2", projectId, name, scopes, expiresAt }, token: "bb_live_once" };
+  },
+  async revoke({ securityContext, projectId, keyId }) {
+    assert.equal(getTrustedUserId(securityContext), "user-1");
+    return { success: projectId === "project-1" && keyId === "key-1" };
+  },
+  async usage({ securityContext, projectId, keyId, since }) {
+    assert.equal(getTrustedUserId(securityContext), "user-1");
+    return [{ projectId, keyId, since, request_count: 3 }];
+  }
+};
 
 const handler = createProjectRoutes({
   projectStore: store,
-  sessionManager,
-  projectAuthorization: authorization
+  securityContextAuthenticator,
+  projectAuthorization: authorization,
+  apiKeys
 });
 
 await test("Create project route handler", () => {
@@ -232,7 +256,7 @@ await test("Create project route handler", () => {
 await test("Reject missing project store", () => {
   assert.throws(
     () => createProjectRoutes({
-      sessionManager,
+      securityContextAuthenticator,
       projectAuthorization: authorization
     }),
     TypeError
@@ -243,7 +267,7 @@ await test("Reject missing session manager", () => {
   assert.throws(
     () => createProjectRoutes({
       projectStore: store,
-      projectAuthorization: authorization
+      securityContextAuthenticator
     }),
     TypeError
   );
@@ -253,7 +277,7 @@ await test("Reject missing authorization service", () => {
   assert.throws(
     () => createProjectRoutes({
       projectStore: store,
-      sessionManager
+      securityContextAuthenticator
     }),
     TypeError
   );
@@ -399,11 +423,12 @@ await test("Reject invalid project update fields", async () => {
 await test("Reject unauthorized project access", async () => {
   const deniedHandler = createProjectRoutes({
     projectStore: store,
-    sessionManager,
+    securityContextAuthenticator,
     projectAuthorization: createAuthorization(
       store,
       { deny: true }
-    )
+    ),
+    apiKeys
   });
 
   const response = await send(
@@ -439,6 +464,45 @@ await test("Reject unknown project endpoints", async () => {
   );
 
   assert.equal(response.statusCode, 404);
+});
+
+
+await test("List project API keys for the authenticated owner", async () => {
+  const response = await send(handler, createRequest("/api/projects/project-1/api-keys"));
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.keys[0].id, "key-1");
+});
+
+await test("Create a project API key with scoped permissions", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys", "POST",
+    { name: "integration", scopes: ["database:read"] }
+  ));
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.body.token, "bb_live_once");
+});
+
+await test("Read API key usage through the owner-only usage endpoint", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1/usage?since=0"
+  ));
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.usage[0].request_count, 3);
+});
+
+await test("Reject malformed API key usage query", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1/usage?since=-1"
+  ));
+  assert.equal(response.statusCode, 400);
+});
+
+await test("Revoke a project API key", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1", "DELETE"
+  ));
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
 });
 
 await test("Delete a project", async () => {

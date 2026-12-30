@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - fix/phase1-measured-recovery-slo
+      - phase2/independent-authentication
+      - integration/all-phases-parallel
 
   pull_request:
     types:
@@ -46,6 +48,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
 
       - name: Install project dependencies
         run: npm install --ignore-scripts --no-audit --no-fund

@@ -114,11 +114,13 @@ export class DatabaseBackupHealthMonitor {
           integrityCheck: verification.integrityCheck,
           hashMatches: true
         });
-      } catch (error) {
+      } catch {
+        // Verification exceptions may contain filesystem paths or provider
+        // details. Health output is safe for operational dashboards and APIs.
         checks.push({
           backupId: entry.id,
           status: "failed",
-          reason: error.message
+          reason: "Backup verification could not be completed."
         });
       }
     }

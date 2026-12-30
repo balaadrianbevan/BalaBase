@@ -227,6 +227,8 @@ export function createProjectRoutes(options = {}) {
   const projectAuthorization =
     options.projectAuthorization;
 
+  const apiKeys = options.apiKeys;
+
   if (
     !projectStore ||
     typeof projectStore.createProject !== "function" ||
@@ -403,6 +405,63 @@ export function createProjectRoutes(options = {}) {
         return;
       }
 
+
+      /*
+       * Project API key management. The service checks the trusted
+       * security context and owner permission for every operation.
+       */
+      const apiKeyMatch = url.pathname.match(
+        /^\/api\/projects\/([^/]+)\/api-keys(?:\/([^/]+)(?:\/(usage))?)?$/
+      );
+      if (apiKeyMatch) {
+        if (!apiKeys) {
+          throw new ProjectRouteError("API key management is unavailable.", 503, "API_KEY_SERVICE_UNAVAILABLE");
+        }
+        const apiProjectId = decodeProjectId(apiKeyMatch[1]);
+        const keyId = apiKeyMatch[2] ? decodeProjectId(apiKeyMatch[2]) : null;
+        const usageEndpoint = apiKeyMatch[3] === "usage";
+        if (method === "GET" && usageEndpoint && keyId) {
+          const since = url.searchParams.has("since")
+            ? Number(url.searchParams.get("since"))
+            : 0;
+          if (!Number.isSafeInteger(since) || since < 0) {
+            throw new ProjectRouteError("Invalid usage start time.", 400, "INVALID_USAGE_QUERY");
+          }
+          const usage = await apiKeys.usage({
+            securityContext, projectId: apiProjectId, keyId, since
+          });
+          sendJSON(response, 200, { success: true, usage });
+          return;
+        }
+        if (usageEndpoint) {
+          throw new ProjectRouteError("API key usage endpoint not found.", 404, "API_KEY_USAGE_NOT_FOUND");
+        }
+        if (method === "GET" && !keyId) {
+          const keys = await apiKeys.list({ securityContext, projectId: apiProjectId });
+          sendJSON(response, 200, { success: true, keys });
+          return;
+        }
+        if (method === "POST" && !keyId) {
+          const body = await readJSON(request);
+          if (Object.keys(body).some(key => !["name", "scopes", "expiresAt"].includes(key))) {
+            throw new ProjectRouteError("Unsupported API key fields.", 400, "INVALID_API_KEY_FIELDS");
+          }
+          const created = await apiKeys.create({
+            securityContext, projectId: apiProjectId,
+            name: body.name, scopes: body.scopes,
+            expiresAt: body.expiresAt === undefined ? null : body.expiresAt
+          });
+          sendJSON(response, 201, { success: true, ...created });
+          return;
+        }
+        if (method === "DELETE" && keyId && !apiKeyMatch[3]) {
+          const result = await apiKeys.revoke({ securityContext, projectId: apiProjectId, keyId });
+          sendJSON(response, 200, result);
+          return;
+        }
+        throw new ProjectRouteError("API key endpoint not found.", 404, "API_KEY_ENDPOINT_NOT_FOUND");
+      }
+
       /*
        * Project-specific routes.
        */
@@ -550,6 +609,16 @@ export function createProjectRoutes(options = {}) {
           code: error.code || "PROJECT_ACCESS_DENIED"
         });
 
+        return;
+      }
+
+      if (error.name === "ApiKeyServiceError") {
+        const status = Number.isInteger(error.status) ? error.status : 400;
+        sendJSON(response, status, {
+          success: false,
+          error: status >= 500 ? "The API key operation could not be completed." : error.message,
+          code: error.code || "API_KEY_ERROR"
+        });
         return;
       }
 

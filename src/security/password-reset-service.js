@@ -33,6 +33,7 @@ export class BalaBasePasswordResetService {
     userStore,
     resetManager,
     sessionManager,
+    refreshTokenManager = null,
     delivery
   } = {}) {
     if (
@@ -68,6 +69,13 @@ export class BalaBasePasswordResetService {
       );
     }
 
+    if (!refreshTokenManager || typeof refreshTokenManager.revokeAllForUser !== "function") {
+      throw new PasswordResetServiceError(
+        "Refresh-token revocation is required for password recovery.",
+        "INVALID_REFRESH_TOKEN_MANAGER"
+      );
+    }
+
     if (
       !delivery ||
       typeof delivery.sendPasswordReset !== "function"
@@ -81,6 +89,7 @@ export class BalaBasePasswordResetService {
     this.userStore = userStore;
     this.resetManager = resetManager;
     this.sessionManager = sessionManager;
+    this.refreshTokenManager = refreshTokenManager;
     this.delivery = delivery;
   }
 
@@ -207,21 +216,24 @@ export class BalaBasePasswordResetService {
 
     const passwordHash = await hashPassword(newPassword);
 
-    await this.userStore.updatePasswordHash(
-      reset.userId,
-      passwordHash
-    );
+    // Revoke existing authentication state before committing the new
+    // credential. If any revocation fails, do not change the password;
+    // this avoids leaving a changed password with still-valid sessions.
+    // Revoke long-lived refresh credentials first. If the session store
+    // is unavailable, remaining access sessions are short-lived (15 minutes)
+    // and cannot be extended with the already-revoked refresh families.
+    await this.refreshTokenManager.revokeAllForUser(reset.userId);
+    await this.sessionManager.revokeAllSessions(reset.userId);
 
-    await this.sessionManager.revokeAllSessions(
-      reset.userId
-    );
+    // Invalidate every outstanding recovery challenge before committing the
+    // new password. If invalidation fails, retain the old credential.
+    await this.resetManager.invalidateUserTokens(reset.userId);
 
-    await this.resetManager.invalidateUserTokens(
-      reset.userId
-    );
+    await this.userStore.updatePasswordHash(reset.userId, passwordHash);
 
     return {
       success: true,
+      userId: reset.userId,
       message: "Your password has been changed successfully."
     };
   }

@@ -35,7 +35,11 @@ export const PERMISSIONS = Object.freeze({
   MEMBER_REMOVE: "member:remove",
   MEMBER_MANAGE: "member:manage",
 
-  DATABASE_RESTORE: "database:restore"
+  DATABASE_RESTORE: "database:restore",
+  API_KEY_MANAGE: "api-key:manage",
+  REALTIME_SUBSCRIBE: "realtime:subscribe",
+  REALTIME_PUBLISH: "realtime:publish",
+  AI_USE: "ai:use"
 });
 
 export const ROLES = Object.freeze({
@@ -57,13 +61,17 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.RECORD_CREATE,
     PERMISSIONS.RECORD_READ,
     PERMISSIONS.RECORD_UPDATE,
-    PERMISSIONS.RECORD_DELETE
+    PERMISSIONS.RECORD_DELETE,
+    PERMISSIONS.REALTIME_SUBSCRIBE,
+    PERMISSIONS.REALTIME_PUBLISH,
+    PERMISSIONS.AI_USE
   ]),
 
   [ROLES.VIEWER]: Object.freeze([
     PERMISSIONS.PROJECT_READ,
     PERMISSIONS.COLLECTION_READ,
-    PERMISSIONS.RECORD_READ
+    PERMISSIONS.RECORD_READ,
+    PERMISSIONS.REALTIME_SUBSCRIBE
   ])
 });
 

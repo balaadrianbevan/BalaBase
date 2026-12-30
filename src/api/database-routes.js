@@ -235,6 +235,7 @@ export function createDatabaseRoutes(options = {}) {
   const securityContextAuthenticator =
     options.securityContextAuthenticator;
   const projectAuthorization = options.projectAuthorization;
+  const apiKeys = options.apiKeys;
 
   if (
     !database ||
@@ -278,64 +279,43 @@ export function createDatabaseRoutes(options = {}) {
         return;
       }
 
-      // 1. Authenticate the request.
+      // 1. Authenticate with a trusted session or a scoped project API key.
       const cookie = getSessionCookie(request);
-
-      if (!cookie) {
-        throw new DatabaseRouteError(
-          "Authentication required.",
-          401,
-          "UNAUTHENTICATED"
-        );
-      }
-
-      let token;
-
-      try {
-        token = decodeURIComponent(
-          cookie.slice(cookie.indexOf("=") + 1)
-        );
-      } catch {
-        throw new DatabaseRouteError(
-          "Invalid authentication cookie.",
-          401,
-          "UNAUTHENTICATED"
-        );
-      }
-
-      let securityContext;
-
-      try {
-        securityContext =
-          await securityContextAuthenticator.authenticateSession(token);
-      } catch (error) {
-        const status =
-          Number.isInteger(error?.status) &&
-          error.status >= 400 &&
-          error.status <= 599
-            ? error.status
-            : 401;
-
-        throw new DatabaseRouteError(
-          status === 503
-            ? "Session verification is temporarily unavailable."
-            : "Invalid or expired session.",
-          status,
-          status === 503
-            ? "SESSION_VERIFICATION_UNAVAILABLE"
-            : "UNAUTHENTICATED"
-        );
-      }
-
-      if (!securityContext || typeof securityContext !== "object") {
-        throw new DatabaseRouteError(
-          "Invalid or expired session.",
-          401,
-          "UNAUTHENTICATED"
-        );
-      }
-
+      const authorizationHeader = request.headers.authorization || "";
+      const bearerMatch = typeof authorizationHeader === "string"
+        ? authorizationHeader.match(/^Bearer ([A-Za-z0-9._~-]+)$/)
+        : null;
       const projectId = decodePathValue(match[1], "project ID");
+      let securityContext = null;
+      let apiKeyAccess = null;
+
+      if (cookie) {
+        let token;
+        try {
+          token = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1));
+        } catch {
+          throw new DatabaseRouteError("Invalid authentication cookie.", 401, "UNAUTHENTICATED");
+        }
+        try {
+          securityContext = await securityContextAuthenticator.authenticateSession(token);
+        } catch (error) {
+          const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599
+            ? error.status : 401;
+          throw new DatabaseRouteError(
+            status === 503 ? "Session verification is temporarily unavailable." : "Invalid or expired session.",
+            status,
+            status === 503 ? "SESSION_VERIFICATION_UNAVAILABLE" : "UNAUTHENTICATED"
+          );
+        }
+        if (!securityContext || typeof securityContext !== "object") {
+          throw new DatabaseRouteError("Invalid or expired session.", 401, "UNAUTHENTICATED");
+        }
+      } else if (bearerMatch && apiKeys) {
+        // Required scope is checked after the route permission is derived below.
+      } else {
+        throw new DatabaseRouteError("Authentication required.", 401, "UNAUTHENTICATED");
+      }
+
       const collectionId = match[2]
         ? decodePathValue(match[2], "collection ID")
         : null;
@@ -361,11 +341,35 @@ export function createDatabaseRoutes(options = {}) {
       }
 
       // 3. Verify project membership and permissions.
-      const access = await projectAuthorization.requireAccess({
-        securityContext,
-        projectId,
-        permission
-      });
+      let access;
+      if (securityContext) {
+        access = await projectAuthorization.requireAccess({
+          securityContext,
+          projectId,
+          permission
+        });
+      } else {
+        const requiredScope = permission.endsWith(":read")
+          ? "database:read"
+          : "database:write";
+        const verifiedKey = apiKeys.verify(bearerMatch[1], {
+          projectId,
+          requiredScope
+        });
+        if (!verifiedKey) {
+          throw new DatabaseRouteError("Invalid, expired, revoked, or insufficient API key.", 401, "INVALID_API_KEY");
+        }
+        apiKeyAccess = verifiedKey;
+        const projectStore = projectAuthorization.projectStore;
+        if (!projectStore || typeof projectStore.getProject !== "function") {
+          throw new DatabaseRouteError("Project ownership could not be verified.", 503, "PROJECT_LOOKUP_UNAVAILABLE");
+        }
+        const project = await projectStore.getProject(projectId);
+        if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
+          throw new DatabaseRouteError("Project not found.", 404, "PROJECT_NOT_FOUND");
+        }
+        access = { authorized: true, ownerId: project.owner_user_id, projectId };
+      }
 
       if (
         !access ||
@@ -381,10 +385,12 @@ export function createDatabaseRoutes(options = {}) {
 
       // Use the trusted project owner's ID for storage.
       // Never accept this ID from the HTTP request.
-      const storageOwnerId = validateId(
-        access.ownerId,
-        "project owner ID"
-      );
+      const storageOwnerId = validateId(access.ownerId, "project owner ID");
+      if (apiKeyAccess) {
+        apiKeys.recordUsage?.({
+          keyId: apiKeyAccess.keyId, projectId, method, route: url.pathname
+        });
+      }
 
       // 4. Handle collection endpoints.
       if (!collectionId) {

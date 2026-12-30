@@ -231,7 +231,8 @@ export class SQLiteUserStore {
         id,
         email,
         password_hash,
-        status
+        status,
+        email_verified_at
       FROM users
       WHERE normalized_email = ?
     `).get(normalizedEmail) || null;
@@ -281,22 +282,31 @@ export class SQLiteUserStore {
   }
 
   verifyEmail(userId) {
-    const now = Date.now();
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256) {
+      throw new UserStoreError("A valid user ID is required.", "INVALID_USER_ID");
+    }
 
+    const now = Date.now();
     const result = this.db.prepare(`
       UPDATE users
       SET email_verified_at = ?, updated_at = ?
-      WHERE id = ?
+      WHERE id = ? AND status = 'active' AND email_verified_at IS NULL
     `).run(now, now, userId);
 
-    if (Number(result.changes) !== 1) {
-      throw new UserStoreError(
-        "User account was not found.",
-        "USER_NOT_FOUND"
-      );
+    if (Number(result.changes) === 1) {
+      return this.getUserById(userId);
     }
 
-    return this.getUserById(userId);
+    const existing = this.getUserById(userId);
+    if (!existing) {
+      throw new UserStoreError("User account was not found.", "USER_NOT_FOUND");
+    }
+    if (existing.status !== "active") {
+      throw new UserStoreError("Only active accounts can verify an email address.", "USER_NOT_ACTIVE");
+    }
+    if (existing.emailVerified) return existing;
+
+    throw new UserStoreError("Email verification could not be completed.", "EMAIL_VERIFICATION_FAILED");
   }
 
   deleteUser(userId) {
