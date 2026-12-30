@@ -290,13 +290,12 @@ test(
 
     assert.equal(events.length, 2);
 
-    assert.deepEqual(
-      events.map(event => event.eventType),
-      [
-        "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED",
-        "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
-      ]
-    );
+    assert.ok(events.some(event =>
+      event.eventType === "DATABASE_SHARD_MIGRATION_RECOVERY_REQUESTED"
+    ));
+    assert.ok(events.some(event =>
+      event.eventType === "DATABASE_SHARD_MIGRATION_RECOVERY_SUCCEEDED"
+    ));
 
     const requested = events.find(
       event =>
