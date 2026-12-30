@@ -32,3 +32,11 @@ test("authenticated staging E2E attempts cleanup and logout even after test fail
   assert.match(source, /project cleanup/);
   assert.match(source, /logout\/session invalidation/);
 });
+
+const workflow = readFileSync(new URL("../.github/workflows/trusted-staging-e2e.yml", import.meta.url), "utf8");
+
+test("trusted staging E2E uses only Node built-ins and does not install application dependencies", () => {
+  assert.doesNotMatch(workflow, /npm install|npm ci/);
+  assert.match(workflow, /node --test scripts\/authenticated-staging-e2e\.test\.js/);
+  assert.match(workflow, /node --check scripts\/authenticated-staging-e2e\.js/);
+});
