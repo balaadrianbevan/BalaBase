@@ -6,43 +6,43 @@
 
 import {
   DatabaseRestoreRecoveryAuthorizationProviderAdapter
-} from "../database-restore-recovery-authorization-provider-adapter.js/database-restore-recovery-authorization-provider-adapter.js";
+} from "../database-restore-recovery-authorization-provider-adapter.js";
 
 import {
   DatabaseRestoreRecoveryAuthorizationDecisionValidator
-} from "../database-restore-recovery-authorization-decision-validator.js/database-restore-recovery-authorization-decision-validator.js";
+} from "../database-restore-recovery-authorization-decision-validator.js";
 
 import {
   DatabaseRestoreRecoveryAuthorizationVerifier
-} from "../database-restore-recovery-authorization-verifier.js/database-restore-recovery-authorization-verifier.js";
+} from "../database-restore-recovery-authorization-verifier.js";
 
 import {
   DatabaseRestoreRecoveryResourceScopeValidator
-} from "../database-restore-recovery-resource-scope-validator.js/database-restore-recovery-resource-scope-validator.js";
+} from "../database-restore-recovery-resource-scope-validator.js";
 
 import {
   DatabaseRestoreRecoveryAuthorizationRequestValidator
-} from "../database-restore-recovery-authorization-request-validator.js/database-restore-recovery-authorization-request-validator.js";
+} from "../database-restore-recovery-authorization-request-validator.js";
 
 import {
   DatabaseRestoreRecoveryAuthorizationRevocationStore
-} from "../database-restore-recovery-authorization-revocation-store.js/database-restore-recovery-authorization-revocation-store.js";
+} from "../database-restore-recovery-authorization-revocation-store.js";
 
 import {
   DatabaseRestoreRecoveryAuthorizationReplayStore
-} from "../database-restore-recovery-authorization-replay-store.js/database-restore-recovery-authorization-replay-store.js";
+} from "../database-restore-recovery-authorization-replay-store.js";
 
 import {
   DatabaseRestoreRecoveryAuthorizationLifecycle
-} from "../database-restore-recovery-authorization-lifecycle.js/database-restore-recovery-authorization-lifecycle.js";
+} from "../database-restore-recovery-authorization-lifecycle.js";
 
 import {
   DatabaseRestoreRecoveryRestoreAuthorizationEnforcer
-} from "../database-restore-recovery-restore-authorization-enforcer.js/database-restore-recovery-restore-authorization-enforcer.js";
+} from "../database-restore-recovery-restore-authorization-enforcer.js";
 
 import {
   DatabaseRestoreRecoveryNotificationAuthorizationAdapter
-} from "../database-restore-recovery-notification-authorization-adapter.js/database-restore-recovery-notification-authorization-adapter.js";
+} from "../database-restore-recovery-notification-authorization-adapter.js";
 
 export class DatabaseRestoreRecoveryAuthorizationIntegrationFactory {
   static create(options = {}) {
