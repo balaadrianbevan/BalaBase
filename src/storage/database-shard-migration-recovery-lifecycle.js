@@ -375,15 +375,23 @@ export class DatabaseShardMigrationRecoveryLifecycle {
       return this.lastReport;
     }
 
-    this.startPromise =
+    const startupPromise =
       this.performStartupInspection();
 
-    try {
-      return await this.startPromise;
-    } catch (error) {
-      this.startPromise = null;
-      throw error;
-    }
+    this.startPromise = startupPromise;
+
+    // Keep the exact same promise for concurrent callers while
+    // allowing a later retry if startup inspection fails.
+    startupPromise.then(
+      () => {},
+      () => {
+        if (this.startPromise === startupPromise) {
+          this.startPromise = null;
+        }
+      }
+    );
+
+    return startupPromise;
   }
 
   getStatus() {
