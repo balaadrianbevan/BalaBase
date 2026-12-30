@@ -32,7 +32,7 @@ export class AiProviderRegistry {
     if (this.#providers.has(name)) {
       throw new AiProviderRegistryError("AI provider is already registered.", "DUPLICATE_PROVIDER");
     }
-    if (Object.keys(options).some(key => key !== "enabled")) {
+    if (Reflect.ownKeys(options).some(key => key !== "enabled")) {
       throw new AiProviderRegistryError("AI provider options contain unsupported fields.", "INVALID_PROVIDER_OPTIONS");
     }
     if (typeof options.enabled !== "undefined" && typeof options.enabled !== "boolean") {
