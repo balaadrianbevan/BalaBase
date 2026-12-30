@@ -83,6 +83,12 @@ test("runs one backup and records it in the manifest", async () => {
   );
 });
 
+test("refuses a remote-required backup policy without a publisher", () => {
+  assert.throws(() => createFixture({
+    policy: { ...createFixture().scheduler.policy, remoteRequired: true }
+  }).scheduler, /remote publisher/);
+});
+
 test("publishes the verified manifest backup when a remote publisher is configured", async () => {
   const { scheduler, calls } = createFixture({
     remotePublisher: {
