@@ -313,18 +313,10 @@ export class DatabaseFileStorageBackupService {
       };
       const manifestBody = Buffer.from(`${JSON.stringify(remoteManifest, null, 2)}\n`);
       const manifestKey = `${prefix}/snapshot-manifest.json`;
-      uploadedKeys.push(manifestKey);
-      const manifestResult = await objectStorage.putObject({
-        key: manifestKey, body: manifestBody, ifAbsent: true, contentType: "application/json"
-      });
-      if ((manifestResult?.size ?? manifestResult?.sizeBytes) !== manifestBody.length ||
-          (manifestResult?.checksumSha256 ?? manifestResult?.sha256) !== sha256(manifestBody)) {
-        throw new Error("Remote file snapshot manifest upload identity mismatch.");
-      }
-      const manifestReadback = await objectStorage.getObject({ key: manifestKey });
-      if (!manifestReadback?.body || sha256(Buffer.from(manifestReadback.body)) !== sha256(manifestBody)) {
-        throw new Error("Remote file snapshot manifest read-after-write verification failed.");
-      }
+      const manifestUpload = await putAndVerifyObject(
+        objectStorage, manifestKey, manifestBody, "application/json"
+      );
+      if (manifestUpload.created) uploadedKeys.push(manifestKey);
       return {
         success: true,
         verified: true,
