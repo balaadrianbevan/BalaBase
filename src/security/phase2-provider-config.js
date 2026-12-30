@@ -14,7 +14,7 @@ export function inspectPhase2ProviderConfiguration(env = process.env) {
   if (!hasPoolModule && !hasPostgresUrl) postgres = { status: "pending", reason: "Shared PostgreSQL pool and connection URL are not configured." };
   else if (!hasPoolModule || !hasPostgresUrl) postgres = { status: "invalid", reason: "Both PostgreSQL pool module and connection URL must be configured together." };
   else if (!isAbsolute(env.BALABASE_POSTGRES_RATE_LIMIT_POOL_MODULE)) postgres = { status: "invalid", reason: "PostgreSQL pool module path must be absolute." };
-  else if (!/^postgres(?:ql)?:\\/\\//i.test(env.BALABASE_POSTGRES_RATE_LIMIT_URL)) postgres = { status: "invalid", reason: "PostgreSQL connection URL must use postgres:// or postgresql://." };
+  else if (!(env.BALABASE_POSTGRES_RATE_LIMIT_URL.toLowerCase().startsWith("postgres://") || env.BALABASE_POSTGRES_RATE_LIMIT_URL.toLowerCase().startsWith("postgresql://"))) postgres = { status: "invalid", reason: "PostgreSQL connection URL must use postgres:// or postgresql://." };
   else postgres = { status: "configured", reason: "PostgreSQL settings are present; database connectivity and multi-instance sharing are not verified." };
 
   let mfa;
