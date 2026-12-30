@@ -45,3 +45,9 @@ Run `npm run test:r2-bucket-lock-verifier` for mocked verifier tests. To inspect
 - `BALABASE_CLOUDFLARE_READ_TOKEN`: a Cloudflare API token restricted to read the R2 bucket lock configuration.
 
 Run `npm run phase2:r2-lock-check` for an informational check, or add `-- --strict` to fail closed unless an enabled rule covers `security-audit/anchors/`. The verifier performs only the Cloudflare API GET request for bucket lock rules. It does not create buckets, alter rules, or write/delete objects. It accepts an enabled indefinite rule, a positive age-based retention rule, or a future date-based retention rule whose prefix is the audit prefix or a parent prefix. A successful read verifies the configured rule only; it does not independently prove deletion resistance, token separation, operational monitoring, or retention behavior under adversarial tests.
+
+## Free local MFA key rotation support
+
+The versioned keyring in `src/security/mfa-keyring.js` supports encryption with an active key ID, decryption with retained previous keys, and explicit record re-encryption to the active key. This enables a controlled rotation workflow without a paid key-management service.
+
+Run `npm run test:mfa-keyring` or the full `npm test` suite. Keep old keys available until every stored MFA record has been rotated and recovery has been verified. Store key material only in the deployment's protected secret configuration; do not put keys in source control, logs, or test fixtures outside local tests. This code does not create a secret manager, back up keys, or prove production custody.
