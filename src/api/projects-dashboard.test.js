@@ -61,7 +61,7 @@ test("Realtime dashboard connects to the authenticated SSE endpoint and publishe
 
 test("API management dashboard creates scoped project keys and displays the secret only once",()=>{
   assert.match(html,/async function renderApiManagement\(\)/);
-  assert.match(html,/\/api\/projects\/\+encodeURIComponent\(project\.value\)\+"\/api-keys"/);
+  assert.match(html,/const endpoint=\(\)=>"\/api\/projects\/"\+encodeURIComponent\(project\.value\)\+"\/api-keys"/);
   assert.match(html,/body:\{name,scopes:selected\}/);
   assert.match(html,/Only project owners can create, view or revoke keys/);
   assert.match(html,/Copy this key now\. It will not be shown again/);
