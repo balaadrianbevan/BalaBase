@@ -8,6 +8,7 @@
 const MAX_BODY_BYTES = 16 * 1024;
 
 function sendJSON(response, status, data) {
+  if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
@@ -108,12 +109,26 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         return;
       }
       const body = await readBody(request);
-      const result = await service.generate({
-        securityContext, projectId,
-        provider: body.provider, prompt: body.prompt,
-        model: body.model === undefined ? null : body.model
-      });
-      sendJSON(response, 200, { success: true, result });
+      const cancellation = new AbortController();
+      const onRequestAborted = () => cancellation.abort();
+      const onResponseClosed = () => {
+        if (!response.writableEnded) cancellation.abort();
+      };
+      if (request.aborted || response.destroyed) cancellation.abort();
+      request.once?.("aborted", onRequestAborted);
+      response.once?.("close", onResponseClosed);
+      try {
+        const result = await service.generate({
+          securityContext, projectId,
+          provider: body.provider, prompt: body.prompt,
+          model: body.model === undefined ? null : body.model,
+          signal: cancellation.signal
+        });
+        sendJSON(response, 200, { success: true, result });
+      } finally {
+        request.removeListener?.("aborted", onRequestAborted);
+        response.removeListener?.("close", onResponseClosed);
+      }
     } catch (error) {
       const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : 500;
       sendJSON(response, status, {
