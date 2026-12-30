@@ -54,6 +54,9 @@ export class DatabaseBackupScheduler {
         typeof options.remotePublisher.publishBackup !== "function") {
       throw new TypeError("remotePublisher must provide publishBackup.");
     }
+    if (options.remotePublisher && typeof options.manifest.recordRemoteBackup !== "function") {
+      throw new TypeError("A remote publisher requires a manifest with recordRemoteBackup.");
+    }
 
     this.remotePublisher = options.remotePublisher ?? null;
     this.backupService = options.backupService;
@@ -153,6 +156,10 @@ export class DatabaseBackupScheduler {
             expectedSizeBytes: manifestEntry.sizeBytes
           })
         : null;
+
+      if (remoteBackup) {
+        await this.manifest.recordRemoteBackup(manifestEntry.id, remoteBackup);
+      }
 
       return {
         success: true,
