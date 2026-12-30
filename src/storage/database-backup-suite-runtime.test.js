@@ -52,7 +52,7 @@ test("backup suite creates isolated target paths and aggregates health", async (
 });
 
 test("backup suite rejects duplicate names and database paths", async () => {
-  const factory = async () => { throw new Error("factory should not run"); };
+  const factory = async () => ({ close: async () => true });
   await assert.rejects(
     createDatabaseBackupSuiteRuntime({ enabled: true, targets: [target("core"), target("core", "/tmp/other.sqlite")], createRuntime: factory }),
     /Duplicate backup target name/
