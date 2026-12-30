@@ -184,9 +184,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:read"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -206,7 +204,8 @@
           "401": {
             "description": "Authentication or scope required"
           }
-        }
+        },
+        "x-required-scope": "database:read"
       },
       "post": {
         "summary": "Create a database collection",
@@ -215,9 +214,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:write"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -248,7 +245,8 @@
           "401": {
             "description": "Authentication or scope required"
           }
-        }
+        },
+        "x-required-scope": "database:write"
       }
     },
     "/database/projects/{projectId}/collections/{collectionId}/records": {
@@ -259,9 +257,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:read"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -286,7 +282,8 @@
           "200": {
             "description": "Record list"
           }
-        }
+        },
+        "x-required-scope": "database:read"
       },
       "post": {
         "summary": "Create a record",
@@ -295,9 +292,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:write"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -333,7 +328,8 @@
           "201": {
             "description": "Record created"
           }
-        }
+        },
+        "x-required-scope": "database:write"
       }
     },
     "/database/projects/{projectId}/collections/{collectionId}/records/{recordId}": {
@@ -344,9 +340,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:read"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -382,7 +376,8 @@
           "404": {
             "description": "Record not found"
           }
-        }
+        },
+        "x-required-scope": "database:read"
       },
       "patch": {
         "summary": "Update a record",
@@ -391,9 +386,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:write"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -437,7 +430,8 @@
           "200": {
             "description": "Record updated"
           }
-        }
+        },
+        "x-required-scope": "database:write"
       },
       "delete": {
         "summary": "Delete a record",
@@ -446,9 +440,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "database:write"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -481,7 +473,8 @@
           "200": {
             "description": "Record deleted"
           }
-        }
+        },
+        "x-required-scope": "database:write"
       }
     },
     "/storage/projects/{projectId}/files": {
@@ -492,9 +485,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "storage:read"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -511,7 +502,8 @@
           "200": {
             "description": "File metadata list"
           }
-        }
+        },
+        "x-required-scope": "storage:read"
       },
       "post": {
         "summary": "Upload a project file",
@@ -520,9 +512,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "storage:write"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -558,7 +548,8 @@
           "201": {
             "description": "File uploaded"
           }
-        }
+        },
+        "x-required-scope": "storage:write"
       }
     },
     "/storage/projects/{projectId}/files/{fileId}": {
@@ -569,9 +560,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "storage:read"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -607,7 +596,8 @@
           "404": {
             "description": "File not found"
           }
-        }
+        },
+        "x-required-scope": "storage:read"
       },
       "delete": {
         "summary": "Delete a project file",
@@ -616,9 +606,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "storage:write"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -643,7 +631,8 @@
           "200": {
             "description": "File deleted"
           }
-        }
+        },
+        "x-required-scope": "storage:write"
       }
     },
     "/realtime/projects/{projectId}/events": {
@@ -654,9 +643,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "realtime:subscribe"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -689,7 +676,8 @@
               }
             }
           }
-        }
+        },
+        "x-required-scope": "realtime:subscribe"
       },
       "post": {
         "summary": "Publish a project realtime event",
@@ -698,9 +686,7 @@
             "cookieAuth": []
           },
           {
-            "bearerApiKey": [
-              "realtime:publish"
-            ]
+            "bearerApiKey": []
           }
         ],
         "parameters": [
@@ -736,7 +722,8 @@
           "202": {
             "description": "Event accepted"
           }
-        }
+        },
+        "x-required-scope": "realtime:publish"
       }
     }
   },
