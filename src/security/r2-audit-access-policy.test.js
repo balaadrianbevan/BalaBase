@@ -39,3 +39,31 @@ test("rejects extra statements and wrong bucket identity", () => {
   assert.equal(validateR2AuditAccessPolicy(extra, { bucketArn, writerPrincipal }).valid, false);
   assert.equal(validateR2AuditAccessPolicy(policy, { bucketArn: "arn:aws:s3:::other", writerPrincipal }).valid, false);
 });
+
+test("rejects alternate policy constructs and additional principals", () => {
+  const notAction = structuredClone(policy);
+  notAction.Statement[0].NotAction = "s3:DeleteObject";
+  assert.equal(validateR2AuditAccessPolicy(notAction, { bucketArn, writerPrincipal }).valid, false);
+
+  const notPrincipal = structuredClone(policy);
+  notPrincipal.Statement[0].NotPrincipal = { AWS: "arn:aws:iam::123456789012:role/other" };
+  assert.equal(validateR2AuditAccessPolicy(notPrincipal, { bucketArn, writerPrincipal }).valid, false);
+
+  const additionalPrincipal = structuredClone(policy);
+  additionalPrincipal.Statement[0].Principal.Service = "example.amazonaws.com";
+  assert.equal(validateR2AuditAccessPolicy(additionalPrincipal, { bucketArn, writerPrincipal }).valid, false);
+});
+
+test("rejects duplicate, empty and malformed actions or resources", () => {
+  const duplicate = structuredClone(policy);
+  duplicate.Statement[0].Action = ["s3:GetObject", "s3:GetObject"];
+  assert.equal(validateR2AuditAccessPolicy(duplicate, { bucketArn, writerPrincipal }).valid, false);
+
+  const empty = structuredClone(policy);
+  empty.Statement[0].Resource = "";
+  assert.equal(validateR2AuditAccessPolicy(empty, { bucketArn, writerPrincipal }).valid, false);
+
+  const malformed = structuredClone(policy);
+  malformed.Statement[1].Action = ["s3:ListBucket", null];
+  assert.equal(validateR2AuditAccessPolicy(malformed, { bucketArn, writerPrincipal }).valid, false);
+});
