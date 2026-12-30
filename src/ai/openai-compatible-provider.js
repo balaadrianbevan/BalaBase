@@ -1,0 +1,171 @@
+/*
+ * BALABASE OPENAI-COMPATIBLE AI PROVIDER
+ * Uses an explicitly configured operator endpoint and credential.
+ * No credential is read from files, logs, or client requests.
+ * FOR THE GLORY OF YAHUAH
+ */
+
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+const MODEL_PATTERN = /^[a-zA-Z0-9._:-]{1,100}$/;
+
+export class OpenAiCompatibleProviderError extends Error {
+  constructor(message, code = "AI_PROVIDER_ERROR", status = 502) {
+    super(message);
+    this.name = "OpenAiCompatibleProviderError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function validateEndpoint(value) {
+  if (typeof value !== "string" || value.length > 2048) {
+    throw new TypeError("An AI provider base URL is required.");
+  }
+  let url;
+  try { url = new URL(value); } catch {
+    throw new TypeError("The AI provider base URL is invalid.");
+  }
+  const localHttp = url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
+  if ((url.protocol !== "https:" && !localHttp) ||
+      url.username || url.password || url.search || url.hash) {
+    throw new TypeError("The AI provider URL must use HTTPS and cannot contain credentials, query parameters, or fragments.");
+  }
+  const pathname = url.pathname.replace(/\/+$/, "");
+  return `${url.origin}${pathname}/`;
+}
+
+function validateApiKey(value) {
+  if (typeof value !== "string" || value.length < 8 || value.length > 4096 ||
+      /[\u0000-\u0020\u007f]/.test(value)) {
+    throw new TypeError("The AI provider API credential is invalid.");
+  }
+  return value;
+}
+
+async function readBoundedJson(response) {
+  const declaredLength = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
+    throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
+  }
+  let body = "";
+  let size = 0;
+  if (response.body && typeof response.body[Symbol.asyncIterator] === "function") {
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > MAX_RESPONSE_BYTES) {
+        throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
+      }
+      body += Buffer.from(chunk).toString("utf8");
+    }
+  } else {
+    body = await response.text();
+    if (Buffer.byteLength(body, "utf8") > MAX_RESPONSE_BYTES) {
+      throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
+    }
+  }
+  try { return JSON.parse(body); } catch {
+    throw new OpenAiCompatibleProviderError("AI provider returned an invalid response.", "INVALID_AI_PROVIDER_RESPONSE", 502);
+  }
+}
+
+function extractText(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const parts = content.map(part => part && typeof part.text === "string" ? part.text : "");
+    if (parts.some(Boolean)) return parts.join("");
+  }
+  return null;
+}
+
+export function createOpenAiCompatibleProvider({
+  baseUrl, apiKey, model, fetchImpl = globalThis.fetch
+} = {}) {
+  const endpointRoot = validateEndpoint(baseUrl);
+  const credential = validateApiKey(apiKey);
+  if (typeof model !== "string" || !MODEL_PATTERN.test(model)) {
+    throw new TypeError("A valid default AI model is required.");
+  }
+  if (typeof fetchImpl !== "function") {
+    throw new TypeError("A Fetch-compatible implementation is required.");
+  }
+
+  const headers = Object.freeze({
+    Authorization: `Bearer ${credential}`,
+    "Content-Type": "application/json",
+    Accept: "application/json"
+  });
+  const completionsUrl = new URL("chat/completions", endpointRoot).toString();
+  const modelsUrl = new URL("models", endpointRoot).toString();
+
+  return Object.freeze({
+    async generate({ prompt, model: requestedModel, maxOutputChars, signal } = {}) {
+      const selectedModel = requestedModel || model;
+      if (typeof prompt !== "string" || !prompt.trim() ||
+          typeof maxOutputChars !== "number" || !Number.isSafeInteger(maxOutputChars) || maxOutputChars < 1 ||
+          (requestedModel !== null && requestedModel !== undefined &&
+            (typeof requestedModel !== "string" || !MODEL_PATTERN.test(requestedModel)))) {
+        throw new OpenAiCompatibleProviderError("AI provider request is invalid.", "INVALID_AI_PROVIDER_REQUEST", 400);
+      }
+      let response;
+      try {
+        response = await fetchImpl(completionsUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: selectedModel,
+            messages: [{ role: "user", content: prompt }],
+            max_tokens: Math.max(1, Math.ceil(maxOutputChars / 3))
+          }),
+          signal
+        });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw new OpenAiCompatibleProviderError("AI provider could not be reached.", "AI_PROVIDER_UNREACHABLE", 502);
+      }
+      if (!response?.ok) {
+        const status = response?.status === 429 ? 429 : response?.status === 401 || response?.status === 403 ? 503 : 502;
+        throw new OpenAiCompatibleProviderError("AI provider rejected the generation request.", "AI_PROVIDER_HTTP_ERROR", status);
+      }
+      const payload = await readBoundedJson(response);
+      const choice = payload?.choices?.[0];
+      const text = extractText(choice?.message?.content);
+      if (typeof text !== "string" || !text.trim()) {
+        throw new OpenAiCompatibleProviderError("AI provider returned no generated text.", "INVALID_AI_PROVIDER_RESPONSE", 502);
+      }
+      return Object.freeze({
+        text,
+        model: typeof payload.model === "string" && MODEL_PATTERN.test(payload.model)
+          ? payload.model
+          : selectedModel
+      });
+    },
+
+    async checkHealth() {
+      try {
+        const response = await fetchImpl(modelsUrl, {
+          method: "GET",
+          headers: { Authorization: headers.Authorization, Accept: "application/json" },
+          signal: AbortSignal.timeout(5000)
+        });
+        return response?.ok === true;
+      } catch {
+        return false;
+      }
+    }
+  });
+}
+
+/*
+ * Providers are opt-in. The service starts without an external integration
+ * unless the operator explicitly enables it and supplies all configuration.
+ */
+export function createConfiguredOpenAiCompatibleProvider(env = process.env, fetchImpl = globalThis.fetch) {
+  if (env.BALABASE_AI_OPENAI_COMPATIBLE_ENABLED !== "true") return null;
+  return createOpenAiCompatibleProvider({
+    baseUrl: env.BALABASE_AI_OPENAI_COMPATIBLE_BASE_URL,
+    apiKey: env.BALABASE_AI_OPENAI_COMPATIBLE_API_KEY,
+    model: env.BALABASE_AI_OPENAI_COMPATIBLE_MODEL,
+    fetchImpl
+  });
+}
