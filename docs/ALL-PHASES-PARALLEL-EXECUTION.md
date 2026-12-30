@@ -1,0 +1,59 @@
+# BalaBase: parallel phase execution
+
+**Status:** active engineering programme  
+**Branch:** `integration/all-phases-parallel`  
+**Base:** Phase 2 head `bffb276fb4fc0f33f60b0908d3fde7160c10267a`
+
+This programme advances the ten product phases through shared, independently testable foundations. Parallel work does not mean bypassing dependency gates: security, persistence, and API contracts must be verified before dependent services are enabled.
+
+## Workstreams and acceptance gates
+
+| Phase | Workstream | Existing foundation observed | Remaining acceptance evidence |
+|---|---|---|---|
+| 1 | Database engine and reliability | SQLite storage, sharding/migration controls, backup and recovery tests | Reproducible durable remote backup, measured restore on a replacement host, CI and recovery SLO evidence |
+| 2 | Authentication | Registration, verification, sessions, refresh, password reset, MFA and audit modules | Live verified email, external PostgreSQL/R2 checks, staging E2E and independent review |
+| 3 | Authorization and security | Trusted security contexts, project membership/permissions, rate limits and audit | Project-scoped service credentials, security boundary tests across every new API, independent review |
+| 4 | File storage | Authenticated project file API, quotas, integrity and reconciliation | Remote object provider, lifecycle/retention controls, multi-instance consistency and recovery evidence |
+| 5 | API gateway and developer platform | HTTP server, auth/database/project/storage routes | Versioned public API contract, API credentials, usage metering, SDK and compatibility tests |
+| 6 | Realtime services | No realtime route/runtime was identified in the inspected server routing inventory | Authenticated connection lifecycle, project authorization, delivery guarantees, backpressure and reconnect tests |
+| 7 | Compute and functions | No user-function execution runtime was identified in the inspected server routing inventory | Isolated execution, resource limits, secrets isolation, scheduling/queues and abuse controls |
+| 8 | Hosting and deployment | Existing server start and deployment smoke-check foundations | App build/release lifecycle, isolated workloads, rollback, logs and deployment verification |
+| 9 | BalaAI | No integrated AI runtime or model route was identified in the inspected server routing inventory | Provider abstraction, per-project authorization/quotas, safety controls, audit and cost limits |
+| 10 | Infrastructure and operations | Health endpoint, provider preflight, deployment metadata and audit anchoring | Unified readiness, metrics/logging/alerts, backup monitoring, capacity and measured recovery |
+
+The table is an engineering inventory, not a claim that the unlisted capabilities do not exist anywhere in the repository. It records what was established from the current server routing, package scripts and targeted source inspection.
+
+## Shared engineering work started
+
+### Cross-phase service health registry
+
+`src/operations/service-health-registry.js` provides a reusable readiness contract for database, authentication, storage, API, realtime, compute, hosting and AI providers:
+
+- Parallel health checks with per-service timeouts.
+- Critical and optional dependencies.
+- Fail-closed readiness when a critical dependency is unhealthy.
+- Sanitized status output; exception messages and connection details are never returned.
+- Explicit registration and idempotent unregistration.
+- Automated unit tests included in the full `npm test` sequence.
+
+This is a reusable foundation. It is not yet wired into the production HTTP health endpoint and does not represent live provider verification.
+
+## Parallel execution rules
+
+1. Every workstream gets implementation, unit/integration tests, operational documentation and a measurable acceptance gate.
+2. New endpoints must use trusted identity and project authorization; caller-supplied user IDs or roles are never authority.
+3. Optional providers remain disabled until configuration and live checks pass.
+4. No external billing, paid resources, production configuration changes, deployments or destructive migrations are part of this branch.
+5. Do not mark a phase complete based only on code or local tests. Require the phase's live evidence and acceptance checks.
+6. Keep the existing Phase 2 pull request open and unmerged; this programme is a separate draft for review.
+
+## Immediate parallel backlog
+
+- Phase 1/10: connect the health registry to a safe operational readiness endpoint and add recovery evidence reporting.
+- Phase 2/3: complete project-scoped credential lifecycle and cross-route authorization tests.
+- Phase 4/5: define a provider-neutral object-storage and public API contract.
+- Phase 6: implement an authenticated realtime transport behind the shared authorization boundary.
+- Phase 7/8: define an isolated function job contract before enabling execution.
+- Phase 9: define a provider-neutral AI interface with project quotas and disabled-by-default configuration.
+
+No phase is declared complete by this document.
