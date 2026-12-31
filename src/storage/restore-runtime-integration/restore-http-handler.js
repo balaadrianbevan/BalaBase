@@ -81,7 +81,8 @@ export class RestoreHttpHandler {
       const trustedContext =
         await this.contextResolver.resolve(
           request,
-          route.projectId
+          route.projectId,
+          restoreRequest
         );
 
       const result = await this.runtime.restore(
