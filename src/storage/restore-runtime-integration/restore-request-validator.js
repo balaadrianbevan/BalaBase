@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE REQUEST VALIDATOR
- * Version: 1.1.0
+ * Version: 1.1.1
  * Accepts legacy local restore requests and the paired remote snapshot contract.
  * FOR THE GLORY OF YAHUAH
  */
@@ -17,7 +17,7 @@ const REMOTE_FIELDS = new Set([
   "databaseBackupSha256"
 ]);
 const SNAPSHOT_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const DATABASE_KEY = /^database\\/[a-z][a-z0-9-]{0,63}\\/[A-Za-z0-9._-]+\\.sqlite$/;
+const DATABASE_KEY = /^database\/[a-z][a-z0-9-]{0,63}\/[A-Za-z0-9._-]+\.sqlite$/;
 const SHA256 = /^[a-f0-9]{64}$/i;
 
 export class RestoreRequestValidator {
