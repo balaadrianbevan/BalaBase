@@ -22,3 +22,17 @@ test("sign-in screen exposes explicit email and phone registration modes", () =>
   assert.ok(html.includes('identityMode==="phone"?{phoneNumber:identity}:{email:identity}'));
   assert.ok(html.includes('identityInput.type=phone?"tel":"email"'));
 });
+
+
+test("email registration immediately attempts sign-in without changing existing credentials", () => {
+  assert.ok(html.includes('showMessage("Registration request accepted. Signing you in with the same credentials...")'));
+  assert.ok(html.includes('apiRequest("/api/auth/login",{method:"POST",body:{identifier:contact.email,password}})'));
+  assert.ok(html.includes("No existing password was changed."));
+  assert.ok(html.includes("await loadCurrentUser();showDashboard();"));
+});
+
+test("authentication errors preserve HTTP status and code for accurate recovery guidance", () => {
+  assert.ok(html.includes("error.status=response.status;"));
+  assert.ok(html.includes("error.code=data.code||null;"));
+  assert.ok(html.includes('if(loginError.status===401)'));
+});
