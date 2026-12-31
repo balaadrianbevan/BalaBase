@@ -26,6 +26,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
+import { registerPlatformReadinessChecks } from "../operations/platform-readiness.js";
 import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
 import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
 import { resolveVersionedApiRequest } from "./versioned-api-router.js";
@@ -932,27 +933,28 @@ const server = createServer(
 
           // The shared readiness registry consumes already-observed provider
           // results, so health reporting does not issue duplicate I/O checks.
-          const readinessRegistry = new ServiceHealthRegistry();
-          readinessRegistry.register("authentication", () => authenticationStatus.success === true);
-          readinessRegistry.register("database", () => databaseStatus.connected === true);
-          readinessRegistry.register("file-storage", () => fileStatus.connected === true);
-          readinessRegistry.register("realtime", () => realtimeBroker.getStats().closed === false);
-          readinessRegistry.register("ai-usage", () => aiQuotaStore.checkConnection() === true);
-          readinessRegistry.register("function-job-queue", () => functionJobQueue.checkConnection() === true);
-          readinessRegistry.register("file-quotas", () => quotaStatus === true);
-          readinessRegistry.register("migration-audit", () => auditConnected);
-          if (databaseBackupRuntime.policy.enabled) {
-            readinessRegistry.register("database-backups", () =>
-              databaseBackupStatus.connected === true &&
-              databaseBackupHealth.status === "healthy"
-            );
-          }
-          if (migrationServices !== null) {
-            readinessRegistry.register("database-migrations", () => migrationConnected);
-          }
-          if (auditAnchorStatus !== null) {
-            readinessRegistry.register("security-audit-anchor", () => auditAnchorStatus.healthy === true);
-          }
+          const readinessRegistry = registerPlatformReadinessChecks(
+            new ServiceHealthRegistry(),
+            {
+              authenticationStatus,
+              databaseStatus,
+              fileStatus,
+              realtimeBroker,
+              aiQuotaStore,
+              functionJobQueue,
+              fileStorageQuota,
+              migrationAuditConnected: auditConnected,
+              persistentStorageAssessment,
+              aiProviderRegistry,
+              requestMetrics,
+              databaseBackupRuntime,
+              databaseBackupStatus,
+              databaseBackupHealth,
+              migrationServices,
+              migrationConnected,
+              auditAnchorStatus
+            }
+          );
           const readiness = await readinessRegistry.inspect();
           const healthy = readiness.healthy;
 
