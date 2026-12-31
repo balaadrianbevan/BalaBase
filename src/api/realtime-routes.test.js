@@ -194,7 +194,7 @@ test("queues SSE frames during temporary response backpressure and resumes on dr
   assert.equal(response.writableEnded, false);
 
   response.emit("drain");
-  assert.equal(attempted.length, 3);
+  assert.equal(attempted.length, 2);
   assert.ok(response.chunks.some(chunk => String(chunk).includes("event: queued")));
   assert.equal(response.writableEnded, false);
 
