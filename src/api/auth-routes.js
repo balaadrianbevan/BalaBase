@@ -178,12 +178,15 @@ function errorStatus(error) {
     case "PHONE_ALREADY_EXISTS":
       return 409;
 
+    case "PHONE_VERIFICATION_RATE_LIMITED":
+      return 429;
     case "INVALID_PHONE_NUMBER":
     case "CONTACT_REQUIRED":
       return 400;
 
     case "INVALID_EMAIL":
     case "INVALID_PASSWORD":
+    case "INVALID_OR_EXPIRED_PHONE_VERIFICATION":
     case "INVALID_OR_EXPIRED_VERIFICATION":
     case "INVALID_OR_EXPIRED_RESET":
     case "INVALID_OR_EXPIRED_TOKEN":
@@ -257,6 +260,8 @@ export function createAuthenticationRoutes(
         "/api/auth/me",
         "/api/auth/verification/request",
         "/api/auth/verification/confirm",
+        "/api/auth/phone-verification/request",
+        "/api/auth/phone-verification/confirm",
         "/api/auth/refresh",
         "/api/auth/mfa/enrollment",
         "/api/auth/mfa/confirm",
@@ -282,6 +287,8 @@ export function createAuthenticationRoutes(
         "/api/auth/me": ["GET"],
         "/api/auth/verification/request": ["POST"],
         "/api/auth/verification/confirm": ["POST"],
+        "/api/auth/phone-verification/request": ["POST"],
+        "/api/auth/phone-verification/confirm": ["POST"],
         "/api/auth/refresh": ["POST"],
         "/api/auth/mfa/enrollment": ["POST"],
         "/api/auth/mfa/confirm": ["POST"],
@@ -324,6 +331,25 @@ export function createAuthenticationRoutes(
             error: "Request origin not allowed."
           });
         }
+      }
+
+      // PHONE OWNERSHIP VERIFICATION
+      if (route === "/api/auth/phone-verification/request") {
+        if (!authenticationSystem.phoneVerification) {
+          return sendJSON(response, 503, { success: false, error: "Phone verification delivery is not configured.", code: "PHONE_VERIFICATION_UNAVAILABLE" });
+        }
+        const body = await readJSON(request);
+        const result = await authenticationSystem.phoneVerification.requestVerification(body.phoneNumber);
+        return sendJSON(response, 200, result);
+      }
+      if (route === "/api/auth/phone-verification/confirm") {
+        if (!authenticationSystem.phoneVerification) {
+          return sendJSON(response, 503, { success: false, error: "Phone verification delivery is not configured.", code: "PHONE_VERIFICATION_UNAVAILABLE" });
+        }
+        const body = await readJSON(request);
+        const result = await authenticationSystem.phoneVerification.verifyPhoneNumber(body.phoneNumber, body.code);
+        authenticationSystem.securityAudit?.record({ eventType: "auth.phone_verified", userId: result.userId });
+        return sendJSON(response, 200, { success: result.success });
       }
 
       // EMAIL VERIFICATION REQUEST

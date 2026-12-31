@@ -30,6 +30,7 @@ import { BalaBaseLogoutService } from "./logout-service.js";
 import { SQLiteEmailVerificationStore } from "./email-verification-store.js";
 import { BalaBaseEmailVerificationManager } from "./email-verification-manager.js";
 import { BalaBaseEmailVerificationService } from "./email-verification-service.js";
+import { SQLitePhoneVerificationStore, BalaBasePhoneVerificationService } from "./phone-verification.js";
 import { SQLiteMfaStore } from "./mfa-store.js";
 import { BalaBaseMfaService } from "./mfa-service.js";
 import { SQLiteRefreshTokenStore } from "./refresh-token-store.js";
@@ -165,6 +166,8 @@ export class BalaBaseAuthenticationSystem {
     this.logout = null;
     this.emailVerificationStore = null;
     this.emailVerification = null;
+    this.phoneVerificationStore = null;
+    this.phoneVerification = null;
     this.mfaStore = null;
     this.mfa = null;
     this.refreshTokenStore = null;
@@ -383,6 +386,18 @@ export class BalaBaseAuthenticationSystem {
           });
       }
 
+      // Phone ownership verification is enabled only with a trusted host adapter.
+      if (options.phoneVerificationDelivery) {
+        this.phoneVerificationStore = new SQLitePhoneVerificationStore(
+          options.phoneVerificationDatabase || "./data/balabase-phone-verification.sqlite"
+        );
+        this.phoneVerification = new BalaBasePhoneVerificationService({
+          userStore: this.userStore,
+          store: this.phoneVerificationStore,
+          delivery: options.phoneVerificationDelivery
+        });
+      }
+
       // Project authorization service.
       this.projectAuthorization =
         new BalaBaseProjectAuthorization(
@@ -419,6 +434,9 @@ export class BalaBaseAuthenticationSystem {
       this.emailVerificationStore
         ? this.emailVerificationStore.checkConnection()
         : null;
+    const phoneVerificationConnected = this.phoneVerificationStore
+      ? this.phoneVerificationStore.checkConnection()
+      : null;
     const mfaConnected = this.mfaStore ? this.mfaStore.checkConnection() : null;
     const refreshTokensConnected = this.refreshTokenStore
       ? this.refreshTokenStore.checkConnection()
@@ -434,8 +452,8 @@ export class BalaBaseAuthenticationSystem {
         sessionsConnected === true &&
         projectsConnected.success === true &&
         apiKeysConnected === true &&
-        (emailVerificationConnected === null ||
-          emailVerificationConnected === true) &&
+        (emailVerificationConnected === null || emailVerificationConnected === true) &&
+        (phoneVerificationConnected === null || phoneVerificationConnected === true) &&
         (mfaConnected === null || mfaConnected === true) &&
         refreshTokensConnected === true &&
         securityAuditConnected === true,
@@ -445,6 +463,7 @@ export class BalaBaseAuthenticationSystem {
       projects: projectsConnected,
       apiKeys: apiKeysConnected,
       emailVerification: emailVerificationConnected,
+      phoneVerification: phoneVerificationConnected,
       mfa: mfaConnected,
       refreshTokens: refreshTokensConnected,
       securityAudit: securityAuditConnected
@@ -508,6 +527,11 @@ export class BalaBaseAuthenticationSystem {
     }
     this.passwordResetManager = null;
 
+    if (this.phoneVerificationStore) {
+      try { this.phoneVerificationStore.close(); } catch {}
+      this.phoneVerificationStore = null;
+    }
+
     if (this.emailVerificationStore) {
       try {
         this.emailVerificationStore.close();
@@ -537,6 +561,7 @@ export class BalaBaseAuthenticationSystem {
     this.login = null;
     this.logout = null;
     this.emailVerification = null;
+    this.phoneVerification = null;
     this.passwordReset = null;
     this.securityNotifications = null;
     this.credentialManagement = null;

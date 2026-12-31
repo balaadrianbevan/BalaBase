@@ -41,6 +41,7 @@ import {
 import { createAuthenticationRateLimiter } from "../security/authentication-rate-limiter-runtime.js";
 import { loadPostgreSQLRateLimitPool } from "./postgresql-rate-limit-pool.js";
 import { loadEmailDeliveryProvider } from "./email-delivery-provider.js";
+import { loadPhoneVerificationProvider } from "./phone-verification-provider.js";
 import { loadSecurityAuditAnchorProvider } from "./security-audit-anchor-provider.js";
 import { SecurityAuditAnchorRuntime } from "../security/security-audit-anchor-runtime.js";
 
@@ -301,6 +302,13 @@ if (migrationConfigurationRequested) {
 const emailDeliveryProvider = await loadEmailDeliveryProvider({
   modulePath: process.env.BALABASE_EMAIL_DELIVERY_MODULE
 });
+const phoneVerificationProvider = await loadPhoneVerificationProvider({
+  modulePath: process.env.BALABASE_PHONE_DELIVERY_MODULE
+});
+const requireVerifiedPhone = process.env.BALABASE_REQUIRE_VERIFIED_PHONE === "true";
+if (requireVerifiedPhone && typeof phoneVerificationProvider?.sendPhoneVerification !== "function") {
+  throw new Error("Verified-phone enforcement requires a configured trusted phone-verification delivery provider.");
+}
 const securityAuditAnchorStore = await loadSecurityAuditAnchorProvider({
   modulePath: process.env.BALABASE_SECURITY_AUDIT_ANCHOR_MODULE
 });
@@ -324,6 +332,9 @@ const authenticationSystem =
     emailVerificationDatabase: EMAIL_VERIFICATION_DATABASE_PATH,
     securityAuditDatabase: SECURITY_AUDIT_DATABASE_PATH,
     requireVerifiedEmail,
+    requireVerifiedPhone,
+    phoneVerificationDatabase: process.env.BALABASE_PHONE_VERIFICATION_DATABASE_PATH,
+    phoneVerificationDelivery: typeof phoneVerificationProvider?.sendPhoneVerification === "function" ? phoneVerificationProvider : undefined,
     emailVerificationDelivery:
       typeof emailDeliveryProvider?.sendEmailVerification === "function"
         ? emailDeliveryProvider
