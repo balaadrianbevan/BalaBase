@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 
 test("GitHub Pages redirects to the same-origin BalaBase dashboard", () => {
-  assert.match(html, /window\\.location\\.hostname\\s*===\\s*["']balaadrianbevan\\.github\\.io["']/);
-  assert.match(html, /window\\.location\\.replace\\(["']https:\\/\\/balabase-staging\\.onrender\\.com\\/["']\\)/);
+  assert.ok(html.includes('window.location.hostname === "balaadrianbevan.github.io"'));
+  assert.ok(html.includes('window.location.replace("https://balabase-staging.onrender.com/")'));
 });
 
-test("dashboard API requests remain relative on the Render origin", () => {
-  assert.match(html, /const apiUrl = path => path;/);
-  assert.match(html, /credentials:\\s*["']include["']/);
+test("dashboard API requests remain relative and send session cookies", () => {
+  assert.ok(html.includes("const apiUrl = path => path;"));
+  assert.ok(html.includes('credentials:"include"') || html.includes('credentials:"include"'));
 });
