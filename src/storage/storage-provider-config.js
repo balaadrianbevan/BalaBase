@@ -1,9 +1,11 @@
-
 /*
  * BALABASE STORAGE PROVIDER CONFIGURATION
- * Version: 1.0.0
+ * Version: 1.1.0
  *
- * Validates storage provider configuration.
+ * Validates provider-neutral database storage configuration.
+ * Provider implementations are supplied by trusted application
+ * composition; configuration never loads modules or code by name.
+ *
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -12,12 +14,31 @@ const DEFAULT_PROVIDER_ID = "sqlite-primary";
 const DEFAULT_DATABASE_PATH =
   "./data/balabase-database.sqlite";
 
+const PROVIDER_TYPE_PATTERN =
+  /^[a-z][a-z0-9_-]{0,31}$/;
+
 export class StorageProviderConfigError extends Error {
   constructor(message, code = "INVALID_STORAGE_CONFIG") {
     super(message);
     this.name = "StorageProviderConfigError";
     this.code = code;
   }
+}
+
+function validateDatabasePath(databasePath) {
+  if (
+    typeof databasePath !== "string" ||
+    !databasePath.trim() ||
+    databasePath.length > 1024 ||
+    databasePath.includes("\0")
+  ) {
+    throw new StorageProviderConfigError(
+      "Invalid database path.",
+      "INVALID_DATABASE_PATH"
+    );
+  }
+
+  return databasePath.trim();
 }
 
 export function normalizeStorageProviderConfig(input = {}) {
@@ -37,13 +58,13 @@ export function normalizeStorageProviderConfig(input = {}) {
   const providerId =
     input.providerId ?? DEFAULT_PROVIDER_ID;
 
-  const databasePath =
-    input.databasePath ?? DEFAULT_DATABASE_PATH;
-
-  if (providerType !== "sqlite") {
+  if (
+    typeof providerType !== "string" ||
+    !PROVIDER_TYPE_PATTERN.test(providerType)
+  ) {
     throw new StorageProviderConfigError(
-      "The requested storage provider is not currently supported.",
-      "UNSUPPORTED_STORAGE_PROVIDER"
+      "Invalid storage provider type.",
+      "INVALID_PROVIDER_TYPE"
     );
   }
 
@@ -59,16 +80,14 @@ export function normalizeStorageProviderConfig(input = {}) {
     );
   }
 
-  if (
-    typeof databasePath !== "string" ||
-    !databasePath.trim() ||
-    databasePath.length > 1024 ||
-    databasePath.includes("\0")
-  ) {
-    throw new StorageProviderConfigError(
-      "Invalid database path.",
-      "INVALID_DATABASE_PATH"
+  let databasePath = null;
+
+  if (providerType === "sqlite") {
+    databasePath = validateDatabasePath(
+      input.databasePath ?? DEFAULT_DATABASE_PATH
     );
+  } else if (input.databasePath !== undefined) {
+    databasePath = validateDatabasePath(input.databasePath);
   }
 
   return Object.freeze({
