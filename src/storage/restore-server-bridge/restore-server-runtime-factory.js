@@ -247,6 +247,9 @@ export class RestoreServerRuntimeFactory {
       try {
         database?.close();
       } catch {}
+      try {
+        options.objectStorage.close?.();
+      } catch {}
       throw error;
     }
 
@@ -280,12 +283,24 @@ export class RestoreServerRuntimeFactory {
 
       async close() {
         if (closed) return;
+        closed = true;
+        let closeError = null;
         try {
           await bridge.close();
-        } finally {
-          database.close();
-          closed = true;
+        } catch (error) {
+          closeError = error;
         }
+        try {
+          database.close();
+        } catch (error) {
+          closeError ??= error;
+        }
+        try {
+          await options.objectStorage.close?.();
+        } catch (error) {
+          closeError ??= error;
+        }
+        if (closeError) throw closeError;
       }
     });
   }

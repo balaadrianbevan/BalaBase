@@ -169,6 +169,7 @@ export class TigrisObjectStorage {
 
     // Tigris is S3-compatible. Let the maintained SDK handle
     // SigV4 canonicalization, host addressing, XML, and retries.
+    this.closed = false;
     this.client = options.client ?? new S3Client({
       endpoint: endpointUrl.toString(),
       region: this.region,
@@ -201,6 +202,12 @@ export class TigrisObjectStorage {
   }
 
   async send(command) {
+    if (this.closed) {
+      throw new TigrisObjectStorageError(
+        "Tigris object storage is closed.",
+        "STORAGE_CLOSED"
+      );
+    }
     try {
       return await this.client.send(command);
     } catch (error) {
@@ -322,6 +329,13 @@ export class TigrisObjectStorage {
       isTruncated: result.IsTruncated === true,
       nextContinuationToken: result.NextContinuationToken ?? null
     };
+  }
+
+  close() {
+    if (this.closed) return false;
+    this.closed = true;
+    this.client.destroy?.();
+    return true;
   }
 
   async listAllObjects({ prefix = "", maxObjects = 10000 } = {}) {

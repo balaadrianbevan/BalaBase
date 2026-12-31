@@ -154,3 +154,29 @@ test("rejects enabled restore requests without a trusted client address", async 
   assert.equal(JSON.parse(res.body).code, "RESTORE_RATE_LIMIT_UNAVAILABLE");
   await integration.registration.close();
 });
+
+
+test("closes newly created object storage when runtime construction fails", () => {
+  let closeCalls = 0;
+  const failure = new Error("runtime construction failed");
+  assert.throws(
+    () => createRemoteRestoreServerIntegration({
+      env: { BALABASE_REMOTE_RESTORE_ENABLED: "true" },
+      persistentStorageAssessment: { configured: true, mountVerified: true },
+      storageFactory: {
+        fromEnvironment() {
+          return { close() { closeCalls += 1; } };
+        }
+      },
+      runtimeFactory: {
+        create() { throw failure; }
+      },
+      securityContextAuthenticator: { authenticateSession() {} },
+      projectAuthorization: { authorize() {} },
+      allowedOrigin: "https://example.test",
+      secureCookies: true
+    }),
+    error => error === failure
+  );
+  assert.equal(closeCalls, 1);
+});

@@ -275,3 +275,23 @@ test("rejects repeated continuation tokens and enforces listing limits", async (
     /maxKeys/
   );
 });
+
+
+test("closes the S3 client once and rejects later operations", async () => {
+  let destroyCalls = 0;
+  const mock = mockClient(() => ({}));
+  mock.client.destroy = () => { destroyCalls += 1; };
+  const storage = new TigrisObjectStorage({
+    ...config,
+    client: mock.client
+  });
+
+  assert.equal(storage.close(), true);
+  assert.equal(storage.close(), false);
+  assert.equal(destroyCalls, 1);
+  await assert.rejects(
+    storage.listObjects({ prefix: "database/" }),
+    error => error.code === "STORAGE_CLOSED"
+  );
+  assert.equal(mock.calls.length, 0);
+});

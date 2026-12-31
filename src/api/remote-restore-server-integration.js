@@ -70,17 +70,24 @@ export function createRemoteRestoreServerIntegration(options = {}) {
     }
 
     const runtimeFactory = options.runtimeFactory ?? RestoreServerRuntimeFactory;
-    runtime = runtimeFactory.create({
-      objectStorage,
-      securityContextAuthenticator: options.securityContextAuthenticator,
-      projectAuthorization: options.projectAuthorization,
-      allowedOrigin: options.allowedOrigin,
-      secureCookies: options.secureCookies === true,
-      isProduction: options.secureCookies === true,
-      isPersistent: true,
-      authorizationDatabasePath: env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH || "./data/balabase-restore-authorization.sqlite",
-      workspaceDirectory: env.BALABASE_RESTORE_WORKSPACE_DIRECTORY || "./data/restore-workspaces"
-    });
+    try {
+      runtime = runtimeFactory.create({
+        objectStorage,
+        securityContextAuthenticator: options.securityContextAuthenticator,
+        projectAuthorization: options.projectAuthorization,
+        allowedOrigin: options.allowedOrigin,
+        secureCookies: options.secureCookies === true,
+        isProduction: options.secureCookies === true,
+        isPersistent: true,
+        authorizationDatabasePath: env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH || "./data/balabase-restore-authorization.sqlite",
+        workspaceDirectory: env.BALABASE_RESTORE_WORKSPACE_DIRECTORY || "./data/restore-workspaces"
+      });
+    } catch (error) {
+      try {
+        objectStorage.close?.();
+      } catch {}
+      throw error;
+    }
   }
 
   const limiter = options.rateLimiter ?? new BalaBaseRateLimiter({
