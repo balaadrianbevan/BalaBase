@@ -10,6 +10,7 @@ function providerName(instance) {
 export function buildRuntimeProviderInventory(services = {}) {
   const {
     authenticationSystem,
+    authenticationRateLimitRuntime,
     databaseRuntime,
     rawFileStorage,
     fileStorageQuota,
@@ -37,7 +38,9 @@ export function buildRuntimeProviderInventory(services = {}) {
       users: providerName(userStore),
       sessions: providerName(sessionStore),
       postgresBacked: providerName(userStore) === "PostgreSQLUserStore" &&
-        providerName(sessionStore) === "PostgreSQLSessionStore"
+        providerName(sessionStore) === "PostgreSQLSessionStore",
+      rateLimitStore: authenticationRateLimitRuntime?.provider || "unavailable",
+      sharedRateLimits: authenticationRateLimitRuntime?.provider === "postgresql"
     },
     projects: {
       store: providerName(authenticationSystem?.projectStore),
