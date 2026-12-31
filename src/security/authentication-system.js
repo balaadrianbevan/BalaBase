@@ -336,6 +336,8 @@ export class BalaBaseAuthenticationSystem {
           {
             requireVerifiedEmail:
               options.requireVerifiedEmail === true,
+            requireVerifiedPhone:
+              options.requireVerifiedPhone === true,
             mfaService: this.mfa
           }
         );
