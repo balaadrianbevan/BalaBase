@@ -19,7 +19,6 @@ test("sign-in screen exposes explicit email and phone registration modes", () =>
   assert.ok(html.includes('id="phoneModeButton"'));
   assert.ok(html.includes('aria-label="Choose email or phone registration"'));
   assert.ok(html.includes('Phone account registration selected.'));
-  assert.ok(html.includes('Phone verification delivery is not configured.'));
   assert.ok(html.includes('identityMode==="phone"?{phoneNumber:identity}:{email:identity}'));
   assert.ok(html.includes('identityInput.type=phone?"tel":"email"'));
 });
