@@ -20,15 +20,3 @@ test("separates cookie-only key management from scoped bearer operations", () =>
   assert.deepEqual(realtimePublish.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
   assert.equal(realtimePublish["x-required-scope"], "realtime:publish");
 });
-
-test("documents atomic database transactions and project AI operations", () => {
-  const transaction = spec.paths["/database/projects/{projectId}/transactions"].post;
-  assert.deepEqual(transaction.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
-  assert.equal(transaction["x-required-scope"], "database:write");
-  assert.equal(spec.components.schemas.DatabaseTransactionRequest.properties.operations.maxItems, 50);
-  assert.ok(transaction.responses["503"]);
-  const aiGenerate = spec.paths["/ai/projects/{projectId}/generate"].post;
-  assert.equal(aiGenerate["x-required-scope"], "ai:use");
-  assert.ok(spec.components.schemas.ApiKeyCreateRequest.properties.scopes.items.enum.includes("ai:use"));
-  assert.equal(spec.paths["/ai/projects/{projectId}/usage"].get["x-required-scope"], "ai:use");
-});

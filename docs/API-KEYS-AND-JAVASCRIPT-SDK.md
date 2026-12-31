@@ -29,22 +29,6 @@ Supported scopes:
 
 The API returns the raw `bb_live_` token once, at creation. Store it in a server-side secret manager or protected environment variable. BalaBase persists only its SHA-256 hash; the raw token cannot be retrieved later. Revoke and replace a key if it is exposed. Never put a key in browser code, a URL, a query string, or a public repository.
 
-## Atomic database transactions
-
-`POST /api/database/projects/{projectId}/transactions` executes 1–50 record operations (`create`, `update`, or `delete`) as one atomic write. The complete batch commits once; a missing collection/record or validation failure rolls the batch back. Owners/editors need the `record:batch-write` permission, while project API keys need `database:write`. Unsupported storage adapters fail closed with `503 TRANSACTIONS_UNAVAILABLE`.
-
-```js
-const result = await client.database.batch("PROJECT_ID", [
-  { type: "create", collectionId: "customers", data: { name: "Ada" } },
-  { type: "update", collectionId: "customers", recordId: "RECORD_ID", data: { active: true } }
-], { timeoutMs: 10000, signal });
-```
-
-## Project AI API
-
-- `POST /api/ai/projects/{projectId}/generate` — generate a response using an enabled, operator-configured provider; requires `ai:use`.
-- `GET /api/ai/projects/{projectId}/usage` — read daily usage for the project; project API keys also require `ai:use`.
-
 ## Bearer authentication
 
 Send the key in the HTTP Authorization header:
