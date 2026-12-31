@@ -98,7 +98,9 @@ export class RestoreHttpHandler {
       const status =
         Number.isInteger(error.statusCode)
           ? error.statusCode
-          : 403;
+          : Number.isInteger(error.status)
+            ? error.status
+            : 403;
 
       this.send(response, status, {
         success: false,
