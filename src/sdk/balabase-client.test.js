@@ -119,3 +119,39 @@ assert.equal(requests[3].options.method, "GET");
 assert.equal(requests[3].options.headers.get("authorization"), `Bearer ${apiKey}`);
 
 console.log("BalaBase JavaScript SDK tests passed.");
+
+
+// Requests have a bounded default timeout and support caller cancellation.
+await assert.rejects(
+  () => client.request("/api/test", { timeoutMs: 0 }),
+  TypeError
+);
+await assert.rejects(
+  () => client.request("/api/test", { timeoutMs: 120001 }),
+  TypeError
+);
+
+const timeoutClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+  })
+});
+await assert.rejects(
+  () => timeoutClient.request("/api/slow", { timeoutMs: 5 }),
+  error => error instanceof BalaBaseApiError && error.code === "REQUEST_TIMEOUT"
+);
+
+const abortController = new AbortController();
+const abortPromise = timeoutClient.request("/api/cancelled", {
+  timeoutMs: 1000,
+  signal: abortController.signal
+});
+abortController.abort();
+await assert.rejects(
+  () => abortPromise,
+  error => error instanceof BalaBaseApiError && error.code === "REQUEST_ABORTED"
+);
+
+console.log("BalaBase SDK cancellation and timeout tests passed.");
