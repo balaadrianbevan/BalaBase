@@ -199,6 +199,37 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
         ["snapshot-owner"]
       )).rows[0];
       assert.equal(restoredFile.original_name,"snapshot.txt");
+      const brokenSnapshot=structuredClone(snapshot.snapshot);
+      const storedFilesTable=brokenSnapshot.tables.find(table=>table.name==="stored_files");
+      storedFilesTable.rows.push(structuredClone(storedFilesTable.rows[0]));
+      const brokenDigest=requireDigest(Buffer.from(JSON.stringify(brokenSnapshot)));
+      const failedTargetSchema=`balabase_failed_restore_${randomUUID().replaceAll("-","")}`;
+      await assert.rejects(()=>backupService.restoreSnapshot({
+        snapshot:brokenSnapshot,expectedSha256:brokenDigest,
+        targetSchemaName:failedTargetSchema
+      }));
+      const failedSchema=(await pool.query(
+        "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1) AS present",
+        [failedTargetSchema]
+      )).rows[0].present;
+      assert.equal(failedSchema,false,
+        "failed restore must remove only the isolated schema created by that attempt");
+
+      const existingTargetSchema=`balabase_existing_restore_${randomUUID().replaceAll("-","")}`;
+      await pool.query(`CREATE SCHEMA "${existingTargetSchema}"`);
+      await pool.query(`CREATE TABLE "${existingTargetSchema}".sentinel (id INTEGER PRIMARY KEY)`);
+      await pool.query(`INSERT INTO "${existingTargetSchema}".sentinel(id) VALUES(7)`);
+      await assert.rejects(()=>backupService.restoreSnapshot({
+        snapshot:snapshot.snapshot,expectedSha256:snapshot.sha256,
+        targetSchemaName:existingTargetSchema
+      }));
+      const sentinel=(await pool.query(
+        `SELECT id FROM "${existingTargetSchema}".sentinel`
+      )).rows[0];
+      assert.equal(sentinel.id,7,
+        "restore must preserve a pre-existing schema it did not create");
+      await pool.query(`DROP SCHEMA "${existingTargetSchema}" CASCADE`);
+
       await assert.rejects(()=>backupService.restoreSnapshot({
         snapshot:snapshot.snapshot,expectedSha256:"0".repeat(64),
         targetSchemaName:`balabase_bad_${randomUUID().replaceAll("-","")}`
