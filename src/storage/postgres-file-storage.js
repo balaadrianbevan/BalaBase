@@ -43,7 +43,7 @@ const safeSize = value => {
 };
 const validText = (value, label, maxLength) => {
   if (typeof value !== "string" || !value.trim() ||
-      value.length > maxLength || value.includes("\\0")) {
+      value.length > maxLength || value.includes(String.fromCharCode(0))) {
     throw new PostgresFileStorageError(`Invalid ${label}.`, "INVALID_FILE_METADATA");
   }
   return value;
