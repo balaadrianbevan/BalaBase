@@ -24,6 +24,25 @@ export class PostgresFileStorageError extends Error {
     super(message); this.name = "PostgresFileStorageError"; this.code = code;
   }
 }
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+const safeCounter = (value, label = "usage counter") => {
+  let parsed;
+  try { parsed = BigInt(value ?? 0); }
+  catch { throw new FileStorageQuotaError(`Invalid ${label}.`, "USAGE_COUNTER_OVERFLOW"); }
+  if (parsed < 0n || parsed > MAX_SAFE_BIGINT) throw new FileStorageQuotaError(`${label} exceeds JavaScript's safe integer range.`, "USAGE_COUNTER_OVERFLOW");
+  return Number(parsed);
+};
+const safeCounterTotal = (values, label = "usage total") => {
+  const total = values.reduce((sum, value) => sum + BigInt(safeCounter(value, label)), 0n);
+  if (total > MAX_SAFE_BIGINT) throw new FileStorageQuotaError(`${label} exceeds JavaScript's safe integer range.`, "USAGE_COUNTER_OVERFLOW");
+  return Number(total);
+};
+const safeCounterSumDifference = (addValues, subtractValues, label) => {
+  const total = addValues.reduce((sum, value) => sum + BigInt(safeCounter(value, label)), 0n) -
+    subtractValues.reduce((sum, value) => sum + BigInt(safeCounter(value, label)), 0n);
+  if (total < 0n || total > MAX_SAFE_BIGINT) throw new FileStorageQuotaError(`${label} exceeds JavaScript's safe integer range.`, "USAGE_COUNTER_OVERFLOW");
+  return Number(total);
+};
 const validSchema = value => typeof value === "string" &&
   /^[a-z][a-z0-9_]{0,62}$/.test(value);
 const validId = (value, label) => {
@@ -58,7 +77,7 @@ const validTimestamp = value => {
 const mapFile = row => row ? ({
   id: row.id, ownerId: row.owner_id, projectId: row.project_id,
   name: row.original_name, contentType: row.content_type,
-  size: safeSize(Number(row.size)), createdAt: row.created_at
+  size: safeSize(safeCounter(row.size, "file size")), createdAt: row.created_at
 }) : null;
 
 class PostgresStoreBase {
@@ -224,8 +243,8 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
     await this.ensureSchema(); ownerId=validId(ownerId,"owner ID"); projectId=validId(projectId,"project ID");
     const r=await this.pool.query(`SELECT max_bytes,max_files,updated_at FROM ${this.schema}."project_file_quotas"
       WHERE owner_id=$1 AND project_id=$2`,[ownerId,projectId]);
-    const x=r.rows[0]; return {ownerId,projectId,maxBytes:x?Number(x.max_bytes):this.defaultMaxBytes,
-      maxFiles:x?Number(x.max_files):this.defaultMaxFiles,updatedAt:x?.updated_at??null};
+    const x=r.rows[0]; return {ownerId,projectId,maxBytes:x?safeCounter(x.max_bytes, "byte quota"):this.defaultMaxBytes,
+      maxFiles:x?safeCounter(x.max_files, "file quota"):this.defaultMaxFiles,updatedAt:x?.updated_at??null};
   }
   async setQuota(options, projectId, limits) {
     let ownerId,maxBytes,maxFiles;
@@ -236,7 +255,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
     await this.transaction(async c=>{
       await this.ensureUsage(c,ownerId,projectId);
       const u=(await c.query(`SELECT * FROM ${this.schema}."project_file_usage" WHERE owner_id=$1 AND project_id=$2 FOR UPDATE`,[ownerId,projectId])).rows[0];
-      if(Number(u.used_bytes)+Number(u.reserved_bytes)>maxBytes||Number(u.used_files)+Number(u.reserved_files)>maxFiles)
+      if(safeCounterTotal([u.used_bytes,u.reserved_bytes])>maxBytes||safeCounterTotal([u.used_files,u.reserved_files])>maxFiles)
         throw new FileStorageQuotaError("New quota is below current storage usage.","QUOTA_BELOW_USAGE");
       await c.query(`INSERT INTO ${this.schema}."project_file_quotas"(owner_id,project_id,max_bytes,max_files,updated_at)
         VALUES($1,$2,$3,$4,NOW()) ON CONFLICT(owner_id,project_id) DO UPDATE SET
@@ -247,16 +266,16 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
   async getOwnerQuota(ownerId) {
     await this.ensureSchema(); ownerId=validId(ownerId,"owner ID");
     const r=await this.pool.query(`SELECT * FROM ${this.schema}."owner_file_quotas" WHERE owner_id=$1`,[ownerId]);
-    const x=r.rows[0]; return {ownerId,maxBytes:x?Number(x.max_bytes):this.defaultOwnerMaxBytes,
-      maxFiles:x?Number(x.max_files):this.defaultOwnerMaxFiles,updatedAt:x?.updated_at??null};
+    const x=r.rows[0]; return {ownerId,maxBytes:x?safeCounter(x.max_bytes, "byte quota"):this.defaultOwnerMaxBytes,
+      maxFiles:x?safeCounter(x.max_files, "file quota"):this.defaultOwnerMaxFiles,updatedAt:x?.updated_at??null};
   }
   async getOwnerUsage(ownerId) {
     await this.ensureSchema(); ownerId=validId(ownerId,"owner ID");
     const r=await this.pool.query(`SELECT COALESCE(SUM(used_bytes),0) used_bytes,
       COALESCE(SUM(used_files),0) used_files,COALESCE(SUM(reserved_bytes),0) reserved_bytes,
       COALESCE(SUM(reserved_files),0) reserved_files FROM ${this.schema}."project_file_usage" WHERE owner_id=$1`,[ownerId]);
-    const x=r.rows[0],q=await this.getOwnerQuota(ownerId), usedBytes=Number(x.used_bytes),
-      usedFiles=Number(x.used_files),reservedBytes=Number(x.reserved_bytes),reservedFiles=Number(x.reserved_files);
+    const x=r.rows[0],q=await this.getOwnerQuota(ownerId), usedBytes=safeCounter(x.used_bytes, "used bytes"),
+      usedFiles=safeCounter(x.used_files, "used files"),reservedBytes=safeCounter(x.reserved_bytes, "reserved bytes"),reservedFiles=safeCounter(x.reserved_files, "reserved files");
     return {ownerId,usedBytes,usedFiles,reservedBytes,reservedFiles,used_bytes:usedBytes,used_files:usedFiles,
       reserved_bytes:reservedBytes,reserved_files:reservedFiles,maxBytes:q.maxBytes,maxFiles:q.maxFiles,
       availableBytes:Math.max(0,q.maxBytes-usedBytes-reservedBytes),availableFiles:Math.max(0,q.maxFiles-usedFiles-reservedFiles)};
@@ -270,7 +289,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       const x=(await c.query(`SELECT COALESCE(SUM(used_bytes),0) used_bytes,COALESCE(SUM(used_files),0) used_files,
         COALESCE(SUM(reserved_bytes),0) reserved_bytes,COALESCE(SUM(reserved_files),0) reserved_files
         FROM ${this.schema}."project_file_usage" WHERE owner_id=$1`,[ownerId])).rows[0];
-      if(Number(x.used_bytes)+Number(x.reserved_bytes)>maxBytes||Number(x.used_files)+Number(x.reserved_files)>maxFiles)
+      if(safeCounter(x.used_bytes, "used bytes")+safeCounter(x.reserved_bytes, "reserved bytes")>maxBytes||safeCounter(x.used_files, "used files")+safeCounter(x.reserved_files, "reserved files")>maxFiles)
         throw new FileStorageQuotaError("New owner quota is below current storage usage.","QUOTA_BELOW_USAGE");
       await c.query(`INSERT INTO ${this.schema}."owner_file_quotas"(owner_id,max_bytes,max_files,updated_at)
         VALUES($1,$2,$3,NOW()) ON CONFLICT(owner_id) DO UPDATE SET max_bytes=EXCLUDED.max_bytes,
@@ -283,7 +302,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
     await this.transaction(c=>this.ensureUsage(c,ownerId,projectId),ownerId);
     const r=await this.pool.query(`SELECT * FROM ${this.schema}."project_file_usage" WHERE owner_id=$1 AND project_id=$2`,[ownerId,projectId]);
     const x=r.rows[0],q=await this.getQuota(ownerId,projectId);
-    const usedBytes=Number(x.used_bytes),usedFiles=Number(x.used_files),reservedBytes=Number(x.reserved_bytes),reservedFiles=Number(x.reserved_files);
+    const usedBytes=safeCounter(x.used_bytes, "used bytes"),usedFiles=safeCounter(x.used_files, "used files"),reservedBytes=safeCounter(x.reserved_bytes, "reserved bytes"),reservedFiles=safeCounter(x.reserved_files, "reserved files");
     return {ownerId,projectId,usedBytes,usedFiles,reservedBytes,reservedFiles,used_bytes:usedBytes,used_files:usedFiles,
       reserved_bytes:reservedBytes,reserved_files:reservedFiles,maxBytes:q.maxBytes,maxFiles:q.maxFiles,
       availableBytes:Math.max(0,q.maxBytes-usedBytes-reservedBytes),availableFiles:Math.max(0,q.maxFiles-usedFiles-reservedFiles),updatedAt:x.updated_at};
@@ -296,15 +315,15 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       await this.ensureUsage(c,ownerId,projectId);
       const u=(await c.query(`SELECT * FROM ${this.schema}."project_file_usage" WHERE owner_id=$1 AND project_id=$2 FOR UPDATE`,[ownerId,projectId])).rows[0];
       const p=(await c.query(`SELECT max_bytes,max_files FROM ${this.schema}."project_file_quotas" WHERE owner_id=$1 AND project_id=$2`,[ownerId,projectId])).rows[0];
-      const pb=p?Number(p.max_bytes):this.defaultMaxBytes,pf=p?Number(p.max_files):this.defaultMaxFiles;
-      if(Number(u.used_bytes)+Number(u.reserved_bytes)+size>pb) throw new FileStorageQuotaError("Project storage byte quota exceeded.","STORAGE_QUOTA_EXCEEDED");
-      if(Number(u.used_files)+Number(u.reserved_files)+1>pf) throw new FileStorageQuotaError("Project file count quota exceeded.","FILE_COUNT_QUOTA_EXCEEDED");
+      const pb=p?safeCounter(p.max_bytes, "project byte quota"):this.defaultMaxBytes,pf=p?safeCounter(p.max_files, "project file quota"):this.defaultMaxFiles;
+      if(safeCounterTotal([u.used_bytes,u.reserved_bytes])+size>pb) throw new FileStorageQuotaError("Project storage byte quota exceeded.","STORAGE_QUOTA_EXCEEDED");
+      if(safeCounterTotal([u.used_files,u.reserved_files])+1>pf) throw new FileStorageQuotaError("Project file count quota exceeded.","FILE_COUNT_QUOTA_EXCEEDED");
       const own=(await c.query(`SELECT COALESCE(SUM(used_bytes+reserved_bytes),0) bytes,
         COALESCE(SUM(used_files+reserved_files),0) files FROM ${this.schema}."project_file_usage" WHERE owner_id=$1`,[ownerId])).rows[0];
       const oq=(await c.query(`SELECT max_bytes,max_files FROM ${this.schema}."owner_file_quotas" WHERE owner_id=$1`,[ownerId])).rows[0];
-      if(Number(own.bytes)+size>(oq?Number(oq.max_bytes):this.defaultOwnerMaxBytes))
+      if(safeCounterTotal([own.bytes,size])>(oq?safeCounter(oq.max_bytes, "owner byte quota"):this.defaultOwnerMaxBytes))
         throw new FileStorageQuotaError("Owner-wide storage quota exceeded.","OWNER_STORAGE_QUOTA_EXCEEDED");
-      if(Number(own.files)+1>(oq?Number(oq.max_files):this.defaultOwnerMaxFiles))
+      if(safeCounterTotal([own.files,1])>(oq?safeCounter(oq.max_files, "owner file quota"):this.defaultOwnerMaxFiles))
         throw new FileStorageQuotaError("Owner-wide file count quota exceeded.","OWNER_FILE_COUNT_QUOTA_EXCEEDED");
       await c.query(`INSERT INTO ${this.schema}."file_upload_reservations"(id,owner_id,project_id,size,created_at,expires_at)
         VALUES($1,$2,$3,$4,$5,$6)`,[id,ownerId,projectId,size,createdAt.toISOString(),expiresAt.toISOString()]);
@@ -323,7 +342,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       for(const r of rows){
         const u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET reserved_bytes=reserved_bytes-$1,
           reserved_files=reserved_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3
-          AND reserved_bytes>=$1 AND reserved_files>=1`,[Number(r.size),r.owner_id,r.project_id]);
+          AND reserved_bytes>=$1 AND reserved_files>=1`,[safeCounter(r.size, "reservation size"),r.owner_id,r.project_id]);
         if(u.rowCount!==1) throw new FileStorageQuotaError("Expired reservation usage is inconsistent.","INVALID_RESERVATION_USAGE");
         await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[r.id]);
       } return rows.length;
@@ -339,7 +358,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       const r=(await c.query(`SELECT * FROM ${this.schema}."file_upload_reservations" WHERE id=$1 FOR UPDATE`,[reservationId])).rows[0];
       if(!r) throw new FileStorageQuotaError("Upload reservation does not exist or has expired.","RESERVATION_NOT_FOUND");
       if(new Date(r.expires_at).getTime()<=Date.now()) throw new FileStorageQuotaError("Upload reservation has expired.","RESERVATION_NOT_FOUND");
-      const n=Number(r.size),u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
+      const n=safeCounter(r.size, "reservation size"),u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET
         reserved_bytes=reserved_bytes-$1,reserved_files=reserved_files-1,used_bytes=used_bytes+$1,
         used_files=used_files+1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3 AND reserved_bytes>=$1 AND reserved_files>=1`,
       [n,r.owner_id,r.project_id]);
@@ -357,7 +376,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       if(!r) throw new FileStorageQuotaError("Upload reservation does not exist.","RESERVATION_NOT_FOUND");
       const u=await c.query(`UPDATE ${this.schema}."project_file_usage" SET reserved_bytes=reserved_bytes-$1,
         reserved_files=reserved_files-1,updated_at=NOW() WHERE owner_id=$2 AND project_id=$3 AND reserved_bytes>=$1 AND reserved_files>=1`,
-      [Number(r.size),r.owner_id,r.project_id]);
+      [safeCounter(r.size, "reservation size"),r.owner_id,r.project_id]);
       if(u.rowCount!==1) throw new FileStorageQuotaError("Reservation usage could not be cancelled.","INVALID_RESERVATION_USAGE");
       await c.query(`DELETE FROM ${this.schema}."file_upload_reservations" WHERE id=$1`,[reservationId]);return {success:true};
     },f.owner_id);
@@ -384,14 +403,14 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       await this.ensureUsage(c,ownerId,projectId);
       const current=(await c.query(`SELECT * FROM ${this.schema}."project_file_usage" WHERE owner_id=$1 AND project_id=$2 FOR UPDATE`,[ownerId,projectId])).rows[0];
       const p=(await c.query(`SELECT max_bytes,max_files FROM ${this.schema}."project_file_quotas" WHERE owner_id=$1 AND project_id=$2`,[ownerId,projectId])).rows[0];
-      const maxB=p?Number(p.max_bytes):this.defaultMaxBytes,maxF=p?Number(p.max_files):this.defaultMaxFiles;
-      if(usedBytes+Number(current.reserved_bytes)>maxB||usedFiles+Number(current.reserved_files)>maxF)
+      const maxB=p?safeCounter(p.max_bytes, "project byte quota"):this.defaultMaxBytes,maxF=p?safeCounter(p.max_files, "project file quota"):this.defaultMaxFiles;
+      if(usedBytes+safeCounter(current.reserved_bytes, "project reserved bytes")>maxB||usedFiles+safeCounter(current.reserved_files, "project reserved files")>maxF)
         throw new FileStorageQuotaError("Reconciled usage exceeds the project quota.","INVALID_RECONCILIATION");
       const all=(await c.query(`SELECT COALESCE(SUM(used_bytes),0) b,COALESCE(SUM(used_files),0) f,
         COALESCE(SUM(reserved_bytes),0) rb,COALESCE(SUM(reserved_files),0) rf FROM ${this.schema}."project_file_usage" WHERE owner_id=$1`,[ownerId])).rows[0];
       const oq=(await c.query(`SELECT max_bytes,max_files FROM ${this.schema}."owner_file_quotas" WHERE owner_id=$1`,[ownerId])).rows[0];
-      if(Number(all.b)-Number(current.used_bytes)+usedBytes+Number(all.rb)>(oq?Number(oq.max_bytes):this.defaultOwnerMaxBytes)||
-        Number(all.f)-Number(current.used_files)+usedFiles+Number(all.rf)>(oq?Number(oq.max_files):this.defaultOwnerMaxFiles))
+      if(safeCounterSumDifference([all.b,usedBytes,all.rb],[current.used_bytes],"owner byte usage")>(oq?safeCounter(oq.max_bytes, "owner byte quota"):this.defaultOwnerMaxBytes)||
+        safeCounterSumDifference([all.f,usedFiles,all.rf],[current.used_files],"owner file usage")>(oq?safeCounter(oq.max_files, "owner file quota"):this.defaultOwnerMaxFiles))
         throw new FileStorageQuotaError("Reconciled usage exceeds the owner quota.","INVALID_RECONCILIATION");
       await c.query(`UPDATE ${this.schema}."project_file_usage" SET used_bytes=$1,used_files=$2,updated_at=NOW()
         WHERE owner_id=$3 AND project_id=$4`,[usedBytes,usedFiles,ownerId,projectId]);
