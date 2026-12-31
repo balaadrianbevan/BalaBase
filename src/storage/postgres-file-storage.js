@@ -404,7 +404,7 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       const current=(await c.query(`SELECT * FROM ${this.schema}."project_file_usage" WHERE owner_id=$1 AND project_id=$2 FOR UPDATE`,[ownerId,projectId])).rows[0];
       const p=(await c.query(`SELECT max_bytes,max_files FROM ${this.schema}."project_file_quotas" WHERE owner_id=$1 AND project_id=$2`,[ownerId,projectId])).rows[0];
       const maxB=p?safeCounter(p.max_bytes, "project byte quota"):this.defaultMaxBytes,maxF=p?safeCounter(p.max_files, "project file quota"):this.defaultMaxFiles;
-      if(usedBytes+safeCounter(current.reserved_bytes, "project reserved bytes")>maxB||usedFiles+safeCounter(current.reserved_files, "project reserved files")>maxF)
+      if(safeCounterTotal([usedBytes,current.reserved_bytes])>maxB||safeCounterTotal([usedFiles,current.reserved_files])>maxF)
         throw new FileStorageQuotaError("Reconciled usage exceeds the project quota.","INVALID_RECONCILIATION");
       const all=(await c.query(`SELECT COALESCE(SUM(used_bytes),0) b,COALESCE(SUM(used_files),0) f,
         COALESCE(SUM(reserved_bytes),0) rb,COALESCE(SUM(reserved_files),0) rf FROM ${this.schema}."project_file_usage" WHERE owner_id=$1`,[ownerId])).rows[0];
