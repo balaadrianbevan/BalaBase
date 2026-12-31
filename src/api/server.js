@@ -105,6 +105,10 @@ import { createFunctionJobRoutes } from "./function-job-routes.js";
 import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
 import { assessPersistentStorageConfiguration } from "../operations/persistent-storage-policy.js";
+import { BalaBaseRateLimiter } from "../security/rate-limiter.js";
+import { TigrisObjectStorage } from "../storage/tigris-object-storage.js";
+import { RestoreServerRuntimeFactory } from "../storage/restore-server-bridge/restore-server-runtime-factory.js";
+import { createRestoreServerRegistration } from "../storage/restore-server-bridge/restore-server-registration.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -232,7 +236,9 @@ const persistentStorageAssessment = assessPersistentStorageConfiguration({
     migrationRecoveryAudit: MIGRATION_RECOVERY_AUDIT_PATH,
     migrationHistory: MIGRATION_HISTORY_PATH,
     backups: process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
-    backupManifest: process.env.BALABASE_BACKUP_MANIFEST_PATH || "./data/backup-manifest.json"
+    backupManifest: process.env.BALABASE_BACKUP_MANIFEST_PATH || "./data/backup-manifest.json",
+    restoreAuthorization: process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH || "./data/balabase-restore-authorization.sqlite",
+    restoreWorkspaces: process.env.BALABASE_RESTORE_WORKSPACE_DIRECTORY || "./data/restore-workspaces"
   }
 });
 if (persistentStorageAssessment.required && !persistentStorageAssessment.configured) {
@@ -497,6 +503,73 @@ const sessionManager =
 
 const securityContextAuthenticator =
   authenticationSystem.securityContextAuthenticator;
+
+// Remote restore is deliberately opt-in. Its single-use authorization state
+// and isolated workspaces must live on an infrastructure-verified persistent
+// mount; a path merely being inside a configured directory is not proof.
+const remoteRestoreFlag = process.env.BALABASE_REMOTE_RESTORE_ENABLED ?? "false";
+if (remoteRestoreFlag !== "true" && remoteRestoreFlag !== "false") {
+  throw new Error("BALABASE_REMOTE_RESTORE_ENABLED must be true or false.");
+}
+const remoteRestoreEnabled = remoteRestoreFlag === "true";
+let remoteRestoreRuntime = null;
+if (remoteRestoreEnabled) {
+  if (persistentStorageAssessment.mountVerified !== true ||
+      persistentStorageAssessment.configured !== true) {
+    throw new Error("Remote restore requires an infrastructure-verified persistent data mount.");
+  }
+  const remoteRestoreStorage = TigrisObjectStorage.fromEnvironment();
+  if (!remoteRestoreStorage) {
+    throw new Error("Remote restore requires BALABASE_BACKUP_STORAGE_PROVIDER=tigris and valid Tigris configuration.");
+  }
+  remoteRestoreRuntime = RestoreServerRuntimeFactory.create({
+    objectStorage: remoteRestoreStorage,
+    securityContextAuthenticator,
+    projectAuthorization,
+    allowedOrigin: ALLOWED_ORIGIN,
+    secureCookies,
+    isProduction: secureCookies,
+    isPersistent: true,
+    authorizationDatabasePath: process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH || "./data/balabase-restore-authorization.sqlite",
+    workspaceDirectory: process.env.BALABASE_RESTORE_WORKSPACE_DIRECTORY || "./data/restore-workspaces"
+  });
+}
+const restoreRateLimiter = new BalaBaseRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 5,
+  maxKeys: 10_000
+});
+const restoreServerRegistration = createRestoreServerRegistration({
+  enabled: remoteRestoreEnabled,
+  runtime: remoteRestoreRuntime,
+  rateLimiter: {
+    middleware: handler => async (request, response) => {
+      const address = request.socket?.remoteAddress;
+      if (typeof address !== "string" || !address.trim()) {
+        sendJSON(response, 503, {
+          success: false,
+          code: "RESTORE_RATE_LIMIT_UNAVAILABLE",
+          error: "Restore request protection is unavailable."
+        });
+        return;
+      }
+      const result = restoreRateLimiter.consume("restore:" + address, {
+        windowMs: 60_000,
+        maxRequests: 5
+      });
+      if (!result.allowed) {
+        response.setHeader?.("Retry-After", String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))));
+        sendJSON(response, 429, {
+          success: false,
+          code: "RATE_LIMIT_EXCEEDED",
+          error: "Too many restore requests. Please try again later."
+        });
+        return;
+      }
+      return handler(request, response);
+    }
+  }
+});
 
 // PROJECT API
 
@@ -1209,6 +1282,11 @@ const server = createServer(
         return;
       }
 
+      // Remote restore is matched before the general database route.
+      if (await restoreServerRegistration.handle(request, response)) {
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -1320,6 +1398,10 @@ async function shutdown(signal) {
      */
 
     const services = [
+      [
+        "Remote database restore runtime",
+        () => restoreServerRegistration.close()
+      ],
       [
         "Database backup scheduler and remote storage",
         () => databaseBackupRuntime.close()
@@ -1459,6 +1541,7 @@ function getRuntimeProviderInventory(databaseBackupStatus = null, databaseBackup
 
 // START SERVER
 
+await restoreServerRegistration.start();
 server.listen(PORT, HOST, () => {
   console.log("------------------------------------");
   console.log("          BALABASE BACKEND");
