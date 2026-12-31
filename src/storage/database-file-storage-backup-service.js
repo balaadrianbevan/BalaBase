@@ -16,7 +16,7 @@ import { normalizeObjectKey } from "./object-storage-provider-contract.js";
 
 const STORED_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.bin$/i;
 const SNAPSHOT_ID = /^[a-f0-9-]{16,64}$/i;
-const DEFAULT_REMOTE_PREFIX = "balabase/file-content-backups";
+const DEFAULT_REMOTE_PREFIX = "file-snapshots";
 
 function inside(directory, candidate) {
   const rel = relative(directory, candidate);
@@ -306,15 +306,21 @@ export class DatabaseFileStorageBackupService {
         if (upload.created) uploadedKeys.push(key);
         uploaded.push({ key, storedName: file.storedName, sizeBytes: file.sizeBytes, sha256: file.sha256 });
       }
+      const remoteDatabaseBackupKey = options.databaseBackupKey ?? null;
+      const uploadedFiles = uploaded.map(({ key, sizeBytes, sha256 }) => ({
+        key, sizeBytes, sha256
+      }));
       const remoteManifest = {
         version: 1,
         snapshotId: localManifest.snapshotId,
         createdAt: localManifest.createdAt,
-        databaseBackupKey: options.databaseBackupKey ?? null,
+        databaseBackupKey: remoteDatabaseBackupKey,
+        remoteDatabaseBackupKey,
         databaseBackupSha256: localManifest.databaseBackupSha256,
         fileCount: localManifest.fileCount,
         totalBytes: localManifest.totalBytes,
-        files: localManifest.files
+        files: localManifest.files,
+        uploadedFiles
       };
       const manifestBody = Buffer.from(`${JSON.stringify(remoteManifest, null, 2)}\n`);
       const manifestKey = `${prefix}/snapshot-manifest.json`;

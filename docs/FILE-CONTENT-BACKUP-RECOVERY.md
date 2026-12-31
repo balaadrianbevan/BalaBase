@@ -2,7 +2,7 @@
 
 The file-metadata SQLite backup is the authority for each file-content snapshot. The backup service opens that verified metadata snapshot, enumerates its `stored_files` rows, and copies only the UUID-named payloads referenced by that snapshot. A missing file, size mismatch, unexpected directory entry, symlink, or checksum mismatch fails the snapshot.
 
-For remote storage, each payload and the snapshot manifest are uploaded with conditional creation. The service reads every uploaded object back and checks its size and SHA-256 before publishing the snapshot as verified. Remote health checks verify the manifest and object checksums. Retention removes local and remote file snapshots only when their paired metadata backup is no longer retained.
+For remote storage, each payload and the snapshot manifest are uploaded under `file-snapshots/{snapshotId}/` with conditional creation. The manifest publishes both `remoteDatabaseBackupKey` and the exact `uploadedFiles` list consumed by the platform backup-set verifier and isolated Tigris restore service. The service reads every uploaded object back and checks its size and SHA-256 before publishing the snapshot as verified. Remote health checks verify the manifest and object checksums. Retention removes local and remote file snapshots only when their paired metadata backup is no longer retained.
 
 ## Recovery sequence
 

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { DatabaseFileStorageBackupService } from "./database-file-storage-backup-service.js";
+import { TigrisRemoteRestoreService } from "./tigris-remote-restore-service.js";
 
 function digest(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -60,7 +61,7 @@ function remoteStorage() {
     },
     async getObject({ key }) {
       const body = objects.get(key);
-      return body ? { key, body: Buffer.from(body), checksumSha256: digest(body) } : null;
+      return body ? { key, body: Buffer.from(body), sha256: digest(body), checksumSha256: digest(body) } : null;
     },
     async headObject({ key }) {
       const body = objects.get(key);
@@ -191,15 +192,40 @@ test("uploads and reads back every remote payload and manifest", async () => {
     const remote = await f.service.uploadSnapshot({
       objectStorage,
       directoryPath: snapshot.directoryPath,
-      databaseBackupKey: "balabase/database-backups/file-metadata/backup.sqlite"
+      databaseBackupKey: "database/file-metadata/backup.sqlite"
     });
     assert.equal(remote.success, true);
     assert.equal(remote.verified, true);
     assert.equal(remote.fileCount, 1);
-    const repeatedUpload = await f.service.uploadSnapshot({
+    assert.equal(remote.manifestKey, `file-snapshots/${snapshot.snapshotId}/snapshot-manifest.json`);
+    const manifestObject = await objectStorage.getObject({ key: remote.manifestKey });
+    const remoteManifest = JSON.parse(manifestObject.body.toString("utf8"));
+    assert.equal(remoteManifest.remoteDatabaseBackupKey, "database/file-metadata/backup.sqlite");
+    assert.deepEqual(remoteManifest.uploadedFiles, remote.uploaded.map(({ key, sizeBytes, sha256 }) => ({ key, sizeBytes, sha256 })));
+    const restoreParent = join(f.root, "compatible-restore");
+    mkdirSync(restoreParent);
+    const restoreService = new TigrisRemoteRestoreService({ objectStorage });
+    const compatibleRestore = await restoreService.restoreFileSnapshot({
+      snapshotId: snapshot.snapshotId,
+      databaseBackupKey: "database/file-metadata/backup.sqlite",
+      databaseBackupSha256: f.databaseBackupSha256,
+      destinationPath: join(restoreParent, "files")
+    });
+    assert.equal(compatibleRestore.verified, true);
+    assert.deepEqual(readFileSync(join(restoreParent, "files", f.storedName)), f.payload);
+    // Snapshot IDs are immutable: do not permit a different paired database key
+    // to replace an already-published manifest.
+    await assert.rejects(f.service.uploadSnapshot({
       objectStorage,
       directoryPath: snapshot.directoryPath,
       databaseBackupKey: "balabase/database-backups/file-metadata/backup.sqlite"
+    }), /read-after-write verification failed/);
+
+    // Repeating the exact same upload is idempotent.
+    const repeatedUpload = await f.service.uploadSnapshot({
+      objectStorage,
+      directoryPath: snapshot.directoryPath,
+      databaseBackupKey: "database/file-metadata/backup.sqlite"
     });
     assert.equal(repeatedUpload.verified, true);
     assert.equal(objectStorage.objects.size, 2);
@@ -223,7 +249,7 @@ test("preserves a pre-existing remote manifest when conditional creation detects
       databaseBackupSha256: f.databaseBackupSha256,
       snapshotId: randomUUID()
     });
-    const prefix = `balabase/file-content-backups/${snapshot.snapshotId}`;
+    const prefix = `file-snapshots/${snapshot.snapshotId}`;
     const manifestKey = `${prefix}/snapshot-manifest.json`;
     const existingManifest = Buffer.from("pre-existing remote manifest");
     objectStorage.objects.set(manifestKey, existingManifest);
@@ -253,7 +279,7 @@ test("restores remote file payloads only when paired metadata backup matches", a
     await f.service.uploadSnapshot({
       objectStorage,
       directoryPath: snapshot.directoryPath,
-      databaseBackupKey: "file-metadata.sqlite"
+      databaseBackupKey: "database/file-metadata/backup.sqlite"
     });
     // Simulate recovery after the local file-content snapshot has been lost.
     rmSync(snapshot.directoryPath, { recursive: true, force: true });
