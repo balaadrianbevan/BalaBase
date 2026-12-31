@@ -33,6 +33,12 @@ export class SQLitePhoneVerificationStore {
       );
       CREATE INDEX IF NOT EXISTS idx_phone_verification_created ON phone_verification_challenges(created_at);
       CREATE INDEX IF NOT EXISTS idx_phone_verification_expiry ON phone_verification_challenges(expires_at);
+      CREATE TABLE IF NOT EXISTS phone_verification_requests (
+        user_id TEXT NOT NULL,
+        requested_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_phone_verification_requests_user_time
+        ON phone_verification_requests(user_id, requested_at);
     `);
     if (file !== ":memory:") { try { chmodSync(file, 0o600); } catch {} }
   }
@@ -43,10 +49,12 @@ export class SQLitePhoneVerificationStore {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       this.db.prepare("DELETE FROM phone_verification_challenges WHERE expires_at <= ?").run(now);
-      const recent = this.db.prepare("SELECT created_at FROM phone_verification_challenges WHERE user_id = ?").get(userId);
-      if (recent && now - recent.created_at < COOLDOWN_MS) throw new PhoneVerificationError("Please wait before requesting another code.", "PHONE_VERIFICATION_RATE_LIMITED", 429);
-      const count = this.db.prepare("SELECT COUNT(*) AS count FROM phone_verification_challenges WHERE created_at > ?").get(now - WINDOW_MS).count;
+      this.db.prepare("DELETE FROM phone_verification_requests WHERE requested_at <= ?").run(now - WINDOW_MS);
+      const recent = this.db.prepare("SELECT requested_at FROM phone_verification_requests WHERE user_id = ? ORDER BY requested_at DESC LIMIT 1").get(userId);
+      if (recent && now - recent.requested_at < COOLDOWN_MS) throw new PhoneVerificationError("Please wait before requesting another code.", "PHONE_VERIFICATION_RATE_LIMITED", 429);
+      const count = this.db.prepare("SELECT COUNT(*) AS count FROM phone_verification_requests WHERE user_id = ? AND requested_at > ?").get(userId, now - WINDOW_MS).count;
       if (count >= MAX_PER_HOUR) throw new PhoneVerificationError("Verification request limit reached. Try again later.", "PHONE_VERIFICATION_RATE_LIMITED", 429);
+      this.db.prepare("INSERT INTO phone_verification_requests(user_id,requested_at) VALUES(?,?)").run(userId, now);
       this.db.prepare("DELETE FROM phone_verification_challenges WHERE user_id = ?").run(userId);
       this.db.prepare("INSERT INTO phone_verification_challenges(user_id,code_hash,created_at,expires_at,attempts) VALUES(?,?,?,?,0)").run(userId, codeHash, now, expiresAt);
       this.db.exec("COMMIT");
