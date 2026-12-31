@@ -133,23 +133,9 @@ export class BalaBaseClient {
     });
   }
 
-  async request(path, {
-    method = "GET",
-    body,
-    headers = {},
-    rawBody = false,
-    responseType = "json",
-    signal,
-    timeoutMs = 30000
-  } = {}) {
+  async request(path, { method = "GET", body, headers = {}, rawBody = false, responseType = "json" } = {}) {
     if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) {
       throw new TypeError("API paths must be absolute paths on the configured BalaBase host.");
-    }
-    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) {
-      throw new TypeError("Request timeout must be an integer from 1 to 120000 ms.");
-    }
-    if (signal && typeof signal.addEventListener !== "function") {
-      throw new TypeError("Request signal must be an AbortSignal.");
     }
     const requestHeaders = new Headers(headers);
     requestHeaders.set("Authorization", `Bearer ${this.apiKey}`);
@@ -164,41 +150,17 @@ export class BalaBaseClient {
       }
     }
 
-    const controller = new AbortController();
-    let timedOut = false;
-    const abortExternal = () => controller.abort(signal?.reason);
-    if (signal?.aborted) controller.abort(signal.reason);
-    else signal?.addEventListener("abort", abortExternal, { once: true });
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort(new Error("BalaBase request timed out."));
-    }, timeoutMs);
-
     let response;
     try {
       response = await this.fetch(`${this.baseUrl}${path}`, {
         method,
         headers: requestHeaders,
-        body: requestBody,
-        signal: controller.signal
+        body: requestBody
       });
     } catch {
-      if (timedOut) {
-        throw new BalaBaseApiError("The BalaBase API request timed out.", {
-          code: "REQUEST_TIMEOUT"
-        });
-      }
-      if (signal?.aborted) {
-        throw new BalaBaseApiError("The BalaBase API request was cancelled.", {
-          code: "REQUEST_ABORTED"
-        });
-      }
       throw new BalaBaseApiError("Unable to reach the BalaBase API.", {
         code: "NETWORK_ERROR"
       });
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", abortExternal);
     }
 
     if (responseType === "arrayBuffer") {
