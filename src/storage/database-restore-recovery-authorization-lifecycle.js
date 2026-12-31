@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE AUTHORIZATION LIFECYCLE
- * Version: 1.3.0
+ * Version: 1.5.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -45,8 +45,14 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
       principalId: request.principalId,
       action: request.action,
       resourceId: request.resourceId,
-      projectId: request.projectId,
-      operatorReference: request.operatorReference
+      projectId: request.projectId ?? null,
+      operatorReference: request.operatorReference,
+      ...(request.confirmation !== undefined
+        ? { confirmation: request.confirmation }
+        : {}),
+      // This opaque object originates only from the session authenticator.
+      // It is passed to the provider but never serialized into audit events.
+      securityContext: request.securityContext
     });
 
     let decision;
@@ -68,10 +74,7 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
         expected
       );
 
-      if (
-        verified !== true &&
-        (!verified || verified.authorized !== true)
-      ) {
+      if (verified !== true && verified?.authorized !== true) {
         throw new Error("Authorization verification failed.");
       }
 

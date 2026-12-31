@@ -131,6 +131,59 @@ test("does not execute restore when trusted identity fails", async () => {
   assert.equal(calls.restore, 0);
 });
 
+test("passes the validated restore request into trusted context resolution", async () => {
+  const restoreRequest = {
+    snapshotId: "12345678-1234-1234-1234-123456789abc",
+    databaseBackupKey: "database/file-metadata/backup.sqlite",
+    databaseBackupSha256: "a".repeat(64)
+  };
+  let received;
+  const { handler } = createHandler({
+    bodyReader: { read: async () => restoreRequest },
+    contextResolver: {
+      resolve: async (...args) => {
+        received = args;
+        return {
+          source: "trusted-server-context",
+          principalId: "user-1",
+          projectId: "project-1",
+          action: "database.restore",
+          resourceId: "file-metadata:snapshot-1",
+          operationId: "operation-1"
+        };
+      }
+    }
+  });
+  const response = createResponse();
+  await handler.handle({
+    url: "/api/database/projects/project-1/restore",
+    method: "POST",
+    headers: { "content-type": "application/json" }
+  }, response);
+  assert.equal(received[2], restoreRequest);
+  assert.equal(response.status, 200);
+});
+
+test("preserves explicit authentication HTTP status codes", async () => {
+  const { handler, calls } = createHandler({
+    contextResolver: {
+      resolve: async () => {
+        const error = new Error("Authentication is required.");
+        error.status = 401;
+        throw error;
+      }
+    }
+  });
+  const response = createResponse();
+  await handler.handle({
+    url: "/api/database/projects/project-1/restore",
+    method: "POST",
+    headers: { "content-type": "application/json" }
+  }, response);
+  assert.equal(response.status, 401);
+  assert.equal(calls.restore, 0);
+});
+
 test("does not handle unrelated routes", async () => {
   const { handler, calls } = createHandler({
     routeMatcher: {

@@ -24,6 +24,8 @@ import {
   DatabaseWriteCoordinator
 } from "../storage/database-write-coordinator.js";
 
+import { StorageInterface } from "../storage/storage-interface.js";
+
 export class BalaBaseDatabase {
   constructor(storage, options = {}) {
     if (!storage) {
@@ -54,9 +56,15 @@ export class BalaBaseDatabase {
           options.writeConcurrency || {}
         );
     } else {
-      // Non-transactional adapters retain compatibility.
-      // Production adapters should provide transaction support.
+      // Provider-native transactions are preferred for non-SQLite adapters.
+      // The abstract StorageInterface method is intentionally not treated as
+      // transaction support, preserving compatibility with legacy providers.
       this.writeCoordinator = null;
+      this.providerTransaction =
+        typeof storage.runInTransaction === "function" &&
+        storage.runInTransaction !== StorageInterface.prototype.runInTransaction
+          ? storage.runInTransaction.bind(storage)
+          : null;
     }
   }
 
@@ -68,7 +76,9 @@ export class BalaBaseDatabase {
     }
 
     if (!this.writeCoordinator) {
-      return callback();
+      return this.providerTransaction
+        ? this.providerTransaction(callback)
+        : callback();
     }
 
     const transaction =

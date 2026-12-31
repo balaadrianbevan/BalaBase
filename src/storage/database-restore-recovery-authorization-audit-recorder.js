@@ -53,7 +53,8 @@ export class DatabaseRestoreRecoveryAuthorizationAuditRecorder {
         if (
           typeof value !== "string" &&
           typeof value !== "boolean" &&
-          typeof value !== "number"
+          typeof value !== "number" &&
+          !(field === "projectId" && value === null && decision.action === "platform.database.restore")
         ) {
           throw new TypeError(`Invalid audit field: ${field}`);
         }

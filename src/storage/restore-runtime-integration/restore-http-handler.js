@@ -81,7 +81,8 @@ export class RestoreHttpHandler {
       const trustedContext =
         await this.contextResolver.resolve(
           request,
-          route.projectId
+          route.projectId,
+          restoreRequest
         );
 
       const result = await this.runtime.restore(
@@ -97,7 +98,9 @@ export class RestoreHttpHandler {
       const status =
         Number.isInteger(error.statusCode)
           ? error.statusCode
-          : 403;
+          : Number.isInteger(error.status)
+            ? error.status
+            : 403;
 
       this.send(response, status, {
         success: false,

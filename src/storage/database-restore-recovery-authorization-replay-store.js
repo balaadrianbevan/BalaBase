@@ -42,11 +42,14 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
       }
     }
 
+    const isPlatformRestore = options.action === "platform.database.restore";
     if (
-      options.projectId !== undefined &&
-      (typeof options.projectId !== "string" || !options.projectId.trim())
+      isPlatformRestore
+        ? options.projectId !== null
+        : (options.projectId !== undefined &&
+          (typeof options.projectId !== "string" || !options.projectId.trim()))
     ) {
-      throw new TypeError("projectId is invalid.");
+      throw new TypeError("projectId is invalid for the authorization scope.");
     }
 
     const record = Object.freeze({

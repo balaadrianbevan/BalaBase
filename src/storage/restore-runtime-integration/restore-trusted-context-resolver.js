@@ -5,6 +5,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { getTrustedUserId, isTrustedSecurityContext } from "../../security/security-context.js";
 
 export class RestoreTrustedContextResolver {
   constructor(options = {}) {
@@ -15,10 +16,11 @@ export class RestoreTrustedContextResolver {
     this.identityResolver = options.identityResolver;
   }
 
-  async resolve(request, projectId) {
+  async resolve(request, projectId, restoreRequest) {
     const identity = await this.identityResolver(
       request,
-      projectId
+      projectId,
+      restoreRequest
     );
 
     if (!identity || typeof identity !== "object") {
@@ -39,6 +41,13 @@ export class RestoreTrustedContextResolver {
       typeof identity.projectId !== "string"
     ) {
       throw new Error("Project authorization context mismatch");
+    }
+
+    if (!isTrustedSecurityContext(identity.securityContext)) {
+      throw new Error("A genuine, unexpired trusted security context is required");
+    }
+    if (getTrustedUserId(identity.securityContext) !== principalId) {
+      throw new Error("The restore principal does not match the trusted session");
     }
 
     if (
@@ -62,9 +71,10 @@ export class RestoreTrustedContextResolver {
       source: "trusted-server-context",
       principalId,
       projectId,
-      action: "database:restore",
+      action: "database.restore",
       resourceId: identity.resourceId,
       operatorReference: identity.operatorReference,
+      securityContext: identity.securityContext,
       operationId: randomUUID()
     });
   }

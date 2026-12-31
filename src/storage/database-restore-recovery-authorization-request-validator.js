@@ -1,6 +1,6 @@
 /*
  * BALABASE RESTORE AUTHORIZATION REQUEST VALIDATOR
- * Version: 1.1.0
+ * Version: 1.3.0
  * FOR THE GLORY OF YAHUAH
  */
 
@@ -8,11 +8,11 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
   validate(request = {}) {
     const reasons = [];
 
-    if (!request || typeof request !== "object") {
-      return {
+    if (!request || typeof request !== "object" || Array.isArray(request)) {
+      return Object.freeze({
         valid: false,
-        reasons: ["request-required"]
-      };
+        reasons: Object.freeze(["request-required"])
+      });
     }
 
     for (const field of [
@@ -29,14 +29,26 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
       }
     }
 
-    if (
-      request.projectId !== undefined &&
-      (
+    const isPlatformRestore =
+      request.action === "platform.database.restore";
+
+    if (isPlatformRestore) {
+      if (request.projectId !== null) {
+        reasons.push("platform-restore-must-have-null-project-scope");
+      }
+      if (request.confirmation !== "RESTORE_ALL_DATABASES") {
+        reasons.push("platform-restore-confirmation-required");
+      }
+    } else {
+      if (
         typeof request.projectId !== "string" ||
         !request.projectId.trim()
-      )
-    ) {
-      reasons.push("projectId-invalid");
+      ) {
+        reasons.push("projectId-required");
+      }
+      if (request.confirmation !== undefined) {
+        reasons.push("unexpected-platform-restore-confirmation");
+      }
     }
 
     if (
@@ -55,6 +67,7 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
 
     const supportedActions = new Set([
       "database.restore",
+      "platform.database.restore",
       "notification.worker.execute"
     ]);
 

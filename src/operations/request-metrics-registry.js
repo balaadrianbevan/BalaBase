@@ -10,6 +10,7 @@ function routeLabel(pathname) {
   if (pathname === "/health") return "/health";
   if (pathname === "/api/projects") return "/api/projects";
   if (pathname.startsWith("/api/projects/")) return "/api/projects/:id";
+  if (/^\/api\/database\/projects\/[^/]+\/restore$/.test(pathname)) return "/api/database/projects/:id/restore";
   if (pathname.startsWith("/api/auth/")) return "/api/auth/*";
   if (pathname.startsWith("/api/database/")) return "/api/database/*";
   if (pathname.startsWith("/api/storage/")) return "/api/storage/*";
@@ -35,7 +36,9 @@ export class RequestMetricsRegistry {
   }
   record({ method, pathname, statusCode, durationMs } = {}) {
     const cleanMethod = METHODS.has(method) ? method : "OTHER";
-    const route = routeLabel(typeof pathname === "string" ? pathname : "");
+    const rawPath = typeof pathname === "string" ? pathname : ""; 
+    const boundedPath = rawPath.split(/[?#]/, 1)[0];
+    const route = routeLabel(boundedPath);
     if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599 ||
         !Number.isFinite(durationMs) || durationMs < 0) {
       throw new TypeError("Invalid request metric observation.");

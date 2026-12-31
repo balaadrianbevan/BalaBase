@@ -43,7 +43,8 @@ export class AuthorizationRuntimeBridge {
       projectId: context.projectId,
       action: context.action,
       resourceId: context.resourceId,
-      operatorReference: context.operatorReference
+      operatorReference: context.operatorReference,
+      securityContext: context.securityContext
     });
 
     if (

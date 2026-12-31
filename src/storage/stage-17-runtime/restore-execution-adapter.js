@@ -36,6 +36,7 @@ export class RestoreExecutionAdapter {
       request,
       authorization: {
         authorizationId: authorization.authorizationId,
+        consumed: true,
         principalId: authorization.principalId,
         projectId: authorization.projectId,
         action: authorization.action,

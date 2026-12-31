@@ -105,6 +105,7 @@ import { createFunctionJobRoutes } from "./function-job-routes.js";
 import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
 import { assessPersistentStorageConfiguration } from "../operations/persistent-storage-policy.js";
+import { createRemoteRestoreServerIntegration } from "./remote-restore-server-integration.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "0.0.0.0";
@@ -232,7 +233,9 @@ const persistentStorageAssessment = assessPersistentStorageConfiguration({
     migrationRecoveryAudit: MIGRATION_RECOVERY_AUDIT_PATH,
     migrationHistory: MIGRATION_HISTORY_PATH,
     backups: process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
-    backupManifest: process.env.BALABASE_BACKUP_MANIFEST_PATH || "./data/backup-manifest.json"
+    backupManifest: process.env.BALABASE_BACKUP_MANIFEST_PATH || "./data/backup-manifest.json",
+    restoreAuthorization: process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH || "./data/balabase-restore-authorization.sqlite",
+    restoreWorkspaces: process.env.BALABASE_RESTORE_WORKSPACE_DIRECTORY || "./data/restore-workspaces"
   }
 });
 if (persistentStorageAssessment.required && !persistentStorageAssessment.configured) {
@@ -497,6 +500,18 @@ const sessionManager =
 
 const securityContextAuthenticator =
   authenticationSystem.securityContextAuthenticator;
+
+// Remote recovery remains disabled unless the persistent mount is independently verified.
+const remoteRestoreIntegration = createRemoteRestoreServerIntegration({
+  env: process.env,
+  persistentStorageAssessment,
+  securityContextAuthenticator,
+  projectAuthorization,
+  allowedOrigin: ALLOWED_ORIGIN,
+  secureCookies
+});
+const remoteRestoreEnabled = remoteRestoreIntegration.enabled;
+const restoreServerRegistration = remoteRestoreIntegration.registration;
 
 // PROJECT API
 
@@ -922,7 +937,8 @@ const server = createServer(
             migrationConnectionStatus,
             auditAnchorStatus,
             databaseBackupStatus,
-            databaseBackupHealth
+            databaseBackupHealth,
+            remoteRestoreStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
@@ -935,7 +951,8 @@ const server = createServer(
               ? securityAuditAnchorRuntime.check()
               : Promise.resolve(null),
             databaseBackupRuntime.checkConnection(),
-            databaseBackupRuntime.inspectBackupHealth()
+            databaseBackupRuntime.inspectBackupHealth(),
+            restoreServerRegistration.health()
           ]);
 
           const fileStatus =
@@ -981,7 +998,8 @@ const server = createServer(
             }
           );
           const readiness = await readinessRegistry.inspect();
-          const healthy = readiness.healthy;
+          const healthy = readiness.healthy &&
+            (!remoteRestoreEnabled || remoteRestoreStatus?.healthy === true);
 
           sendJSON(
             response,
@@ -1002,6 +1020,10 @@ const server = createServer(
                 ...databaseBackupRuntime.getStatus(),
                 connection: databaseBackupStatus,
                 health: databaseBackupHealth
+              },
+              remoteRestore: {
+                enabled: remoteRestoreEnabled,
+                health: remoteRestoreStatus
               },
 
               databases: {
@@ -1209,6 +1231,11 @@ const server = createServer(
         return;
       }
 
+      // Remote restore is matched before the general database route.
+      if (await restoreServerRegistration.handle(request, response)) {
+        return;
+      }
+
       // GENERAL DATABASE API
 
       if (pathname.startsWith("/api/database/")) {
@@ -1320,6 +1347,10 @@ async function shutdown(signal) {
      */
 
     const services = [
+      [
+        "Remote database restore runtime",
+        () => restoreServerRegistration.close()
+      ],
       [
         "Database backup scheduler and remote storage",
         () => databaseBackupRuntime.close()
@@ -1459,6 +1490,7 @@ function getRuntimeProviderInventory(databaseBackupStatus = null, databaseBackup
 
 // START SERVER
 
+await restoreServerRegistration.start();
 server.listen(PORT, HOST, () => {
   console.log("------------------------------------");
   console.log("          BALABASE BACKEND");
