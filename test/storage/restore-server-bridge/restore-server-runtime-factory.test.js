@@ -47,6 +47,7 @@ test("creates durable authorization state and denies missing or unauthorized ses
   let listCalls = 0;
   let projectAuthorizationCalls = 0;
   let remoteGetCalls = 0;
+  let storageCloseCalls = 0;
 
   const authenticator = new BalaBaseSecurityContext({
     validateSession: async token => token === "s".repeat(32)
@@ -63,6 +64,9 @@ test("creates durable authorization state and denies missing or unauthorized ses
       getObject: async () => {
         remoteGetCalls += 1;
         throw new Error("Remote restore must not run in this test");
+      },
+      close() {
+        storageCloseCalls += 1;
       }
     },
     securityContextAuthenticator: authenticator,
@@ -104,6 +108,7 @@ test("creates durable authorization state and denies missing or unauthorized ses
     assert.equal(remoteGetCalls, 0);
   } finally {
     await runtime.close();
+    assert.equal(storageCloseCalls, 1);
     rmSync(root, { recursive: true, force: true });
   }
 });
