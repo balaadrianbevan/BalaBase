@@ -40,7 +40,7 @@ async function runTests() {
   let registeredUser = null;
   let registrationAttempts = 0;
   let phoneRegistrationAttempts = 0;
-  const phoneUser = { id: user.id, email: null, phoneNumber: "+256700123456", status: "active" };
+  const phoneUser = { id: "user-test-001", email: null, phoneNumber: "+256700123456", status: "active" };
 
   const user = {
     id: "user-test-001",
