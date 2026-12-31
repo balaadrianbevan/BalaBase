@@ -143,8 +143,8 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         return;
       }
       if (usageRequest) {
-        if (!projectAuthorization || typeof projectAuthorization.requireAccess !== "function" ||
-            !usageStore || typeof usageStore.getUsage !== "function") {
+        if (!usageStore || typeof usageStore.getUsage !== "function" ||
+            (token && (!projectAuthorization || typeof projectAuthorization.requireAccess !== "function"))) {
           sendJSON(response, 503, { success: false, error: "AI usage reporting is unavailable.", code: "AI_USAGE_UNAVAILABLE" }); return;
         }
         if (token) {

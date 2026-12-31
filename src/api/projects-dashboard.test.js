@@ -74,3 +74,8 @@ test("API management dashboard exposes per-key request usage summaries",()=>{
   assert.match(html,/row\.route/);
   assert.match(html,/data-api-usage/);
 });
+
+
+test("API management dashboard exposes the project-scoped AI generation permission",()=>{
+  assert.match(html,/ai:use/);
+});
