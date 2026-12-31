@@ -68,7 +68,7 @@ export class BalaBaseLoginService {
     if (value.includes("@")) {
       const normalizedEmail = value.toLowerCase();
 
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
         throw new LoginError();
       }
 
@@ -78,9 +78,9 @@ export class BalaBaseLoginService {
       };
     }
 
-    const normalizedPhone = value.replace(/[\\s().-]/g, "");
+    const normalizedPhone = value.replace(/[\s().-]/g, "");
 
-    if (!/^\\+[1-9]\\d{7,14}$/.test(normalizedPhone)) {
+    if (!/^\+[1-9]\d{7,14}$/.test(normalizedPhone)) {
       throw new LoginError();
     }
 
