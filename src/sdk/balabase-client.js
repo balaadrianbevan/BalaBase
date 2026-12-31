@@ -78,6 +78,10 @@ export class BalaBaseClient {
       deleteRecord: (projectId, collectionId, recordId) => this.request(
         `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`,
         { method: "DELETE" }
+      ),
+      batch: (projectId, operations, options = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/transactions`,
+        { ...options, method: "POST", body: { operations } }
       )
     });
 
