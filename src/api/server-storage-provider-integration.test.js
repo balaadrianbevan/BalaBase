@@ -267,6 +267,7 @@ async function runTests() {
       const names = body.readiness.services.map(service => service.name);
       assert.deepEqual(names, [
         "authentication",
+        "project-api",
         "database",
         "file-storage",
         "realtime",
@@ -274,12 +275,25 @@ async function runTests() {
         "function-job-queue",
         "file-quotas",
         "migration-audit",
+        "persistent-storage-policy",
+        "ai-provider-configuration",
+        "request-metrics",
         "database-backups",
         "security-audit-anchor"
       ]);
-      assert.ok(body.readiness.services.every(service =>
+      const critical = body.readiness.services.filter(service => service.critical);
+      assert.ok(critical.length > 0);
+      assert.ok(critical.every(service =>
         service.healthy === true && service.status === "healthy"
       ));
+      for (const optionalName of [
+        "persistent-storage-policy",
+        "ai-provider-configuration",
+        "request-metrics"
+      ]) {
+        const optional = body.readiness.services.find(service => service.name === optionalName);
+        assert.equal(optional.critical, false);
+      }
     });
 
     check("Database backup health reports a verified fresh SQLite backup", () => {
