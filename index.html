@@ -316,7 +316,7 @@ async function renderApiManagement(){
  const usage=document.getElementById("apiKeyUsage");
  const secret=document.getElementById("apiKeySecret");
  const tokenField=document.getElementById("apiKeyToken");
- const scopes=["database:read","database:write","storage:read","storage:write","realtime:subscribe","realtime:publish","functions:read","functions:invoke"];
+ const scopes=["database:read","database:write","storage:read","storage:write","realtime:subscribe","realtime:publish","functions:read","functions:invoke","ai:use"];
  document.getElementById("apiKeyScopes").innerHTML=scopes.map(scope=>"<label style=\"display:flex;gap:8px;align-items:center;font-size:13px\"><input type=\"checkbox\" name=\"apiScope\" value=\""+scope+"\">"+scope+"</label>").join("");
  const endpoint=()=>"/api/projects/"+encodeURIComponent(project.value)+"/api-keys";
  async function loadKeys(){

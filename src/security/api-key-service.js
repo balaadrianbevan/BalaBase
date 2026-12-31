@@ -11,7 +11,8 @@ const ALLOWED_SCOPES = new Set([
   "database:read", "database:write",
   "storage:read", "storage:write",
   "realtime:subscribe", "realtime:publish",
-  "functions:read", "functions:invoke"
+  "functions:read", "functions:invoke",
+  "ai:use"
 ]);
 const hashToken = token => createHash("sha256").update(token).digest("hex");
 function normalizeUsageRoute(route) {

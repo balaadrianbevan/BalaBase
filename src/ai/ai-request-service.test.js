@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BalaBaseAiRequestService } from "./ai-request-service.js";
 
-function fixture({ allowed = true, generate = async () => ({ text: "response", model: "test-model" }), authorize = async () => ({ authorized: true, userId: "user-1", role: "owner" }) } = {}) {
+function fixture({ allowed = true, generate = async () => ({ text: "response", model: "test-model" }), authorize = async () => ({ authorized: true, userId: "user-1", role: "owner" }), apiKeys = null, projectStore = null } = {}) {
   const consumed = [];
   const service = new BalaBaseAiRequestService({
     registry: { get(name) { if (name !== "local") throw new Error("disabled"); return { generate }; } },
-    projectAuthorization: { requireAccess: authorize },
+    projectAuthorization: { requireAccess: authorize, projectStore },
+    apiKeys,
     usageStore: { async consume(input) { consumed.push(input); return { allowed }; } },
     limits: { maxRequestsPerDay: 2, timeoutMs: 100, maxInputChars: 30, maxOutputChars: 30 }
   });
@@ -117,4 +118,45 @@ test("rejects an already-aborted request before consuming quota", async () => {
 test("rejects invalid cancellation signals", async () => {
   const pending = fixture();
   await assert.rejects(pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello", signal: {} }), { code: "INVALID_AI_SIGNAL" });
+});
+
+
+test("accepts project-scoped AI API keys and attributes quota to the verified project owner", async () => {
+  const usageEvents = [];
+  const apiKeys = {
+    verify(token, options) {
+      assert.equal(options.projectId, "p1");
+      assert.equal(options.requiredScope, "ai:use");
+      return token === "valid-key" ? { keyId: "key-1", projectId: "p1" } : null;
+    },
+    recordUsage(event) { usageEvents.push(event); }
+  };
+  const projectStore = { async getProject(projectId) {
+    assert.equal(projectId, "p1");
+    return { id: projectId, owner_user_id: "owner-7" };
+  }};
+  const pending = fixture({ apiKeys, projectStore });
+  const result = await pending.service.generate({
+    apiKeyToken: "valid-key", projectId: "p1", provider: "local", prompt: "hello"
+  });
+  assert.equal(result.text, "response");
+  assert.equal(pending.consumed[0].userId, "owner-7");
+  assert.equal(usageEvents.length, 1);
+  assert.equal(usageEvents[0].keyId, "key-1");
+  assert.equal(usageEvents[0].method, "POST");
+  assert.equal(usageEvents[0].route, "/api/ai/projects/p1/generate");
+  await assert.rejects(
+    pending.service.generate({ apiKeyToken: "wrong-key", projectId: "p1", provider: "local", prompt: "hello" }),
+    { code: "INVALID_API_KEY", status: 401 }
+  );
+});
+
+test("fails closed when API-key project ownership cannot be resolved", async () => {
+  const apiKeys = { verify: () => ({ keyId: "key-1", projectId: "p1" }) };
+  const pending = fixture({ apiKeys, projectStore: { async getProject() { return null; } } });
+  await assert.rejects(
+    pending.service.generate({ apiKeyToken: "valid-key", projectId: "p1", provider: "local", prompt: "hello" }),
+    { code: "PROJECT_NOT_FOUND", status: 404 }
+  );
+  assert.equal(pending.consumed.length, 0);
 });

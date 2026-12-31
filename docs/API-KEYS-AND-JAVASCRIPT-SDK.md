@@ -24,6 +24,8 @@ Supported scopes:
 - `database:read`, `database:write`
 - `storage:read`, `storage:write`
 - `realtime:subscribe`, `realtime:publish`
+- `functions:read`, `functions:invoke`
+- `ai:use`
 
 The API returns the raw `bb_live_` token once, at creation. Store it in a server-side secret manager or protected environment variable. BalaBase persists only its SHA-256 hash; the raw token cannot be retrieved later. Revoke and replace a key if it is exposed. Never put a key in browser code, a URL, a query string, or a public repository.
 
@@ -35,7 +37,7 @@ Send the key in the HTTP Authorization header:
 Authorization: Bearer bb_live_REDACTED
 ```
 
-Database, file-storage and realtime routes validate the project ID, token hash, revocation/expiry state and required scope on each request. A key is limited to its project and granted scopes.
+Database, file-storage, realtime, function-job and AI routes validate the project ID, token hash, revocation/expiry state and required scope on each request. A key is limited to its project and granted scopes.
 
 ## JavaScript SDK
 
@@ -57,6 +59,10 @@ const created = await client.database.createRecord(
 );
 
 const files = await client.storage.listFiles("PROJECT_ID");
+const answer = await client.ai.generate("PROJECT_ID", {
+  provider: "openai-compatible",
+  prompt: "Explain the database schema"
+});
 ```
 
 The SDK requires HTTPS except for localhost development, sends credentials only in the Authorization header, encodes path identifiers, and exposes structured `BalaBaseApiError` failures.
@@ -75,7 +81,7 @@ stream.close();
 await stream.done;
 ```
 
- Its current convenience methods cover database collections/records, file listing/upload/download/deletion, and authenticated realtime event publishing/SSE subscription. It does not embed a credential, perform key management, or enable an AI provider.
+ Its convenience methods cover database collections/records, file listing/upload/download/deletion, authenticated realtime event publishing/SSE subscription, AI generation and daily AI usage. AI generation requires an owner-created key with the `ai:use` scope and an operator-configured enabled provider.
 
 ## Realtime transport
 
