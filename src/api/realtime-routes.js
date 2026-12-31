@@ -144,7 +144,7 @@ export function createRealtimeRoutes({
           if (closed || response.writableEnded) return;
           if (replaying) { pendingEvents.push(event); return; }
           if (replayedIds.has(event.id)) return;
-          const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+          const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
           if (!response.write(frame)) cleanup();
         }
       });
@@ -160,17 +160,17 @@ export function createRealtimeRoutes({
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
         Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
       });
-      response.write("retry: 3000\\n: connected\\n\\n");
+      response.write("retry: 3000\n: connected\n\n");
       for (const event of replayEvents) {
         replayedIds.add(event.id);
-        const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+        const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
         if (!response.write(frame)) { cleanup(); break; }
       }
       replaying = false;
       for (const event of pendingEvents) {
         if (closed || response.writableEnded) break;
         if (replayedIds.has(event.id)) continue;
-        const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+        const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
         if (!response.write(frame)) { cleanup(); break; }
       }
       response.on("close", cleanup);
