@@ -110,15 +110,15 @@ export class BalaBaseLoginService {
 
     this.validatePassword(password);
 
-    const user = this.userStore.getUserById(userId);
+    const user = await this.userStore.getUserById(userId);
 
     if (!user || user.status !== "active") {
       throw new LoginError();
     }
 
     const credentials = user.email
-      ? this.userStore.getCredentialByEmail(user.email)
-      : this.userStore.getCredentialByPhone(user.phoneNumber);
+      ? await this.userStore.getCredentialByEmail(user.email)
+      : await this.userStore.getCredentialByPhone(user.phoneNumber);
 
     if (!credentials || credentials.id !== userId) {
       throw new LoginError();
@@ -151,8 +151,8 @@ export class BalaBaseLoginService {
     this.validatePassword(password);
 
     const credentials = identity.type === "email"
-      ? this.userStore.getCredentialByEmail(identity.value)
-      : this.userStore.getCredentialByPhone(identity.value);
+      ? await this.userStore.getCredentialByEmail(identity.value)
+      : await this.userStore.getCredentialByPhone(identity.value);
 
     if (!credentials) {
       // Perform the same scrypt work for unknown accounts so the
