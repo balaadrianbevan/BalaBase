@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQLiteRealtimeEventStore } from "./sqlite-realtime-event-store.js";
@@ -45,4 +45,18 @@ test("persistence failure prevents delivery and acknowledgement", () => {
   assert.equal(delivered, 0);
   assert.equal(broker.getStats().publishedEvents, 0);
   broker.close();
+});
+
+
+test("creates private database files and nested directories", () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-realtime-permissions-"));
+  const path = join(directory, "nested", "events.sqlite");
+  const store = new SQLiteRealtimeEventStore(path);
+  try {
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    assert.equal(store.getStats().retainedEvents, 0);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

@@ -1,4 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
+import { chmodSync, lstatSync, mkdirSync, openSync, closeSync } from "node:fs";
+import { dirname } from "node:path";
 
 export class RealtimeEventStoreError extends Error {
   constructor(message, code = "REALTIME_EVENT_STORE_ERROR") {
@@ -19,11 +21,29 @@ export class SQLiteRealtimeEventStore {
     if (!database && (typeof databasePath !== "string" || !databasePath.trim())) {
       throw new TypeError("A persistent realtime event database path is required.");
     }
-    this.database = database ?? new DatabaseSync(databasePath);
+    if (!database) {
+      mkdirSync(dirname(databasePath), { recursive: true, mode: 0o700 });
+      try {
+        const details = lstatSync(databasePath);
+        if (details.isSymbolicLink() || !details.isFile()) {
+          throw new TypeError("Realtime event database path must be a regular file.");
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+        const descriptor = openSync(databasePath, "wx", 0o600);
+        closeSync(descriptor);
+      }
+      this.database = new DatabaseSync(databasePath);
+      chmodSync(databasePath, 0o600);
+    } else {
+      this.database = database;
+    }
     this.ownsDatabase = !database;
     this.retentionLimit = retentionLimit;
     this.closed = false;
     this.database.exec("PRAGMA busy_timeout = 5000;");
+    this.database.exec("PRAGMA journal_mode = WAL;");
+    this.database.exec("PRAGMA synchronous = FULL;");
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS realtime_events (
         sequence INTEGER PRIMARY KEY AUTOINCREMENT,
