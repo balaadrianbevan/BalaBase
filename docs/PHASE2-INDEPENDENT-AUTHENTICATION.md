@@ -139,3 +139,12 @@ Phase 2 is complete only when registration, email verification, password login, 
 - A PostgreSQL-backed fixed-window rate-limit adapter uses SHA-256 client-key hashes and one atomic `INSERT ... ON CONFLICT` statement to serialize counter updates across application instances sharing the same PostgreSQL database. The HTTP server now loads a trusted host-owned pool module, requires both module and connection URL together, initializes and checks the shared limiter before listening, fails startup rather than falling back to per-host SQLite on partial configuration or connection failure, and closes the pool during graceful shutdown.
 - The authentication rate-limit middleware and HTTP server support awaited asynchronous limiters and fail closed with HTTP 503 when the limiter store is unavailable. The dedicated PostgreSQL 16 GitHub Actions service runs an integration test using two independent adapter instances and 32 simultaneous requests; it verifies exactly five requests are admitted in a five-request window and that an expired window resets correctly. This is genuine CI database/concurrency evidence, not a production deployment or a multi-host application rollout.
 - Production distributed-rate-limit acceptance remains open until a host-owned PostgreSQL pool is configured in a real deployment and deployment-level multi-instance behavior is validated.
+
+
+## Phone-number accounts
+
+The account store and HTTP registration/login surface now accept either an email address or a phone number in international E.164 format. Email is optional for phone-only accounts. Numbers are normalized by removing common separators and must include a country calling code (for example, `+256700000000`); local numbers without a country code are rejected rather than guessed. A single account may hold both contact identifiers.
+
+The SQLite schema migration is transactional and preserves existing account IDs, email addresses, password hashes, statuses and timestamps. Partial unique indexes enforce uniqueness for supplied email and phone identifiers. Public user records do not expose password hashes.
+
+Phone-only accounts are currently marked unverified. No SMS provider is configured or activated by this change. Phone ownership verification, SMS delivery, phone-based recovery and production acceptance remain blocked until a trusted SMS adapter and a rate-limited, expiring, single-use OTP flow are implemented and tested. Do not treat an unverified phone number as proof of ownership.

@@ -39,6 +39,8 @@ async function runTests() {
   const revocationOrder = [];
   let registeredUser = null;
   let registrationAttempts = 0;
+  let phoneRegistrationAttempts = 0;
+  const phoneUser = { id: user.id, email: null, phoneNumber: "+256700123456", status: "active" };
 
   const user = {
     id: "user-test-001",
@@ -48,9 +50,18 @@ async function runTests() {
 
   const authenticationSystem = {
     registration: {
-      async register({ email, password }) {
-        assert.ok(email);
+      async register({ email, phoneNumber, password }) {
+        assert.ok(email || phoneNumber);
         assert.ok(password);
+        if (phoneNumber) {
+          phoneRegistrationAttempts += 1;
+          if (phoneRegistrationAttempts > 1) {
+            const error = new Error("An account with this phone number already exists.");
+            error.code = "PHONE_ALREADY_EXISTS";
+            throw error;
+          }
+          return { success: true, message: "Account created.", user: phoneUser };
+        }
         registrationAttempts += 1;
         if (registrationAttempts > 1) {
           const error = new Error("An account with this email already exists.");
@@ -69,8 +80,9 @@ async function runTests() {
     },
 
     login: {
-      async login({ email, password }) {
-        if (email !== user.email || password !== "BalaBase-Test-2026!") {
+      async login({ email, identifier, password }) {
+        const loginIdentifier = identifier || email;
+        if (loginIdentifier !== user.email || password !== "BalaBase-Test-2026!") {
           const error = new Error("Invalid email or password.");
           error.code = "INVALID_CREDENTIALS";
           error.userId = user.id;
@@ -263,8 +275,32 @@ async function runTests() {
       assert.equal(registration.status, 202);
       assert.deepEqual(registrationBody, {
         success: true,
-        message: "If this address can be registered, account setup can continue."
+        message: "If this contact can be registered, account setup can continue."
       });
+    });
+
+    const phoneRegistration = await request("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+      body: JSON.stringify({ phoneNumber: phoneUser.phoneNumber, password: "BalaBase-Test-2026!" })
+    });
+    const phoneRegistrationBody = await phoneRegistration.json();
+    test("Register a phone-only account through HTTP without exposing account existence", () => {
+      assert.equal(phoneRegistration.status, 202);
+      assert.deepEqual(phoneRegistrationBody, {
+        success: true,
+        message: "If this contact can be registered, account setup can continue."
+      });
+    });
+
+    const duplicatePhoneRegistration = await request("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://localhost:3000" },
+      body: JSON.stringify({ phoneNumber: phoneUser.phoneNumber, password: "BalaBase-Test-2026!" })
+    });
+    test("Return the same generic response for an existing phone number", async () => {
+      assert.equal(duplicatePhoneRegistration.status, 202);
+      assert.deepEqual(await duplicatePhoneRegistration.json(), phoneRegistrationBody);
     });
 
     const duplicateRegistration = await request("/api/auth/register", {
