@@ -1,6 +1,6 @@
 /* BalaBase phone ownership verification: hashed, expiring, single-use OTPs. */
 import { DatabaseSync } from "node:sqlite";
-import { randomInt, createHash, timingSafeEqual } from "node:crypto";
+import { randomInt, createHmac, timingSafeEqual } from "node:crypto";
 import { mkdirSync, chmodSync } from "node:fs";
 import path from "node:path";
 
@@ -89,12 +89,16 @@ export class SQLitePhoneVerificationStore {
 }
 
 export class BalaBasePhoneVerificationService {
-  constructor({ userStore, store, delivery, now = Date.now } = {}) {
+  constructor({ userStore, store, delivery, verificationSecret, now = Date.now } = {}) {
     if (!userStore || typeof userStore.getUserByPhone !== "function" || typeof userStore.getUserById !== "function" || typeof userStore.verifyPhoneNumber !== "function") throw new TypeError("A valid phone user store is required.");
     if (!store || typeof store.create !== "function" || typeof store.consume !== "function" || typeof store.invalidate !== "function") throw new TypeError("A valid phone verification store is required.");
     if (!delivery || typeof delivery.sendPhoneVerification !== "function") throw new TypeError("A trusted phone verification delivery adapter is required.");
+    if (typeof verificationSecret !== "string" || Buffer.byteLength(verificationSecret, "utf8") < 32) {
+      throw new TypeError("A phone verification secret of at least 32 bytes is required.");
+    }
     if (typeof now !== "function") throw new TypeError("A clock function is required.");
-    this.userStore = userStore; this.store = store; this.delivery = delivery; this.now = now;
+    this.userStore = userStore; this.store = store; this.delivery = delivery;
+    this.verificationSecret = verificationSecret; this.now = now;
   }
   normalizePhoneNumber(value) {
     if (typeof value !== "string" || value.length > 40) throw new PhoneVerificationError("Use international E.164 phone format.", "INVALID_PHONE_NUMBER");
@@ -102,7 +106,7 @@ export class BalaBasePhoneVerificationService {
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new PhoneVerificationError("Use international E.164 phone format.", "INVALID_PHONE_NUMBER");
     return phone;
   }
-  hash(code) { return createHash("sha256").update(code, "utf8").digest("hex"); }
+  hash(code) { return createHmac("sha256", this.verificationSecret).update(code, "utf8").digest("hex"); }
   async requestVerification(phoneNumber) {
     const phone = this.normalizePhoneNumber(phoneNumber);
     const response = { success: true, message: "If this phone number belongs to an eligible account, a verification code will be sent." };
