@@ -134,23 +134,33 @@ export function createRealtimeRoutes({
       const replayedIds = new Set();
       let closed = false;
       let writing = false;
+      let waitingForDrain = false;
+      let drainListener = null;
       const pendingFrames = [];
       let unsubscribe = () => false;
       const cleanup = () => {
         if (closed) return;
         closed = true;
         pendingFrames.length = 0;
+        if (drainListener) response.removeListener("drain", drainListener);
+        drainListener = null;
         unsubscribe();
         if (!response.writableEnded) response.end();
       };
       const flushFrames = () => {
-        if (closed || writing || response.writableEnded) return;
+        if (closed || writing || waitingForDrain || response.writableEnded) return;
         writing = true;
         while (pendingFrames.length > 0) {
           const frame = pendingFrames.shift();
           if (!response.write(frame)) {
             writing = false;
-            response.once("drain", flushFrames);
+            waitingForDrain = true;
+            drainListener = () => {
+              drainListener = null;
+              waitingForDrain = false;
+              flushFrames();
+            };
+            response.once("drain", drainListener);
             return;
           }
         }
@@ -170,7 +180,11 @@ export function createRealtimeRoutes({
         projectId, topic,
         listener(event) {
           if (closed || response.writableEnded) return;
-          if (replaying) { pendingEvents.push(event); return; }
+          if (replaying) {
+            if (pendingEvents.length >= MAX_PENDING_SSE_FRAMES) { cleanup(); return; }
+            pendingEvents.push(event);
+            return;
+          }
           if (replayedIds.has(event.id)) return;
           const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
           enqueueFrame(frame);
