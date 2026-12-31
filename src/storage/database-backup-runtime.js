@@ -143,7 +143,7 @@ export function createDatabaseBackupRuntime(options = {}) {
     manifest,
     getAdapter: async () => adapter,
     getSourcePath: async () => sourcePath,
-    getRequiredTables: async () => options.requiredTables,
+    requiredTables: options.requiredTables,
     timerApi: options.timerApi,
     clock: options.clock,
     onError(error) {
@@ -172,6 +172,9 @@ export function createDatabaseBackupRuntime(options = {}) {
           manifestEntry,
           retainedEntries: manifest.listBackups()
         });
+        if (lastArtifactSnapshot?.success !== true) {
+          throw new Error("The additional backup artifact snapshot did not report success.");
+        }
       }
       if (remoteRetentionEnabled && remoteRetentionManager) {
         try {
@@ -185,6 +188,7 @@ export function createDatabaseBackupRuntime(options = {}) {
           lastRemoteRetentionResults = outcomes; lastRemoteRetentionAt = new Date().toISOString(); lastRemoteRetentionError = null;
         } catch (error) { lastRemoteRetentionError = error instanceof Error ? error.message : "Remote retention failed."; }
       }
+      return { success: true, artifactSnapshot: lastArtifactSnapshot };
     }
   });
 
