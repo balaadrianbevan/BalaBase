@@ -60,3 +60,41 @@ test("creates private database files and nested directories", () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+test("enforces bounded retention and rejects expired replay cursors", () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-realtime-retention-"));
+  const store = new SQLiteRealtimeEventStore({
+    databasePath: join(directory, "events.sqlite"),
+    retentionLimit: 100
+  });
+  const broker = new RealtimeEventBroker({ eventStore: store });
+  try {
+    const first = broker.publish({
+      projectId: "p1", topic: "updates", payload: { n: 0 }
+    }).event;
+    for (let n = 1; n <= 100; n++) {
+      broker.publish({ projectId: "p1", topic: "updates", payload: { n } });
+    }
+    assert.equal(store.getStats().retainedEvents, 100);
+    assert.throws(
+      () => broker.replay({ projectId: "p1", topic: "updates", afterEventId: first.id }),
+      { code: "REPLAY_CURSOR_NOT_FOUND" }
+    );
+    const retained = broker.replay({ projectId: "p1", topic: "updates" });
+    assert.equal(retained.length, 100);
+    assert.equal(retained[0].payload.n, 1);
+    assert.equal(retained.at(-1).payload.n, 100);
+  } finally {
+    broker.close();
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("rejects unsafe retention limits", () => {
+  assert.throws(
+    () => new SQLiteRealtimeEventStore({ databasePath: "/tmp/not-created.sqlite", retentionLimit: 99 }),
+    /between 100 and 1000000/
+  );
+});
