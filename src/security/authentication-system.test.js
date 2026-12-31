@@ -358,7 +358,41 @@ async function runIntegrationTests() {
         async sendEmailVerification() {
           return { success: true };
         }
-      }
+      },
+      requireVerifiedPhone: true
+    });
+
+    const phoneRegistration = await system.registration.register({
+      phoneNumber: "+256700123456",
+      password: "Phone-Test-Password-2026!"
+    });
+    test("Phone-only registration creates an unverified account", () => {
+      assert.equal(phoneRegistration.user.phoneVerified, false);
+      assert.equal(phoneRegistration.user.phoneNumber, "+256700123456");
+    });
+    await assert.rejects(
+      system.login.login({
+        phoneNumber: "+256700123456",
+        password: "Phone-Test-Password-2026!"
+      }),
+      error => error.code === "INVALID_CREDENTIALS"
+    );
+    test("Require verified phone ownership before phone-password login when configured", () => {
+      assert.equal(
+        system.sessionStore.db.prepare(
+          "SELECT COUNT(*) AS count FROM sessions WHERE user_id = ?"
+        ).get(phoneRegistration.user.id).count,
+        0
+      );
+    });
+    system.userStore.verifyPhoneNumber(phoneRegistration.user.id);
+    const verifiedPhoneLogin = await system.login.login({
+      phoneNumber: "+256700123456",
+      password: "Phone-Test-Password-2026!"
+    });
+    test("Allow phone-password login after the phone identity is verified", () => {
+      assert.equal(verifiedPhoneLogin.success, true);
+      assert.equal(verifiedPhoneLogin.user.phoneNumber, "+256700123456");
     });
 
     const verificationHealth = await system.checkConnection();
