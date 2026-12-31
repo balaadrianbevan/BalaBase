@@ -81,3 +81,44 @@ test("rejects an HTML page without BalaBase login wiring", async () => {
     new Response("<html><body>Other website</body></html>", { status: 200, headers: { "content-type": "text/html" } })
   ), /missing required BalaBase branding/);
 });
+
+
+test("unauthenticated API boundary smoke check covers every protected platform service", async () => {
+  const { runApiBoundarySmokeCheck } = await import("./deployment-smoke-check.js");
+  const requested = [];
+  const result = await runApiBoundarySmokeCheck("https://balabase-staging.onrender.com", async (url, options) => {
+    requested.push({ url, method: options.method, credentials: options.credentials });
+    return new Response(JSON.stringify({
+      success: false,
+      error: "Authentication required."
+    }), {
+      status: 401,
+      headers: { "content-type": "application/json" }
+    });
+  });
+  assert.equal(result.passed, true);
+  assert.equal(result.checked, 7);
+  assert.deepEqual(requested.map(item => new URL(item.url).pathname), [
+    "/api/auth/me",
+    "/api/projects",
+    "/api/database/projects/smoke-check/collections",
+    "/api/storage/projects/smoke-check/files",
+    "/api/realtime/projects/smoke-check/events",
+    "/api/ai/projects/smoke-check/usage",
+    "/api/functions/projects/smoke-check/jobs"
+  ]);
+  assert.ok(requested.every(item => item.method === "GET" && item.credentials === "omit"));
+});
+
+test("API boundary smoke check fails closed if any protected service is public", async () => {
+  const { runApiBoundarySmokeCheck } = await import("./deployment-smoke-check.js");
+  let requests = 0;
+  await assert.rejects(runApiBoundarySmokeCheck("https://balabase-staging.onrender.com", async () => {
+    requests += 1;
+    return new Response(JSON.stringify({ success: true }), {
+      status: requests === 6 ? 200 : 401,
+      headers: { "content-type": "application/json" }
+    });
+  }), /BalaAI usage API returned HTTP 200 without a session; expected 401/);
+  assert.equal(requests, 6);
+});
