@@ -19,6 +19,10 @@ try {
   assert.equal(store.transition("deploy-1", "deploying", { expectedStatus: "building", now: 1300 }), true);
   assert.equal(store.transition("deploy-1", "ready", { expectedStatus: "deploying", now: 1400 }), true);
   assert.equal(store.get("deploy-1").status, "ready");
+  assert.throws(
+    () => store.transition("deploy-1", "rolling_back", { now: 1399 }),
+    { code: "INVALID_DEPLOYMENT_TIME" }
+  );
   assert.throws(() => store.transition("deploy-1", "building"), { code: "INVALID_DEPLOYMENT_TRANSITION" });
   assert.equal(store.transition("deploy-1", "rolling_back", { now: 1500 }), true);
   assert.equal(store.transition("deploy-1", "rolled_back", { now: 1600 }), true);

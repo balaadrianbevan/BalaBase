@@ -120,8 +120,17 @@ export class RealtimeEventBroker {
     for (const entry of listeners ? [...listeners] : []) {
       if (!entry.active) continue;
       try {
-        entry.listener(event);
+        const delivery = entry.listener(event);
         delivered++;
+        // Async consumers are supported without allowing a rejected listener
+        // promise to become an unhandled rejection. The synchronous publish
+        // result reports accepted deliveries; the aggregate failure counter
+        // is updated when an asynchronous consumer later rejects.
+        if (delivery && typeof delivery.then === "function") {
+          Promise.resolve(delivery).catch(() => {
+            this.failedDeliveries++;
+          });
+        }
       } catch {
         failed++;
       }

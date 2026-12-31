@@ -12,6 +12,14 @@ test("registers and evaluates healthy services", async () => {
   assert.deepEqual(result.services.map(item => item.status), ["healthy", "healthy"]);
 });
 
+test("explicit unhealthy status cannot be overridden by a connected flag", async () => {
+  const registry = new ServiceHealthRegistry();
+  registry.register("database.primary", () => ({ healthy: false, connected: true, success: true }));
+  const result = await registry.inspect();
+  assert.equal(result.healthy, false);
+  assert.equal(result.services[0].status, "unhealthy");
+});
+
 test("critical failures degrade readiness while optional failures do not", async () => {
   const registry = new ServiceHealthRegistry();
   registry.register("database.primary", () => false);
