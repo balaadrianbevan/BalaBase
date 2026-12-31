@@ -567,7 +567,7 @@ export function createAuthenticationRoutes(
 
         return sendJSON(response, 202, {
           success: true,
-          message: "If this address can be registered, account setup can continue."
+          message: "If this contact can be registered, account setup can continue."
         });
       }
 
@@ -595,7 +595,7 @@ export function createAuthenticationRoutes(
           authenticationSystem.securityAudit?.record({
             eventType: "auth.login.succeeded",
             userId: result.user.id,
-            details: { method: "password" }
+            details: { method: result.user.phoneNumber && !result.user.email ? "phone_password" : "email_password" }
           });
         } catch (error) {
           if (refresh) {
