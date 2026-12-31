@@ -47,7 +47,7 @@ export class BalaBaseRegistrationService {
 
     if (
       normalized.length > 254 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized)
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
     ) {
       throw new RegistrationError(
         "Enter a valid email address.",
@@ -71,9 +71,9 @@ export class BalaBaseRegistrationService {
 
     const normalized = phoneNumber
       .trim()
-      .replace(/[\\s().-]/g, "");
+      .replace(/[\s().-]/g, "");
 
-    if (!/^\\+[1-9]\\d{7,14}$/.test(normalized)) {
+    if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
       throw new RegistrationError(
         "Use international E.164 format, for example +256700000000.",
         "INVALID_PHONE_NUMBER"
