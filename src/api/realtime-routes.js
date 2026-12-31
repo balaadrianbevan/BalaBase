@@ -156,6 +156,12 @@ export function createRealtimeRoutes({
         unsubscribe();
         throw error;
       }
+      response.on("close", cleanup);
+      request.on?.("aborted", cleanup);
+      const streamFinished = new Promise(resolve => {
+        response.once("close", resolve);
+        response.once("finish", resolve);
+      });
       response.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
         Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
@@ -173,9 +179,7 @@ export function createRealtimeRoutes({
         const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
         if (!response.write(frame)) { cleanup(); break; }
       }
-      response.on("close", cleanup);
-      request.on?.("aborted", cleanup);
-      await new Promise(resolve => { response.once("close", resolve); response.once("finish", resolve); });
+      await streamFinished;
       cleanup();
     } catch (error) {
       if (response.headersSent) { if (!response.writableEnded) response.end(); return; }
