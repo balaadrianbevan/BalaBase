@@ -31,6 +31,7 @@ import { RequestMetricsRegistry } from "../operations/request-metrics-registry.j
 import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
 import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
+import pg from "pg";
 
 import {
   BalaBaseAuthenticationSystem
@@ -112,6 +113,10 @@ const ALLOWED_ORIGIN =
 
 const secureCookies =
   process.env.NODE_ENV === "production";
+
+const authDatabasePool = process.env.BALABASE_AUTH_DATABASE_URL
+  ? new pg.Pool({ connectionString: process.env.BALABASE_AUTH_DATABASE_URL, max: 5, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000 })
+  : null;
 
 const deploymentCommitSha =
   process.env.BALABASE_COMMIT_SHA ||
@@ -358,8 +363,11 @@ const authenticationSystem =
       typeof emailDeliveryProvider?.sendSecurityNotification === "function"
         ? emailDeliveryProvider
         : undefined,
-    securityAuditAnchorStore: securityAuditAnchorStore || undefined
+    securityAuditAnchorStore: securityAuditAnchorStore || undefined,
+    postgresPool: authDatabasePool
   });
+
+await authenticationSystem.ready;
 
 const auditAnchorIntervalMs = process.env.BALABASE_SECURITY_AUDIT_ANCHOR_INTERVAL_MS === undefined
   ? 60000
