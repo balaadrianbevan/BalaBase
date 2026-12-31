@@ -14,7 +14,17 @@ const userStore = {
   async getUserById(id) { return id === user.id ? user : null; },
   verifyPhoneNumber(id) { assert.equal(id, user.id); user.phoneVerified = true; return user; }
 };
-const service = new BalaBasePhoneVerificationService({ userStore, store, delivery: { async sendPhoneVerification(value) { sent.push(value); } }, now: () => now });
+const verificationSecret = "test-only-phone-verification-secret-32-bytes-minimum";
+const delivery = { async sendPhoneVerification(value) { sent.push(value); } };
+assert.throws(
+  () => new BalaBasePhoneVerificationService({ userStore, store, delivery }),
+  /at least 32 bytes/
+);
+const service = new BalaBasePhoneVerificationService({
+  userStore, store, delivery, verificationSecret, now: () => now
+});
+assert.equal(service.hash("123456"), service.hash("123456"));
+assert.notEqual(service.hash("123456"), "e10adc3949ba59abbe56e057f20f883e");
 try {
   assert.equal(service.normalizePhoneNumber(" +256 700 000 000 "), "+256700000000");
   await service.requestVerification("+256700000000");
