@@ -69,7 +69,9 @@ function test(name, callback) {
 }
 
 async function waitForServer() {
-  for (let attempt = 0; attempt < 50; attempt++) {
+  // The server now initializes several persistent stores before listening.
+  // Bound each probe and allow a realistic cold-start window in CI.
+  for (let attempt = 0; attempt < 40; attempt++) {
     if (serverProcess.exitCode !== null) {
       throw new Error(
         `Server exited unexpectedly.\n${errors}`
@@ -77,7 +79,9 @@ async function waitForServer() {
     }
 
     try {
-      return await fetch(`${ORIGIN}/health`);
+      return await fetch(`${ORIGIN}/health`, {
+        signal: AbortSignal.timeout(1000)
+      });
     } catch {
       await delay(200);
     }
