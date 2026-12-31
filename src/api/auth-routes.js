@@ -163,7 +163,10 @@ function publicUser(user) {
 
   return {
     id: user.id,
-    email: user.email
+    email: user.email ?? null,
+    phoneNumber: user.phoneNumber ?? null,
+    emailVerified: user.emailVerified === true,
+    phoneVerified: user.phoneVerified === true
   };
 }
 
@@ -172,7 +175,12 @@ function errorStatus(error) {
 
   switch (error.code) {
     case "EMAIL_ALREADY_EXISTS":
+    case "PHONE_ALREADY_EXISTS":
       return 409;
+
+    case "INVALID_PHONE_NUMBER":
+    case "CONTACT_REQUIRED":
+      return 400;
 
     case "INVALID_EMAIL":
     case "INVALID_PASSWORD":
@@ -538,22 +546,23 @@ export function createAuthenticationRoutes(
         try {
           result = await authenticationSystem.registration.register({
             email: body.email,
+            phoneNumber: body.phoneNumber,
             password: body.password
           });
         } catch (error) {
-          if (error.code !== "EMAIL_ALREADY_EXISTS") throw error;
+          if (!["EMAIL_ALREADY_EXISTS", "PHONE_ALREADY_EXISTS"].includes(error.code)) throw error;
           // Match the successful registration response so this endpoint
           // does not reveal whether a supplied contact already has an account.
           return sendJSON(response, 202, {
             success: true,
-            message: "If this address can be registered, account setup can continue."
+            message: "If this contact can be registered, account setup can continue."
           });
         }
 
         authenticationSystem.securityAudit?.record({
           eventType: "auth.registration.succeeded",
           userId: result.user.id,
-          details: { method: "password" }
+          details: { method: result.user.phoneNumber && !result.user.email ? "phone_password" : "email_password" }
         });
 
         return sendJSON(response, 202, {
@@ -568,7 +577,7 @@ export function createAuthenticationRoutes(
 
         const result =
           await authenticationSystem.login.login({
-            email: body.email,
+            identifier: body.identifier || body.email || body.phoneNumber,
             password: body.password,
             mfaCode: body.mfaCode,
             sessionMetadata: { deviceName: body.deviceName, userAgent: request.headers["user-agent"] }
