@@ -10,6 +10,18 @@ const PROTECTED_API_PROBES = Object.freeze([
   {
     path: "/api/storage/projects/smoke-check/files",
     label: "file-storage API"
+  },
+  {
+    path: "/api/realtime/projects/smoke-check/events",
+    label: "realtime API"
+  },
+  {
+    path: "/api/ai/projects/smoke-check/usage",
+    label: "BalaAI usage API"
+  },
+  {
+    path: "/api/functions/projects/smoke-check/jobs",
+    label: "function-job API"
   }
 ]);
 
@@ -165,7 +177,7 @@ export async function runApiBoundarySmokeCheck(baseUrl, fetchImplementation = fe
 
   for (const probe of PROTECTED_API_PROBES) {
     const response = await fetchImplementation(`${origin}${probe.path}`, {
-      method: "GET",
+      method: probe.method || "GET",
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(10000),
       redirect: "error",
