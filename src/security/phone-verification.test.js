@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -24,7 +25,7 @@ const service = new BalaBasePhoneVerificationService({
   userStore, store, delivery, verificationSecret, now: () => now
 });
 assert.equal(service.hash("123456"), service.hash("123456"));
-assert.notEqual(service.hash("123456"), "e10adc3949ba59abbe56e057f20f883e");
+assert.notEqual(service.hash("123456"), createHash("sha256").update("123456").digest("hex"));
 try {
   assert.equal(service.normalizePhoneNumber(" +256 700 000 000 "), "+256700000000");
   await service.requestVerification("+256700000000");
