@@ -106,7 +106,7 @@ export class BalaBaseApiKeyService {
   }
 
   verify(token, { projectId, requiredScope } = {}) {
-    if (typeof token !== "string" || !token.startsWith("bb_live_") ||
+    if (typeof token !== "string" || !/^bb_live_[A-Za-z0-9_-]{43}$/.test(token) ||
         typeof projectId !== "string" || !projectId ||
         !ALLOWED_SCOPES.has(requiredScope)) return null;
     const prefix = token.slice(0, 16);
