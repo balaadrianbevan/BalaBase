@@ -108,6 +108,15 @@ export class BalaBaseAiRequestService {
     if (signal?.aborted) controller.abort(signal.reason);
     else signal?.addEventListener("abort", propagateAbort, { once: true });
     let timer;
+    let timedOut = false;
+    let rejectCancellation;
+    const cancellation = new Promise((_, reject) => { rejectCancellation = reject; });
+    const onControllerAbort = () => {
+      if (!timedOut) {
+        rejectCancellation(new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499));
+      }
+    };
+    controller.signal.addEventListener("abort", onControllerAbort, { once: true });
     try {
       if (controller.signal.aborted) {
         throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
@@ -123,12 +132,13 @@ export class BalaBaseAiRequestService {
       }));
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => {
-          controller.abort();
+          timedOut = true;
           reject(new AiRequestError("AI provider request timed out.", "AI_PROVIDER_TIMEOUT", 504));
+          controller.abort(new Error("AI provider request timed out."));
         }, this.limits.timeoutMs);
         timer.unref?.();
       });
-      const result = await Promise.race([generation, timeout]);
+      const result = await Promise.race([generation, timeout, cancellation]);
       if (!result || typeof result.text !== "string") {
         throw new AiRequestError("AI provider returned an invalid response.", "INVALID_AI_RESPONSE", 502);
       }
@@ -168,6 +178,7 @@ export class BalaBaseAiRequestService {
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", propagateAbort);
+      controller.signal.removeEventListener("abort", onControllerAbort);
     }
   }
 }

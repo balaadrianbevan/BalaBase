@@ -16,9 +16,16 @@ function validateTimeout(value) {
 }
 
 function isHealthyResult(result) {
-  return result === true ||
-    (result !== null && typeof result === "object" &&
-      (result.healthy === true || result.connected === true || result.success === true));
+  if (result === true) return true;
+  if (!result || typeof result !== "object") return false;
+
+  // An explicit health decision takes precedence over secondary connection
+  // metadata. A service must not become ready merely because one subordinate
+  // connection succeeded when its own health result is explicitly false.
+  for (const key of ["healthy", "success", "connected"]) {
+    if (typeof result[key] === "boolean") return result[key];
+  }
+  return false;
 }
 
 export class ServiceHealthRegistry {

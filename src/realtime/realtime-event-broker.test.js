@@ -38,6 +38,21 @@ test("isolates listener failures and freezes event data", () => {
   assert.throws(() => { received.payload.nested.value = 2; }, TypeError);
 });
 
+test("contains asynchronous listener rejection without an unhandled rejection", async () => {
+  const broker = new RealtimeEventBroker();
+  broker.subscribe({
+    projectId: "p1",
+    topic: "async",
+    listener: async () => { throw new Error("consumer failed asynchronously"); }
+  });
+  const result = broker.publish({ projectId: "p1", topic: "async", payload: { ok: true } });
+  assert.equal(result.delivered, 1);
+  assert.equal(result.failed, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(broker.getStats().failedDeliveries, 1);
+  broker.close();
+});
+
 test("rejects invalid and oversized payloads", () => {
   const broker = new RealtimeEventBroker({ maxPayloadBytes: 8 });
   assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: { too: "large" } }), { code: "EVENT_TOO_LARGE" });

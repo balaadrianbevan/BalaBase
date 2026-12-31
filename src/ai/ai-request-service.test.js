@@ -89,6 +89,23 @@ test("propagates client cancellation to the provider and returns a cancellation 
   assert.equal(providerSignal.aborted, true);
 });
 
+test("returns promptly when a provider ignores the propagated abort signal", async () => {
+  let providerSignal;
+  const pending = fixture({ generate: ({ signal }) => {
+    providerSignal = signal;
+    return new Promise(() => {});
+  } });
+  const client = new AbortController();
+  const generation = pending.service.generate({
+    projectId: "p1", provider: "local", prompt: "hello", signal: client.signal
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(providerSignal.aborted, false);
+  client.abort();
+  await assert.rejects(generation, { code: "AI_REQUEST_CANCELLED", status: 499 });
+  assert.equal(providerSignal.aborted, true);
+});
+
 test("rejects an already-aborted request before consuming quota", async () => {
   const pending = fixture();
   const client = new AbortController();

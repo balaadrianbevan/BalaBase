@@ -108,6 +108,12 @@ export class SQLiteDeploymentLifecycleStore {
     const current = this.get(cleanId);
     if (!current) throw new DeploymentLifecycleError("Deployment not found.", "DEPLOYMENT_NOT_FOUND");
     if (expectedStatus !== undefined && current.status !== expectedStatus) return false;
+    if (now < current.updatedAt) {
+      throw new DeploymentLifecycleError(
+        "Deployment transition timestamp cannot move backwards.",
+        "INVALID_DEPLOYMENT_TIME"
+      );
+    }
     if (!TRANSITIONS[current.status].has(nextStatus)) throw new DeploymentLifecycleError(`Transition ${current.status} -> ${nextStatus} is not allowed.`, "INVALID_DEPLOYMENT_TRANSITION");
     const failureReason = nextStatus === "failed"
       ? String(reason || "Deployment failed.").slice(0, 500)
