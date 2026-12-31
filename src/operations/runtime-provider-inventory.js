@@ -55,7 +55,6 @@ export function buildRuntimeProviderInventory(services = {}) {
       backupEnabled: databaseBackupRuntime?.policy?.enabled === true,
       backupConnected: databaseBackupStatus?.connected === true,
       backupHealth: databaseBackupHealth?.status || "unknown",
-      backupProvider: databaseBackupRuntime?.provider || "configured-runtime",
       persistentStorageConfigured: persistentStorageAssessment?.configured === true,
       persistentStorageRequired: persistentStorageAssessment?.required === true
     },
