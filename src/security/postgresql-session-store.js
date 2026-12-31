@@ -1,5 +1,17 @@
 import { SessionStore } from "./session-store.js";
 
+function validateTokenHash(tokenHash) {
+  if (typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/i.test(tokenHash)) {
+    throw new TypeError("Invalid session token hash.");
+  }
+}
+
+function validateUserId(userId) {
+  if (typeof userId !== "string" || !userId.trim() || userId.length > 256) {
+    throw new TypeError("Invalid user ID.");
+  }
+}
+
 export class PostgreSQLSessionStore extends SessionStore {
   constructor(pool, userStoreReady = Promise.resolve()) {
     super();
@@ -7,6 +19,7 @@ export class PostgreSQLSessionStore extends SessionStore {
     this.pool = pool;
     this.ready = this.initialize(userStoreReady);
   }
+
   async initialize(userStoreReady) {
     await userStoreReady;
     await this.pool.query(`
@@ -24,20 +37,88 @@ export class PostgreSQLSessionStore extends SessionStore {
       CREATE INDEX IF NOT EXISTS idx_balabase_sessions_expires_at ON balabase_sessions(expires_at);
     `);
   }
+
   async create(tokenHash, session) {
     await this.ready;
-    await this.pool.query(`INSERT INTO balabase_sessions(token_hash,user_id,created_at,expires_at,session_id,device_name,user_agent,last_seen_at) VALUES($1,$2,$3,$4,$5,$6,$7,$3)`,[tokenHash,session.userId,session.createdAt,session.expiresAt,session.sessionId ?? null,session.deviceName ?? null,session.userAgent ?? null]);
+    validateTokenHash(tokenHash);
+    if (!session || typeof session !== "object") throw new TypeError("A valid session is required.");
+    validateUserId(session.userId);
+    const created = Date.parse(session.createdAt);
+    const expires = Date.parse(session.expiresAt);
+    if (!Number.isFinite(created) || !Number.isFinite(expires) || expires <= created) {
+      throw new TypeError("Invalid session timestamps.");
+    }
+    const createdAt = new Date(created).toISOString();
+    const expiresAt = new Date(expires).toISOString();
+    await this.pool.query("DELETE FROM balabase_sessions WHERE expires_at <= $1", [new Date().toISOString()]);
+    await this.pool.query(`
+      INSERT INTO balabase_sessions(token_hash,user_id,created_at,expires_at,session_id,device_name,user_agent,last_seen_at)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$3)
+    `, [tokenHash,session.userId,createdAt,expiresAt,session.sessionId ?? null,
+      typeof session.deviceName === "string" ? session.deviceName.slice(0,80) : null,
+      typeof session.userAgent === "string" ? session.userAgent.slice(0,512) : null]);
     return true;
   }
+
   async get(tokenHash) {
     await this.ready;
-    const r=await this.pool.query("SELECT user_id,created_at,expires_at,session_id,device_name,user_agent,last_seen_at FROM balabase_sessions WHERE token_hash=$1",[tokenHash]);
-    const row=r.rows[0]; if(!row)return null;
-    return {userId:row.user_id,createdAt:row.created_at,expiresAt:row.expires_at,sessionId:row.session_id,deviceName:row.device_name,userAgent:row.user_agent,lastSeenAt:row.last_seen_at,revoked:false};
+    validateTokenHash(tokenHash);
+    const now = new Date().toISOString();
+    const result = await this.pool.query(`
+      UPDATE balabase_sessions SET last_seen_at=$1
+      WHERE token_hash=$2 AND expires_at > $1
+      RETURNING user_id,created_at,expires_at,session_id,device_name,user_agent,last_seen_at
+    `, [now,tokenHash]);
+    const row = result.rows[0];
+    if (!row) {
+      await this.pool.query("DELETE FROM balabase_sessions WHERE token_hash=$1 AND expires_at <= $2", [tokenHash,now]);
+      return null;
+    }
+    return {
+      userId:row.user_id,createdAt:row.created_at,expiresAt:row.expires_at,
+      sessionId:row.session_id,deviceName:row.device_name,userAgent:row.user_agent,
+      lastSeenAt:row.last_seen_at,revoked:false
+    };
   }
-  async delete(tokenHash) { await this.ready; const r=await this.pool.query("DELETE FROM balabase_sessions WHERE token_hash=$1",[tokenHash]); return r.rowCount===1; }
-  async deleteAllForUser(userId) { await this.ready; await this.pool.query("DELETE FROM balabase_sessions WHERE user_id=$1",[userId]); return true; }
-  async listForUser(userId) { await this.ready; const r=await this.pool.query("SELECT session_id AS \"sessionId\",device_name AS \"deviceName\",user_agent AS \"userAgent\",created_at AS \"createdAt\",expires_at AS \"expiresAt\",last_seen_at AS \"lastSeenAt\" FROM balabase_sessions WHERE user_id=$1 ORDER BY created_at DESC",[userId]); return r.rows; }
-  async deleteBySessionId(userId,sessionId) { await this.ready; const r=await this.pool.query("DELETE FROM balabase_sessions WHERE user_id=$1 AND session_id=$2",[userId,sessionId]); return r.rowCount===1; }
-  async checkConnection() { await this.ready; await this.pool.query("SELECT 1"); return true; }
+
+  async delete(tokenHash) {
+    await this.ready;
+    validateTokenHash(tokenHash);
+    const result=await this.pool.query("DELETE FROM balabase_sessions WHERE token_hash=$1",[tokenHash]);
+    return result.rowCount===1;
+  }
+
+  async deleteAllForUser(userId) {
+    await this.ready;
+    validateUserId(userId);
+    await this.pool.query("DELETE FROM balabase_sessions WHERE user_id=$1",[userId]);
+    return true;
+  }
+
+  async listForUser(userId) {
+    await this.ready;
+    validateUserId(userId);
+    const result=await this.pool.query(`
+      SELECT session_id AS "sessionId",device_name AS "deviceName",user_agent AS "userAgent",
+      created_at AS "createdAt",expires_at AS "expiresAt",last_seen_at AS "lastSeenAt"
+      FROM balabase_sessions WHERE user_id=$1 AND expires_at > $2 ORDER BY created_at DESC
+    `,[userId,new Date().toISOString()]);
+    return result.rows;
+  }
+
+  async deleteBySessionId(userId,sessionId) {
+    await this.ready;
+    validateUserId(userId);
+    if (typeof sessionId !== "string" || !sessionId.trim()) throw new TypeError("A session ID is required.");
+    const result=await this.pool.query("DELETE FROM balabase_sessions WHERE user_id=$1 AND session_id=$2",[userId,sessionId]);
+    return result.rowCount===1;
+  }
+
+  async checkConnection() {
+    await this.ready;
+    const result=await this.pool.query("SELECT 1 AS connected");
+    return result.rows[0]?.connected === 1 || result.rows[0]?.connected === "1";
+  }
+
+  async close() {}
 }
