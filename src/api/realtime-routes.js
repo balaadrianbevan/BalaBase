@@ -122,6 +122,15 @@ export function createRealtimeRoutes({
       if (verifiedKey) apiKeys.recordUsage?.({ keyId: verifiedKey.keyId, projectId, method, route: url.pathname });
       else await authorizationPolicy.authorizeSubscribe({ securityContext, projectId, topic });
 
+      const lastEventId = request.headers["last-event-id"] ?? null;
+      if (lastEventId !== null &&
+          (typeof lastEventId !== "string" || !/^[0-9a-f-]{36}$/i.test(lastEventId))) {
+        throw new RealtimeRouteError("Last-Event-ID is invalid.", 400, "INVALID_REPLAY_CURSOR");
+      }
+      let replayEvents = [];
+      let replaying = true;
+      const pendingEvents = [];
+      const replayedIds = new Set();
       let closed = false;
       let unsubscribe = () => false;
       const cleanup = () => {
@@ -129,21 +138,41 @@ export function createRealtimeRoutes({
         closed = true; unsubscribe();
         if (!response.writableEnded) response.end();
       };
-      // Acquire capacity before committing SSE headers so overload can return
-      // a normal, machine-readable 503 response.
       unsubscribe = broker.subscribe({
         projectId, topic,
         listener(event) {
           if (closed || response.writableEnded) return;
-          const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+          if (replaying) { pendingEvents.push(event); return; }
+          if (replayedIds.has(event.id)) return;
+          const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
           if (!response.write(frame)) cleanup();
         }
       });
+      try {
+        if (lastEventId) replayEvents = broker.replay({
+          projectId, topic, afterEventId: lastEventId, limit: 500
+        });
+      } catch (error) {
+        unsubscribe();
+        throw error;
+      }
       response.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
         Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
       });
-      response.write("retry: 3000\n: connected\n\n");
+      response.write("retry: 3000\\n: connected\\n\\n");
+      for (const event of replayEvents) {
+        replayedIds.add(event.id);
+        const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+        if (!response.write(frame)) { cleanup(); break; }
+      }
+      replaying = false;
+      for (const event of pendingEvents) {
+        if (closed || response.writableEnded) break;
+        if (replayedIds.has(event.id)) continue;
+        const frame = `id: ${event.id}\\nevent: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`;
+        if (!response.write(frame)) { cleanup(); break; }
+      }
       response.on("close", cleanup);
       request.on?.("aborted", cleanup);
       await new Promise(resolve => { response.once("close", resolve); response.once("finish", resolve); });
@@ -154,9 +183,10 @@ export function createRealtimeRoutes({
       if (error instanceof RealtimeRouteError) status = error.status;
       else if (error instanceof RealtimeAuthorizationError) status = 403;
       else if (error instanceof RealtimeBrokerError) {
-        if (["SUBSCRIBER_LIMIT", "TOPIC_SUBSCRIBER_LIMIT", "BROKER_CLOSED"].includes(error.code)) status = 503;
-        else if (["EVENT_TOO_LARGE"].includes(error.code)) status = 413;
-        else if (["INVALID_REALTIME_KEY", "INVALID_EVENT_TYPE", "INVALID_EVENT_PAYLOAD"].includes(error.code)) status = 400;
+        if (["SUBSCRIBER_LIMIT", "TOPIC_SUBSCRIBER_LIMIT", "BROKER_CLOSED", "EVENT_PERSISTENCE_FAILED", "REPLAY_UNAVAILABLE"].includes(error.code)) status = 503;
+        else if (error.code === "REPLAY_CURSOR_NOT_FOUND") status = 410;
+        else if (error.code === "EVENT_TOO_LARGE") status = 413;
+        else if (["INVALID_REALTIME_KEY", "INVALID_EVENT_TYPE", "INVALID_EVENT_PAYLOAD", "INVALID_REPLAY_CURSOR", "INVALID_REPLAY_LIMIT"].includes(error.code)) status = 400;
       }
       sendJSON(response, status, { success: false, error: status === 500 ? "An internal realtime error occurred." : error.message, code: error.code || "REALTIME_API_ERROR" });
     }

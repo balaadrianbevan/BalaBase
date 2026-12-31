@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SQLiteRealtimeEventStore } from "./sqlite-realtime-event-store.js";
+import { RealtimeEventBroker } from "./realtime-event-broker.js";
+
+test("persists project-scoped events across store and broker restarts", () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-realtime-store-"));
+  const path = join(directory, "events.sqlite");
+  try {
+    let store = new SQLiteRealtimeEventStore(path);
+    const broker = new RealtimeEventBroker({ eventStore: store });
+    const published = broker.publish({ projectId: "project-a", topic: "orders", type: "created", payload: { id: 1 } });
+    broker.close(); store.close();
+    store = new SQLiteRealtimeEventStore(path);
+    const replayBroker = new RealtimeEventBroker({ eventStore: store });
+    assert.deepEqual(replayBroker.replay({ projectId: "project-a", topic: "orders" }).map(event => event.id), [published.event.id]);
+    assert.deepEqual(replayBroker.replay({ projectId: "project-b", topic: "orders" }), []);
+    assert.deepEqual(replayBroker.replay({ projectId: "project-a", topic: "other" }), []);
+    assert.equal(store.getStats().retainedEvents, 1);
+    replayBroker.close(); store.close();
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("replay resumes strictly after a scoped event cursor", () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-realtime-cursor-"));
+  const store = new SQLiteRealtimeEventStore(join(directory, "events.sqlite"));
+  const broker = new RealtimeEventBroker({ eventStore: store });
+  try {
+    const first = broker.publish({ projectId: "p1", topic: "updates", payload: { n: 1 } }).event;
+    const second = broker.publish({ projectId: "p1", topic: "updates", payload: { n: 2 } }).event;
+    broker.publish({ projectId: "p2", topic: "updates", payload: { n: 3 } });
+    assert.deepEqual(broker.replay({ projectId: "p1", topic: "updates", afterEventId: first.id }).map(event => event.id), [second.id]);
+    assert.throws(() => broker.replay({ projectId: "p1", topic: "updates", afterEventId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }), { code: "REPLAY_CURSOR_NOT_FOUND" });
+  } finally { broker.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("persistence failure prevents delivery and acknowledgement", () => {
+  const broker = new RealtimeEventBroker({ eventStore: { append() { throw new Error("disk full"); }, listAfter() { return []; } } });
+  let delivered = 0;
+  broker.subscribe({ projectId: "p1", topic: "updates", listener() { delivered++; } });
+  assert.throws(() => broker.publish({ projectId: "p1", topic: "updates", payload: {} }), { code: "EVENT_PERSISTENCE_FAILED" });
+  assert.equal(delivered, 0);
+  assert.equal(broker.getStats().publishedEvents, 0);
+  broker.close();
+});
