@@ -224,7 +224,7 @@ test("PostgreSQL file metadata rejects invalid values before touching the databa
     { file: { ...valid, id: " " }, code: "INVALID_IDENTIFIER" },
     { file: { ...valid, originalName: "" }, code: "INVALID_FILE_METADATA" },
     { file: { ...valid, originalName: "x".repeat(1025) }, code: "INVALID_FILE_METADATA" },
-    { file: { ...valid, storedName: "bad\\u0000name" }, code: "INVALID_FILE_METADATA" },
+    { file: { ...valid, storedName: "bad" + String.fromCharCode(0) + "name" }, code: "INVALID_FILE_METADATA" },
     { file: { ...valid, contentType: " " }, code: "INVALID_FILE_METADATA" },
     { file: { ...valid, size: 0 }, code: "INVALID_FILE_SIZE" },
     { file: { ...valid, size: Number.MAX_SAFE_INTEGER + 1 }, code: "INVALID_FILE_SIZE" },
