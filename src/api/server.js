@@ -41,7 +41,7 @@ import {
 import {
   BalaBaseAuthRateLimit
 } from "../security/auth-rate-limit.js";
-import { createAuthenticationRateLimiter } from "../security/authentication-rate-limiter-runtime.js";
+import { createAuthenticationRateLimiter, selectAuthenticationRateLimitPool } from "../security/authentication-rate-limiter-runtime.js";
 import { loadPostgreSQLRateLimitPool } from "./postgresql-rate-limit-pool.js";
 import { loadEmailDeliveryProvider } from "./email-delivery-provider.js";
 import { loadPhoneVerificationProvider } from "./phone-verification-provider.js";
@@ -446,9 +446,16 @@ const postgresRateLimitPool = await loadPostgreSQLRateLimitPool({
   connectionString: process.env.BALABASE_POSTGRES_RATE_LIMIT_URL
 });
 
+const authenticationRateLimitPool = selectAuthenticationRateLimitPool({
+  dedicatedPool: postgresRateLimitPool,
+  authenticationPool: authDatabasePool
+});
+
 const authenticationRateLimitRuntime = await createAuthenticationRateLimiter({
-  postgresPool: postgresRateLimitPool,
+  postgresPool: authenticationRateLimitPool,
   sqliteDatabasePath: AUTH_RATE_LIMIT_DATABASE_PATH,
+  // The dedicated pool is owned by this subsystem; the auth pool is shared
+  // and is closed by the authentication database lifecycle.
   closePostgresPool: Boolean(postgresRateLimitPool)
 });
 
@@ -1431,6 +1438,7 @@ process.on(
 function getRuntimeProviderInventory(databaseBackupStatus = null, databaseBackupHealth = null) {
   return buildRuntimeProviderInventory({
     authenticationSystem,
+    authenticationRateLimitRuntime,
     databaseRuntime,
     rawFileStorage,
     fileStorageQuota,
