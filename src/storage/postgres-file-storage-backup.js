@@ -129,19 +129,34 @@ export class PostgresFileStorageBackupService {
     validateSnapshot(snapshot,expectedSha256);
     if(snapshot.sourceSchema!==this.schemaName)
       throw new Error("PostgreSQL file storage snapshot source schema does not match the configured provider.");
+
     const target=identifier(targetSchemaName);
-    await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${target}`);
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:targetSchemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:targetSchemaName});
-    await metadata.ensureSchema();await quota.ensureSchema();
-    const client=await this.pool.connect();
-    let began=false,releaseError;
-    try{
-      await client.query("BEGIN");began=true;
+    let schemaCreated=false;
+    let client=null;
+    let began=false;
+    let releaseError;
+
+    try {
+      // CREATE SCHEMA without IF NOT EXISTS is deliberate: a restore must
+      // never adopt, truncate, or later clean up a schema it did not create.
+      await this.pool.query(`CREATE SCHEMA ${target}`);
+      schemaCreated=true;
+      await metadata.ensureSchema();
+      await quota.ensureSchema();
+
+      client=await this.pool.connect();
+      await client.query("BEGIN");
+      began=true;
+
       for(const name of Object.keys(TABLES)){
-        const count=(await client.query(`SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`)).rows[0].count;
-        if(Number(count)!==0) throw new Error("Restore target schema is not empty: "+name);
+        const count=(await client.query(
+          `SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`
+        )).rows[0].count;
+        if(BigInt(count)!==0n) throw new Error("Restore target schema is not empty: "+name);
       }
+
       for(const {name,rows} of snapshot.tables){
         const columns=TABLES[name];
         for(const row of rows){
@@ -151,21 +166,57 @@ export class PostgresFileStorageBackupService {
             (${columns.map(identifier).join(",")}) VALUES(${placeholders})`,values);
         }
       }
-      for(const [name,columns] of Object.entries(TABLES)){
+
+      for(const [name] of Object.entries(TABLES)){
         const expected=snapshot.tables.find(table=>table.name===name).rows.length;
-        const actual=Number((await client.query(`SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`)).rows[0].count);
-        if(actual!==expected) throw new Error("Restored PostgreSQL table row count mismatch: "+name);
+        const actual=(await client.query(
+          `SELECT COUNT(*)::bigint AS count FROM ${target}.${identifier(name)}`
+        )).rows[0].count;
+        if(BigInt(actual)!==BigInt(expected))
+          throw new Error("Restored PostgreSQL table row count mismatch: "+name);
       }
-      await client.query("COMMIT");began=false;
-      return {success:true,sourceSchema:this.schemaName,targetSchema:targetSchemaName,
+
+      await client.query("COMMIT");
+      began=false;
+      client.release();
+      client=null;
+
+      return {
+        success:true,sourceSchema:this.schemaName,targetSchema:targetSchemaName,
         snapshotId:snapshot.snapshotId,sha256:expectedSha256,
-        restoredTables:Object.fromEntries(snapshot.tables.map(table=>[table.name,table.rows.length]))};
-    }catch(error){
-      if(began){
-        try{await client.query("ROLLBACK");}
-        catch(rollbackError){releaseError=rollbackError;throw new AggregateError([error,rollbackError],"PostgreSQL restore and rollback both failed.");}
-      }else releaseError=error;
-      throw error;
-    }finally{client.release(releaseError);}
+        restoredTables:Object.fromEntries(snapshot.tables.map(table=>[table.name,table.rows.length]))
+      };
+    } catch(error) {
+      let failure=error;
+      if(client){
+        if(began){
+          try { await client.query("ROLLBACK"); }
+          catch(rollbackError){
+            releaseError=rollbackError;
+            failure=new AggregateError([failure,rollbackError],
+              "PostgreSQL restore and rollback both failed.");
+          }
+        }
+        try { client.release(releaseError); }
+        catch(releaseFailure){
+          failure=new AggregateError([failure,releaseFailure],
+            "PostgreSQL restore failed and its connection could not be released cleanly.");
+        }
+        client=null;
+      }
+
+      if(schemaCreated){
+        try {
+          // The schema was created exclusively by this invocation. Remove
+          // partial DDL/data after a failed restore; never touch pre-existing
+          // schemas (CREATE SCHEMA above would have failed before this flag).
+          await this.pool.query(`DROP SCHEMA ${target} CASCADE`);
+        } catch(cleanupError) {
+          failure=new AggregateError([failure,cleanupError],
+            "PostgreSQL restore failed and its isolated target schema could not be cleaned up.");
+        }
+      }
+      throw failure;
+    }
   }
 }
