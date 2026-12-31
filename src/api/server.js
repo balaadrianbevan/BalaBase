@@ -28,6 +28,7 @@ import { resolve, join } from "node:path";
 import { ServiceHealthRegistry } from "../operations/service-health-registry.js";
 import { registerPlatformReadinessChecks } from "../operations/platform-readiness.js";
 import { RequestMetricsRegistry } from "../operations/request-metrics-registry.js";
+import { buildRuntimeProviderInventory } from "../operations/runtime-provider-inventory.js";
 import { createPrometheusMetricsHandler } from "../operations/prometheus-metrics-handler.js";
 import { resolveVersionedApiRequest } from "./versioned-api-router.js";
 import process from "node:process";
@@ -989,6 +990,7 @@ const server = createServer(
                 ? { commitSha: deploymentCommitSha.toLowerCase() }
                 : null,
               persistence: persistentStorageAssessment,
+              runtime: getRuntimeProviderInventory(),
               databaseBackups: {
                 ...databaseBackupRuntime.getStatus(),
                 connection: databaseBackupStatus,
@@ -1426,6 +1428,29 @@ process.on(
   () => shutdown("SIGINT")
 );
 
+function getRuntimeProviderInventory() {
+  return buildRuntimeProviderInventory({
+    authenticationSystem,
+    databaseRuntime,
+    rawFileStorage,
+    fileStorageQuota,
+    databaseBackupRuntime,
+    databaseBackupStatus: databaseBackupRuntime.getStatus(),
+    databaseBackupHealth: databaseBackupRuntime.inspectBackupHealth
+      ? undefined
+      : undefined,
+    persistentStorageAssessment,
+    realtimeBroker,
+    realtimeEventStore,
+    aiProviderRegistry,
+    functionJobQueue,
+    requestMetrics,
+    securityAuditAnchorStore,
+    deploymentCommitSha,
+    hostingProvider: process.env.RENDER ? "render" : "self-hosted"
+  });
+}
+
 // START SERVER
 
 server.listen(PORT, HOST, () => {
@@ -1436,9 +1461,10 @@ server.listen(PORT, HOST, () => {
   console.log(`Host: ${HOST}`);
   console.log(`Port: ${PORT}`);
 
-  console.log("Authentication: Independent SQLite");
-  console.log("Sessions: Independent SQLite");
-  console.log("Projects: Independent SQLite");
+  const runtimeInventory = getRuntimeProviderInventory();
+  console.log(`Authentication users: ${runtimeInventory.authentication.users}`);
+  console.log(`Authentication sessions: ${runtimeInventory.authentication.sessions}`);
+  console.log(`Projects: ${runtimeInventory.projects.store}`);
 
   console.log(
     `Database: BalaBase Core + ${databaseRuntime.providerType}`
