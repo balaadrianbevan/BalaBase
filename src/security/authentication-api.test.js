@@ -173,7 +173,8 @@ async function runTests() {
     },
 
     userStore: {
-      getUserById(id) {
+      async getUserById(id) {
+        await Promise.resolve();
         if (id !== user.id) return null;
         return registeredUser;
       }
