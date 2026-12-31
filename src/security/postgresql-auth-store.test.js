@@ -60,7 +60,9 @@ test("PostgreSQL session store waits for user schema and stores only hashed toke
   const userReady=Promise.resolve().then(()=>{userSchemaReady=true;});
   const store=new PostgreSQLSessionStore(pool,userReady);
   const tokenHash="a".repeat(64);
-  await store.create(tokenHash,{userId:"user-1",sessionId:"11111111-1111-4111-8111-111111111111",createdAt:"2026-12-31T00:00:00.000Z",expiresAt:"2026-12-31T00:15:00.000Z",deviceName:"test",userAgent:"test"});
+  const createdAt = new Date(Date.now() - 1000).toISOString();
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  await store.create(tokenHash,{userId:"user-1",sessionId:"11111111-1111-4111-8111-111111111111",createdAt,expiresAt,deviceName:"test",userAgent:"test"});
   const session=await store.get(tokenHash);
   assert.equal(userSchemaReady,true);
   assert.equal(session.userId,"user-1");
