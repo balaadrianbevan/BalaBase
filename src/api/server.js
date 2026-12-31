@@ -937,7 +937,8 @@ const server = createServer(
             migrationConnectionStatus,
             auditAnchorStatus,
             databaseBackupStatus,
-            databaseBackupHealth
+            databaseBackupHealth,
+            remoteRestoreStatus
           ] = await Promise.all([
             authenticationSystem.checkConnection(),
             database.checkConnection(),
@@ -950,7 +951,8 @@ const server = createServer(
               ? securityAuditAnchorRuntime.check()
               : Promise.resolve(null),
             databaseBackupRuntime.checkConnection(),
-            databaseBackupRuntime.inspectBackupHealth()
+            databaseBackupRuntime.inspectBackupHealth(),
+            restoreServerRegistration.health()
           ]);
 
           const fileStatus =
@@ -996,7 +998,8 @@ const server = createServer(
             }
           );
           const readiness = await readinessRegistry.inspect();
-          const healthy = readiness.healthy;
+          const healthy = readiness.healthy &&
+            (!remoteRestoreEnabled || remoteRestoreStatus?.healthy === true);
 
           sendJSON(
             response,
@@ -1017,6 +1020,10 @@ const server = createServer(
                 ...databaseBackupRuntime.getStatus(),
                 connection: databaseBackupStatus,
                 health: databaseBackupHealth
+              },
+              remoteRestore: {
+                enabled: remoteRestoreEnabled,
+                health: remoteRestoreStatus
               },
 
               databases: {
