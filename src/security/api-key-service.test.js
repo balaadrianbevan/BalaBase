@@ -29,7 +29,29 @@ try {
   assert.match(created.token, /^bb_live_/);
   assert.equal(created.key.name, "test key");
   assert.equal(store.getByPrefix(created.key.tokenPrefix).token_hash.includes(created.token), false);
+  assert.equal(created.token.length, 51);
   assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:read" }).projectId, project.id);
+
+  const originalGetByPrefix = store.getByPrefix.bind(store);
+  let malformedTokenLookups = 0;
+  store.getByPrefix = prefix => {
+    malformedTokenLookups += 1;
+    return originalGetByPrefix(prefix);
+  };
+  for (const malformed of [
+    "bb_live_",
+    "bb_live_" + "A".repeat(42),
+    "bb_live_" + "A".repeat(44),
+    "bb_live_" + "A".repeat(42) + "!",
+    "bb_live_" + "A".repeat(100000)
+  ]) {
+    assert.equal(service.verify(malformed, {
+      projectId: project.id, requiredScope: "database:read"
+    }), null);
+  }
+  assert.equal(malformedTokenLookups, 0,
+    "malformed or oversized credentials must be rejected before storage lookup");
+  store.getByPrefix = originalGetByPrefix;
   assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:write" }), null);
   for (const scope of ["functions:read", "functions:invoke", "ai:use"]) {
     assert.ok(service.verify(created.token, { projectId: project.id, requiredScope: scope }));
