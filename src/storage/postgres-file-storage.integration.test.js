@@ -125,8 +125,22 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       originalName:"snapshot.txt",storedName:`${randomUUID()}.bin`,
       contentType:"text/plain",size:12,createdAt:new Date().toISOString()
     });
+    const snapshotTransactionStatements=[];
+    const backupPool={
+      query:(...args)=>pool.query(...args),
+      connect:async()=>{
+        const client=await pool.connect();
+        return {
+          query:(...args)=>{
+            snapshotTransactionStatements.push(args[0]);
+            return client.query(...args);
+          },
+          release:error=>client.release(error)
+        };
+      }
+    };
     const backupService=new PostgresFileStorageBackupService({
-      pool,schemaName,
+      pool:backupPool,schemaName,
       objectStorage:{
         async putObject({key,body}) { this.key=key;this.bytes=Buffer.from(body);return {etag:"test-etag"}; },
         async getObject({key}) { assert.equal(key,this.key);return {body:this.bytes,sha256:requireDigest(this.bytes)}; }
@@ -135,6 +149,10 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     const snapshot=await backupService.createSnapshot();
     assert.equal(snapshot.success,true);
     assert.equal(snapshot.snapshot.tables.length,5);
+    assert.equal(snapshotTransactionStatements[0],
+      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    assert.equal(snapshotTransactionStatements.at(-1),"COMMIT");
+    assert.equal(snapshotTransactionStatements.filter(sql=>sql==="COMMIT").length,1);
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
     assert.equal(uploadedSnapshot.verified,true);
     const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;
