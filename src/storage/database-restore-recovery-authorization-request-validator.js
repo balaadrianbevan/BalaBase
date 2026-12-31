@@ -33,7 +33,7 @@ export class DatabaseRestoreRecoveryAuthorizationRequestValidator {
       request.action === "platform.database.restore";
 
     if (isPlatformRestore) {
-      if (request.projectId !== null) {
+      if (request.projectId !== null && request.projectId !== undefined) {
         reasons.push("platform-restore-must-have-null-project-scope");
       }
       if (request.confirmation !== "RESTORE_ALL_DATABASES") {
