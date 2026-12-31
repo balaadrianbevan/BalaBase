@@ -167,3 +167,37 @@ test("rejects malformed Last-Event-ID before opening an SSE stream", async () =>
   await handler(req, response);
   assert.equal(response.statusCode, 400);
 });
+
+
+test("queues SSE frames during temporary response backpressure and resumes on drain", async () => {
+  const response = createResponse();
+  const attempted = [];
+  let blockFirstWrite = true;
+  response.write = function (chunk) {
+    attempted.push(chunk);
+    if (blockFirstWrite) { blockFirstWrite = false; return false; }
+    this.chunks.push(chunk);
+    return true;
+  };
+  const req = request("/api/realtime/projects/p1/events?topic=backpressure");
+  const pending = handler(req, response);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(response.statusCode, 200);
+  assert.equal(attempted.length, 1);
+  assert.equal(response.writableEnded, false);
+
+  broker.publish({
+    projectId: "p1", topic: "backpressure", type: "queued",
+    payload: { deliveredAfterDrain: true }
+  });
+  assert.equal(attempted.length, 1);
+  assert.equal(response.writableEnded, false);
+
+  response.emit("drain");
+  assert.equal(attempted.length, 3);
+  assert.ok(response.chunks.some(chunk => String(chunk).includes("event: queued")));
+  assert.equal(response.writableEnded, false);
+
+  response.emit("close");
+  await pending;
+});
