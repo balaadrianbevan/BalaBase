@@ -69,3 +69,17 @@ test("PostgreSQL session store waits for user schema and stores only hashed toke
   assert.equal(insert.values[0],tokenHash);
   assert.ok(!insert.values.includes("raw-session-token"));
 });
+
+test("PostgreSQL session store rejects malformed token hashes and does not return expired sessions", async () => {
+  const pool=fakePool(), store=new PostgreSQLSessionStore(pool);
+  await assert.rejects(store.get("not-a-sha256-hash"), /Invalid session token hash/);
+  pool.sessions.set("c".repeat(64), {
+    user_id:"user-expired",
+    created_at:"2026-12-30T00:00:00.000Z",
+    expires_at:"2026-12-30T00:01:00.000Z",
+    session_id:"22222222-2222-4222-8222-222222222222",
+    device_name:null,user_agent:null,last_seen_at:"2026-12-30T00:00:00.000Z"
+  });
+  assert.equal(await store.get("c".repeat(64)), null);
+  assert.equal(pool.sessions.has("c".repeat(64)), false);
+});
