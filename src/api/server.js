@@ -956,7 +956,7 @@ const server = createServer(
           ]);
 
           const fileStatus =
-            fileStorage.checkConnection();
+            await fileStorage.checkConnection();
 
           const quotaStatus =
             fileStorageQuota.checkConnection();

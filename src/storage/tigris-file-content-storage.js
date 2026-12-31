@@ -72,12 +72,37 @@ export class TigrisFileContentStorage {
     return { success: true, key };
   }
 
-  checkConnection() {
-    return {
-      connected: true,
-      provider: "Tigris S3-compatible object storage",
-      prefix: this.prefix,
-      verification: "per-object-sha256"
-    };
+  async checkConnection() {
+    if (typeof this.objectStorage.listObjects !== "function") {
+      return {
+        connected: false,
+        provider: "Tigris S3-compatible object storage",
+        prefix: this.prefix,
+        reason: "remote-list-probe-unavailable"
+      };
+    }
+
+    try {
+      await this.objectStorage.listObjects({
+        prefix: this.prefix + "/",
+        maxKeys: 1
+      });
+      return {
+        connected: true,
+        provider: "Tigris S3-compatible object storage",
+        prefix: this.prefix,
+        verification: "authenticated-list-probe-and-per-object-sha256"
+      };
+    } catch (error) {
+      return {
+        connected: false,
+        provider: "Tigris S3-compatible object storage",
+        prefix: this.prefix,
+        reason: typeof error?.code === "string" &&
+          /^[A-Z0-9_]{1,64}$/.test(error.code)
+          ? error.code
+          : "remote-storage-probe-failed"
+      };
+    }
   }
 }

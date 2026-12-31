@@ -26,6 +26,10 @@ test("uploads, downloads, verifies, and deletes remote file bytes", async () => 
       calls.push(["delete", key]);
       objects.delete(key);
       return { success: true, key };
+    },
+    async listObjects({ prefix, maxKeys }) {
+      calls.push(["list", prefix, maxKeys]);
+      return { objects: [], isTruncated: false, nextContinuationToken: null };
     }
   };
   const storage = new TigrisFileContentStorage({ objectStorage, prefix: "balabase/files" });
@@ -34,6 +38,10 @@ test("uploads, downloads, verifies, and deletes remote file bytes", async () => 
   assert.deepEqual(await storage.getObject({ storedName }), bytes);
   assert.equal((await storage.deleteObject({ storedName })).success, true);
   assert.deepEqual(calls.map(call => call[0]), ["put", "get", "delete"]);
+  const health = await storage.checkConnection();
+  assert.equal(health.connected, true);
+  assert.equal(health.verification, "authenticated-list-probe-and-per-object-sha256");
+  assert.deepEqual(calls.at(-1), ["list", "balabase/files/", 1]);
 });
 
 test("rejects unsafe stored names and prefixes before remote calls", async () => {
@@ -69,4 +77,37 @@ test("rejects upload acknowledgements that do not match the uploaded bytes", asy
     }
   });
   await assert.rejects(storage.putObject({ storedName, body: bytes }), /acknowledgement/);
+});
+
+
+test("reports remote storage unavailable when the authenticated probe fails", async () => {
+  const storage = new TigrisFileContentStorage({
+    objectStorage: {
+      async putObject() { return {}; },
+      async getObject() { return {}; },
+      async deleteObject() { return {}; },
+      async listObjects() {
+        const error = new Error("private provider response");
+        error.code = "TIGRIS_AUTHORIZATION_ERROR";
+        throw error;
+      }
+    }
+  });
+  const health = await storage.checkConnection();
+  assert.equal(health.connected, false);
+  assert.equal(health.reason, "TIGRIS_AUTHORIZATION_ERROR");
+  assert.equal(JSON.stringify(health).includes("private provider response"), false);
+});
+
+test("fails closed when remote storage has no health-probe capability", async () => {
+  const storage = new TigrisFileContentStorage({
+    objectStorage: {
+      async putObject() { return {}; },
+      async getObject() { return {}; },
+      async deleteObject() { return {}; }
+    }
+  });
+  const health = await storage.checkConnection();
+  assert.equal(health.connected, false);
+  assert.equal(health.reason, "remote-list-probe-unavailable");
 });
