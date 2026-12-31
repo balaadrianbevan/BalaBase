@@ -1,13 +1,14 @@
 import { SessionStore } from "./session-store.js";
 
 export class PostgreSQLSessionStore extends SessionStore {
-  constructor(pool) {
+  constructor(pool, userStoreReady = Promise.resolve()) {
     super();
     if (!pool || typeof pool.query !== "function") throw new TypeError("A PostgreSQL query pool is required.");
     this.pool = pool;
-    this.ready = this.initialize();
+    this.ready = this.initialize(userStoreReady);
   }
-  async initialize() {
+  async initialize(userStoreReady) {
+    await userStoreReady;
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS balabase_sessions (
         token_hash CHAR(64) PRIMARY KEY,
