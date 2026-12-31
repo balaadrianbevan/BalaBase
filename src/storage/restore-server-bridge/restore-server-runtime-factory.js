@@ -51,6 +51,7 @@ function cookieValue(request, name) {
 function httpError(message, status, code) {
   const error = new Error(message);
   error.status = status;
+  error.statusCode = status;
   error.code = code;
   return error;
 }
