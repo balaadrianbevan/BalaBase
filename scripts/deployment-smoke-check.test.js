@@ -115,8 +115,11 @@ test("API boundary smoke check fails closed if any protected service is public",
   let requests = 0;
   await assert.rejects(runApiBoundarySmokeCheck("https://balabase-staging.onrender.com", async () => {
     requests += 1;
-    return new Response(JSON.stringify({ success: true }), {
-      status: requests === 6 ? 200 : 401,
+    const isPublic = requests === 6;
+    return new Response(JSON.stringify(isPublic
+      ? { success: true }
+      : { success: false, error: "Authentication required." }), {
+      status: isPublic ? 200 : 401,
       headers: { "content-type": "application/json" }
     });
   }), /BalaAI usage API returned HTTP 200 without a session; expected 401/);
