@@ -120,6 +120,13 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     await quota.setOwnerQuota({ownerId:"owner-a",maxBytes:200,maxFiles:5});
     assert.equal((await quota.getOwnerQuota("owner-a")).maxBytes,200);
 
+    await pool.query(`INSERT INTO "${schemaName}"."project_file_usage"
+      (owner_id,project_id,used_bytes,reserved_bytes,used_files,reserved_files,updated_at)
+      VALUES($1,$2,$3,$4,0,0,NOW())`,
+      ["overflow-owner","overflow-project",String(Number.MAX_SAFE_INTEGER),"1"]);
+    await assert.rejects(()=>quota.getOwnerUsage("overflow-owner"), error=>error.code==="USAGE_COUNTER_OVERFLOW");
+    await assert.rejects(()=>quota.reserveUpload({ownerId:"overflow-owner",projectId:"new-project",size:1}), error=>error.code==="USAGE_COUNTER_OVERFLOW");
+
     await metadata.insertFile({
       id:randomUUID(),ownerId:"snapshot-owner",projectId:"snapshot-project",
       originalName:"snapshot.txt",storedName:`${randomUUID()}.bin`,
