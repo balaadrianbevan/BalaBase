@@ -20,6 +20,7 @@ try {
   await service.requestVerification("+256700000000");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].code.length, 6);
+  await assert.rejects(() => service.requestVerification(user.phoneNumber), { code: "PHONE_VERIFICATION_RATE_LIMITED" });
   assert.equal(Object.hasOwn(await service.requestVerification("+256700000001"), "code"), false);
   assert.throws(() => store.create({ userId: "user-1", codeHash: "x", now, expiresAt: now + 1 }));
   assert.throws(() => service.normalizePhoneNumber("bad"), { code: "INVALID_PHONE_NUMBER" });
@@ -32,6 +33,15 @@ try {
   assert.equal(result.success, true);
   assert.equal(user.phoneVerified, true);
   await assert.rejects(() => service.verifyPhoneNumber(user.phoneNumber, good), { code: "INVALID_OR_EXPIRED_PHONE_VERIFICATION" });
+  user.phoneVerified = false;
+  now += 60_001;
+  await service.requestVerification(user.phoneNumber);
+  const lockedCode = sent.at(-1).code;
+  const wrongCode = lockedCode === "000000" ? "000001" : "000000";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await assert.rejects(() => service.verifyPhoneNumber(user.phoneNumber, wrongCode), { code: "INVALID_OR_EXPIRED_PHONE_VERIFICATION" });
+  }
+  await assert.rejects(() => service.verifyPhoneNumber(user.phoneNumber, lockedCode), { code: "INVALID_OR_EXPIRED_PHONE_VERIFICATION" });
   assert.equal(store.checkConnection(), true);
   console.log("PHONE VERIFICATION TESTS: passed");
 } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
