@@ -74,7 +74,7 @@ export class DatabaseRestoreRecoveryAuthorizationLifecycle {
         expected
       );
 
-      if (verified !== true) {
+      if (verified !== true && verified?.authorized !== true) {
         throw new Error("Authorization verification failed.");
       }
 
