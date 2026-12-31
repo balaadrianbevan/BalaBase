@@ -31,19 +31,19 @@ export class PostgreSQLUserStore {
   normalizeEmail(email) {
     if (typeof email !== "string") throw Object.assign(new Error("A valid email address is required."), { code: "INVALID_EMAIL" });
     const value = email.trim().toLowerCase();
-    if (value.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value)) throw Object.assign(new Error("A valid email address is required."), { code: "INVALID_EMAIL" });
+    if (value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw Object.assign(new Error("A valid email address is required."), { code: "INVALID_EMAIL" });
     return value;
   }
 
   normalizePhoneNumber(phone) {
     if (typeof phone !== "string" || phone.length > 40) throw Object.assign(new Error("Use international E.164 format with a country code."), { code: "INVALID_PHONE_NUMBER" });
-    const value = phone.trim().replace(/[\\s().-]/g, "");
-    if (!/^\\+[1-9]\\d{7,14}$/.test(value)) throw Object.assign(new Error("Use international E.164 format with a country code."), { code: "INVALID_PHONE_NUMBER" });
+    const value = phone.trim().replace(/[\s().-]/g, "");
+    if (!/^\+[1-9]\d{7,14}$/.test(value)) throw Object.assign(new Error("Use international E.164 format with a country code."), { code: "INVALID_PHONE_NUMBER" });
     return value;
   }
 
   validatePasswordHash(hash) {
-    if (typeof hash !== "string" || !/^balabase-scrypt-v1\\$[a-f0-9]{32}\\$[a-f0-9]{128}$/.test(hash)) throw Object.assign(new Error("A valid BalaBase password hash is required."), { code: "INVALID_PASSWORD_HASH" });
+    if (typeof hash !== "string" || !/^balabase-scrypt-v1\$[a-f0-9]{32}\$[a-f0-9]{128}$/.test(hash)) throw Object.assign(new Error("A valid BalaBase password hash is required."), { code: "INVALID_PASSWORD_HASH" });
   }
 
   publicUser(row) {
