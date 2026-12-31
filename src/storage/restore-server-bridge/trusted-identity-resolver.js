@@ -34,8 +34,9 @@ export class TrustedIdentityResolver {
 
     const allowed = await this.authorizeProject({
       principalId: identity.principalId,
+      securityContext: identity.securityContext,
       projectId,
-      action: "database:restore"
+      action: "database.restore"
     });
 
     if (allowed !== true) {
