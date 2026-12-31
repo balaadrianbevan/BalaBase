@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#101827">
 <title>BalaBase | Developer Platform</title>
+<script>
+// GitHub Pages is a static host. Send visitors to the same-origin BalaBase
+// dashboard/API host so secure HttpOnly session cookies remain first-party.
+if (window.location.hostname === "balaadrianbevan.github.io") {
+  window.location.replace("https://balabase-staging.onrender.com/");
+}
+</script>
 <style>
 :root {--bg:#101827;--panel:#182538;--panel2:#202f43;--blue:#397fd1;--blue2:#5799ed;--text:#edf3fc;--muted:#9aabc0;--border:#2d4058;--green:#42c58a}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}button,input{font:inherit}button{cursor:pointer}.hidden{display:none!important}
