@@ -13,3 +13,12 @@ test("dashboard API requests remain relative and send session cookies", () => {
   assert.ok(html.includes("const apiUrl = path => path;"));
   assert.ok(html.includes('credentials:"include"') || html.includes('credentials:"include"'));
 });
+
+test("sign-in screen exposes explicit email and phone registration modes", () => {
+  assert.ok(html.includes('id="emailModeButton"'));
+  assert.ok(html.includes('id="phoneModeButton"'));
+  assert.ok(html.includes('aria-label="Choose email or phone registration"'));
+  assert.ok(html.includes('Phone account registration selected.'));
+  assert.ok(html.includes('identityMode==="phone"?{phoneNumber:identity}:{email:identity}'));
+  assert.ok(html.includes('identityInput.type=phone?"tel":"email"'));
+});
