@@ -7,6 +7,7 @@
 import { RealtimeAuthorizationError } from "../realtime/realtime-authorization-policy.js";
 import { RealtimeBrokerError } from "../realtime/realtime-event-broker.js";
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_PENDING_SSE_FRAMES = 1000;
 class RealtimeRouteError extends Error {
   constructor(message, status = 400, code = "REALTIME_API_ERROR") {
     super(message); this.name = "RealtimeRouteError"; this.status = status; this.code = code;
@@ -132,11 +133,38 @@ export function createRealtimeRoutes({
       const pendingEvents = [];
       const replayedIds = new Set();
       let closed = false;
+      let writing = false;
+      const pendingFrames = [];
       let unsubscribe = () => false;
       const cleanup = () => {
         if (closed) return;
-        closed = true; unsubscribe();
+        closed = true;
+        pendingFrames.length = 0;
+        unsubscribe();
         if (!response.writableEnded) response.end();
+      };
+      const flushFrames = () => {
+        if (closed || writing || response.writableEnded) return;
+        writing = true;
+        while (pendingFrames.length > 0) {
+          const frame = pendingFrames.shift();
+          if (!response.write(frame)) {
+            writing = false;
+            response.once("drain", flushFrames);
+            return;
+          }
+        }
+        writing = false;
+      };
+      const enqueueFrame = frame => {
+        if (closed || response.writableEnded) return false;
+        if (pendingFrames.length >= MAX_PENDING_SSE_FRAMES) {
+          cleanup();
+          return false;
+        }
+        pendingFrames.push(frame);
+        flushFrames();
+        return !closed;
       };
       unsubscribe = broker.subscribe({
         projectId, topic,
@@ -145,7 +173,7 @@ export function createRealtimeRoutes({
           if (replaying) { pendingEvents.push(event); return; }
           if (replayedIds.has(event.id)) return;
           const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-          if (!response.write(frame)) cleanup();
+          enqueueFrame(frame);
         }
       });
       try {
@@ -166,18 +194,18 @@ export function createRealtimeRoutes({
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-store",
         Connection: "keep-alive", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"
       });
-      response.write("retry: 3000\n: connected\n\n");
+      enqueueFrame("retry: 3000\n: connected\n\n");
       for (const event of replayEvents) {
         replayedIds.add(event.id);
         const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-        if (!response.write(frame)) { cleanup(); break; }
+        if (!enqueueFrame(frame)) break;
       }
       replaying = false;
       for (const event of pendingEvents) {
         if (closed || response.writableEnded) break;
         if (replayedIds.has(event.id)) continue;
         const frame = `id: ${event.id}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-        if (!response.write(frame)) { cleanup(); break; }
+        if (!enqueueFrame(frame)) break;
       }
       await streamFinished;
       cleanup();
