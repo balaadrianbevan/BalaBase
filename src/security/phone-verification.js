@@ -1,6 +1,6 @@
 /* BalaBase phone ownership verification: hashed, expiring, single-use OTPs. */
 import { DatabaseSync } from "node:sqlite";
-import { randomInt, createHash } from "node:crypto";
+import { randomInt, createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync, chmodSync } from "node:fs";
 import path from "node:path";
 
@@ -62,6 +62,10 @@ export class SQLitePhoneVerificationStore {
     } catch (error) { try { this.db.exec("ROLLBACK"); } catch {} throw error; }
   }
   consume(userId, codeHash, now) {
+    if (typeof userId !== "string" || !userId.trim() || userId.length > 256 ||
+        !/^[a-f0-9]{64}$/.test(codeHash) || !Number.isSafeInteger(now)) {
+      throw new TypeError("Invalid phone-verification lookup.");
+    }
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const row = this.db.prepare("SELECT code_hash,expires_at,attempts FROM phone_verification_challenges WHERE user_id = ?").get(userId);
@@ -69,7 +73,8 @@ export class SQLitePhoneVerificationStore {
         this.db.prepare("DELETE FROM phone_verification_challenges WHERE user_id = ?").run(userId);
         this.db.exec("COMMIT"); return false;
       }
-      if (row.code_hash !== codeHash) {
+      const matches = timingSafeEqual(Buffer.from(row.code_hash, "hex"), Buffer.from(codeHash, "hex"));
+      if (!matches) {
         if (row.attempts + 1 >= MAX_ATTEMPTS) this.db.prepare("DELETE FROM phone_verification_challenges WHERE user_id = ?").run(userId);
         else this.db.prepare("UPDATE phone_verification_challenges SET attempts = attempts + 1 WHERE user_id = ?").run(userId);
         this.db.exec("COMMIT"); return false;
