@@ -21,7 +21,7 @@ export class TrustedIdentityResolver {
     this.resolveResourceId = options.resolveResourceId;
   }
 
-  async resolve(request, projectId) {
+  async resolve(request, projectId, restoreRequest) {
     const identity = await this.authenticate(request);
 
     if (
@@ -44,7 +44,8 @@ export class TrustedIdentityResolver {
 
     const resourceId = await this.resolveResourceId({
       request,
-      projectId
+      projectId,
+      restoreRequest
     });
 
     if (
