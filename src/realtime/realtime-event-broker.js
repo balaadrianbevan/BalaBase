@@ -46,6 +46,12 @@ export class RealtimeEventBroker {
         throw new RealtimeBrokerError(`Invalid ${name} limit.`, "INVALID_BROKER_LIMIT");
       }
     }
+    this.eventStore = options.eventStore ?? null;
+    if (this.eventStore !== null &&
+        (typeof this.eventStore.append !== "function" ||
+         typeof this.eventStore.listAfter !== "function")) {
+      throw new RealtimeBrokerError("Realtime event store must implement append and listAfter.", "INVALID_EVENT_STORE");
+    }
     this.topics = new Map();
     this.subscriberCount = 0;
     this.publishedEvents = 0;
@@ -113,6 +119,10 @@ export class RealtimeEventBroker {
       payload: immutablePayload,
       createdAt: Date.now()
     });
+    if (this.eventStore) {
+      try { this.eventStore.append(event); }
+      catch { throw new RealtimeBrokerError("Realtime event could not be persisted.", "EVENT_PERSISTENCE_FAILED"); }
+    }
     this.publishedEvents++;
     const listeners = this.topics.get(this.topicKey(projectId, topic));
     let delivered = 0;
@@ -140,6 +150,29 @@ export class RealtimeEventBroker {
     return Object.freeze({ event, delivered, failed });
   }
 
+  replay({ projectId, topic, afterEventId = null, limit = 500 } = {}) {
+    this.assertOpen();
+    this.validateKey(projectId, topic);
+    if (afterEventId !== null &&
+        (typeof afterEventId !== "string" || !/^[0-9a-f-]{36}$/i.test(afterEventId))) {
+      throw new RealtimeBrokerError("Realtime replay cursor is invalid.", "INVALID_REPLAY_CURSOR");
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+      throw new RealtimeBrokerError("Realtime replay limit is invalid.", "INVALID_REPLAY_LIMIT");
+    }
+    if (!this.eventStore) return [];
+    try {
+      return this.eventStore.listAfter({ projectId, topic, afterEventId, limit }).map(event =>
+        Object.freeze({ ...event, payload: freezeJson(event.payload) })
+      );
+    } catch (error) {
+      if (error?.code === "REPLAY_CURSOR_NOT_FOUND") {
+        throw new RealtimeBrokerError("Realtime replay cursor is no longer available.", "REPLAY_CURSOR_NOT_FOUND");
+      }
+      throw new RealtimeBrokerError("Realtime event replay is unavailable.", "REPLAY_UNAVAILABLE");
+    }
+  }
+
   getStats() {
     return Object.freeze({
       closed: this.closed,
@@ -147,7 +180,8 @@ export class RealtimeEventBroker {
       subscribers: this.subscriberCount,
       publishedEvents: this.publishedEvents,
       deliveredEvents: this.deliveredEvents,
-      failedDeliveries: this.failedDeliveries
+      failedDeliveries: this.failedDeliveries,
+      durableReplayEnabled: this.eventStore !== null
     });
   }
 

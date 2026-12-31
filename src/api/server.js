@@ -90,6 +90,7 @@ import {
   createFileStorageRoutes
 } from "./file-storage-routes.js";
 import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
+import { SQLiteRealtimeEventStore } from "../realtime/sqlite-realtime-event-store.js";
 import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
 import { createRealtimeRoutes } from "./realtime-routes.js";
 import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
@@ -179,6 +180,10 @@ const FILE_QUOTAS_DATABASE_PATH =
   process.env.BALABASE_FILE_QUOTAS_DATABASE_PATH ||
   "./data/balabase-file-quotas.sqlite";
 
+const REALTIME_EVENTS_DATABASE_PATH =
+  process.env.BALABASE_REALTIME_EVENTS_DATABASE_PATH ||
+  "./data/balabase-realtime-events.sqlite";
+
 const MIGRATION_RECOVERY_AUDIT_PATH =
   process.env.BALABASE_MIGRATION_RECOVERY_AUDIT_PATH ||
   "./data/balabase-migration-recovery-audit.sqlite";
@@ -217,6 +222,7 @@ const persistentStorageAssessment = assessPersistentStorageConfiguration({
     fileMetadata: FILES_DATABASE_PATH,
     fileContent: FILES_STORAGE_PATH,
     fileQuotas: FILE_QUOTAS_DATABASE_PATH,
+    realtimeEvents: REALTIME_EVENTS_DATABASE_PATH,
     migrationRecoveryAudit: MIGRATION_RECOVERY_AUDIT_PATH,
     migrationHistory: MIGRATION_HISTORY_PATH,
     backups: process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
@@ -509,9 +515,10 @@ const fileStorageHandler =
 const protectedFileStorageHandler =
   fileStorageRateLimit.middleware(fileStorageHandler);
 
-// Bounded in-process realtime broker. This transport is not a durable or
-// multi-instance event bus; production fan-out requires a shared adapter.
-const realtimeBroker = new RealtimeEventBroker();
+// Durable per-instance history supports SSE reconnect replay. Fan-out remains
+// single-instance until a shared multi-host adapter is configured.
+const realtimeEventStore = new SQLiteRealtimeEventStore(REALTIME_EVENTS_DATABASE_PATH);
+const realtimeBroker = new RealtimeEventBroker({ eventStore: realtimeEventStore });
 const realtimeAuthorizationPolicy = new RealtimeAuthorizationPolicy(projectAuthorization);
 const realtimeHandler = createRealtimeRoutes({
   broker: realtimeBroker,
@@ -1303,6 +1310,10 @@ async function shutdown(signal) {
       [
         "Realtime broker",
         () => realtimeBroker.close()
+      ],
+      [
+        "Realtime event store",
+        () => realtimeEventStore.close()
       ],
 
       [

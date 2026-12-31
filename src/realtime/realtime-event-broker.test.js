@@ -33,7 +33,7 @@ test("isolates listener failures and freezes event data", () => {
   const result = broker.publish({ projectId: "p1", topic: "events", payload: { nested: { value: 1 } } });
   assert.equal(result.delivered, 1);
   assert.equal(result.failed, 1);
-  assert.deepEqual(broker.getStats(), { closed: false, topics: 1, subscribers: 2, publishedEvents: 1, deliveredEvents: 1, failedDeliveries: 1 });
+  assert.deepEqual(broker.getStats(), { closed: false, topics: 1, subscribers: 2, publishedEvents: 1, deliveredEvents: 1, failedDeliveries: 1, durableReplayEnabled: false });
   assert.equal(Object.isFrozen(received.payload.nested), true);
   assert.throws(() => { received.payload.nested.value = 2; }, TypeError);
 });
@@ -72,5 +72,5 @@ test("unsubscribe and close are idempotent and closed broker rejects work", () =
   assert.equal(broker.close(), true);
   assert.equal(broker.close(), false);
   assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: {} }), { code: "BROKER_CLOSED" });
-  assert.deepEqual(broker.getStats(), { closed: true, topics: 0, subscribers: 0, publishedEvents: 0, deliveredEvents: 0, failedDeliveries: 0 });
+  assert.deepEqual(broker.getStats(), { closed: true, topics: 0, subscribers: 0, publishedEvents: 0, deliveredEvents: 0, failedDeliveries: 0, durableReplayEnabled: false });
 });

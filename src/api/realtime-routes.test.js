@@ -126,3 +126,44 @@ test("rejects malformed event fields and invalid topics", async () => {
   await handler(request("/api/realtime/projects/p1/events?topic=../private"), badTopic);
   assert.equal(badTopic.statusCode, 403);
 });
+
+
+test("replays authorized persisted events after the Last-Event-ID cursor", async () => {
+  const event = {
+    id: "11111111-1111-4111-8111-111111111111",
+    projectId: "p1", topic: "stream", type: "update",
+    payload: { n: 2 }, createdAt: 2
+  };
+  const replayBroker = {
+    subscribe() { return () => true; },
+    publish() { return { event: {} }; },
+    replay(args) {
+      assert.equal(args.projectId, "p1");
+      assert.equal(args.topic, "stream");
+      assert.equal(args.afterEventId, "00000000-0000-4000-8000-000000000000");
+      return [event];
+    }
+  };
+  const replayHandler = createRealtimeRoutes({
+    broker: replayBroker, authorizationPolicy: policy,
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({}); } }
+  });
+  const response = createResponse();
+  const req = request("/api/realtime/projects/p1/events?topic=stream");
+  req.headers["last-event-id"] = "00000000-0000-4000-8000-000000000000";
+  const pending = replayHandler(req, response);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(response.statusCode, 200);
+  assert.ok(response.chunks.some(chunk => String(chunk).includes("id: 11111111-1111-4111-8111-111111111111")));
+  assert.ok(response.chunks.some(chunk => String(chunk).includes("event: update")));
+  response.emit("close");
+  await pending;
+});
+
+test("rejects malformed Last-Event-ID before opening an SSE stream", async () => {
+  const response = createResponse();
+  const req = request("/api/realtime/projects/p1/events?topic=stream");
+  req.headers["last-event-id"] = "invalid";
+  await handler(req, response);
+  assert.equal(response.statusCode, 400);
+});
