@@ -61,7 +61,8 @@ export class TrustedIdentityResolver {
       operatorReference:
         typeof identity.operatorReference === "string"
           ? identity.operatorReference
-          : undefined
+          : undefined,
+      securityContext: identity.securityContext
     });
   }
 }
