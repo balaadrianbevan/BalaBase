@@ -817,7 +817,7 @@ export function createAuthenticationRoutes(
         }
 
         const user =
-          authenticationSystem.userStore.getUserById(
+          await authenticationSystem.userStore.getUserById(
             session.userId
           );
 
