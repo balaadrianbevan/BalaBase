@@ -206,7 +206,7 @@ export class SQLiteUserStore {
 
     if (
       normalized.length > 254 ||
-      !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalized)
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
     ) {
       throw new UserStoreError(
         "A valid email address is required.",
@@ -230,9 +230,9 @@ export class SQLiteUserStore {
 
     const normalized = phoneNumber
       .trim()
-      .replace(/[\\s().-]/g, "");
+      .replace(/[\s().-]/g, "");
 
-    if (!/^\\+[1-9]\\d{7,14}$/.test(normalized)) {
+    if (!/^\+[1-9]\d{7,14}$/.test(normalized)) {
       throw new UserStoreError(
         "Use international E.164 format with a country code.",
         "INVALID_PHONE_NUMBER"
@@ -245,7 +245,7 @@ export class SQLiteUserStore {
   validatePasswordHash(passwordHash) {
     if (
       typeof passwordHash !== "string" ||
-      !/^balabase-scrypt-v1\\$[a-f0-9]{32}\\$[a-f0-9]{128}$/.test(passwordHash)
+      !/^balabase-scrypt-v1\$[a-f0-9]{32}\$[a-f0-9]{128}$/.test(passwordHash)
     ) {
       throw new UserStoreError(
         "A valid BalaBase password hash is required.",
