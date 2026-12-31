@@ -282,9 +282,14 @@ export function createDatabaseRoutes(options = {}) {
       const url = new URL(request.url, "http://localhost");
       const method = request.method;
 
-      const match = url.pathname.match(
-        /^\/api\/database\/projects\/([^/]+)\/collections(?:\/([^/]+))?(?:\/records(?:\/([^/]+))?)?$/
+      const transactionMatch = url.pathname.match(
+        /^\/api\/database\/projects\/([^/]+)\/transactions$/
       );
+      const match = transactionMatch
+        ? [transactionMatch[0], transactionMatch[1], null, null]
+        : url.pathname.match(
+          /^\/api\/database\/projects\/([^/]+)\/collections(?:\/([^/]+))?(?:\/records(?:\/([^/]+))?)?$/
+        );
 
       if (!match) {
         sendJSON(response, 404, {
@@ -340,12 +345,13 @@ export function createDatabaseRoutes(options = {}) {
         : null;
 
       // 2. Determine the required permission.
-      const permission = getRequiredPermission(
-        method,
-        collectionId,
-        recordId,
-        url.pathname
-      );
+      if (transactionMatch && method !== "POST") {
+        sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" });
+        return;
+      }
+      const permission = transactionMatch
+        ? PERMISSIONS.RECORD_BATCH_WRITE
+        : getRequiredPermission(method, collectionId, recordId, url.pathname);
 
       if (!permission) {
         sendJSON(response, 405, {
@@ -408,7 +414,67 @@ export function createDatabaseRoutes(options = {}) {
         });
       }
 
-      // 4. Handle collection endpoints.
+      // 4. Atomic record batch endpoint.
+      if (transactionMatch) {
+        const body = await readJSON(request);
+        if (!body || typeof body !== "object" || Array.isArray(body) ||
+            Object.keys(body).some(key => key !== "operations") ||
+            !Array.isArray(body.operations) || body.operations.length < 1 || body.operations.length > 50) {
+          throw new DatabaseRouteError("Provide between 1 and 50 database operations.", 400, "INVALID_TRANSACTION_OPERATIONS");
+        }
+        const operations = body.operations.map(operation => {
+          if (!operation || typeof operation !== "object" || Array.isArray(operation) ||
+              !["create", "update", "delete"].includes(operation.type)) {
+            throw new DatabaseRouteError("Each operation must be create, update, or delete.", 400, "INVALID_TRANSACTION_OPERATION");
+          }
+          const required = operation.type === "create"
+            ? ["type", "collectionId", "data"]
+            : operation.type === "update"
+              ? ["type", "collectionId", "recordId", "data"]
+              : ["type", "collectionId", "recordId"];
+          if (Object.keys(operation).length !== required.length ||
+              required.some(key => !Object.prototype.hasOwnProperty.call(operation, key))) {
+            throw new DatabaseRouteError("Transaction operation fields are invalid.", 400, "INVALID_TRANSACTION_OPERATION");
+          }
+          validateId(operation.collectionId, "collection ID");
+          if (operation.type !== "create") validateId(operation.recordId, "record ID");
+          if (operation.type !== "delete" &&
+              (!operation.data || typeof operation.data !== "object" || Array.isArray(operation.data))) {
+            throw new DatabaseRouteError("Record data must be a JSON object.", 400, "INVALID_TRANSACTION_DATA");
+          }
+          return operation;
+        });
+        if (!database.writeCoordinator || !database.storage ||
+            typeof database.storage.runWriteOperation !== "function" ||
+            typeof database.runWriteTransaction !== "function") {
+          throw new DatabaseRouteError("Atomic transactions are unavailable for this storage adapter.", 503, "TRANSACTIONS_UNAVAILABLE");
+        }
+        const results = await database.runWriteTransaction(async () => {
+          const committedResults = [];
+          for (const operation of operations) {
+            const collection = await database.getCollection(storageOwnerId, projectId, operation.collectionId);
+            if (!collection) throw new DatabaseRouteError("A transaction collection does not exist.", 404, "COLLECTION_NOT_FOUND");
+            if (operation.type === "create") {
+              database.validateRecord(collection, operation.data);
+              committedResults.push(await database.storage.createRecord(storageOwnerId, projectId, operation.collectionId, operation.data));
+              continue;
+            }
+            const existing = await database.getRecord(storageOwnerId, projectId, operation.collectionId, operation.recordId);
+            if (!existing) throw new DatabaseRouteError("A transaction record does not exist.", 404, "RECORD_NOT_FOUND");
+            if (operation.type === "update") {
+              database.validateRecord(collection, operation.data);
+              committedResults.push(await database.storage.updateRecord(storageOwnerId, projectId, operation.collectionId, operation.recordId, operation.data));
+            } else {
+              committedResults.push(await database.storage.deleteRecord(storageOwnerId, projectId, operation.collectionId, operation.recordId));
+            }
+          }
+          return committedResults;
+        });
+        sendJSON(response, 200, { success: true, atomic: true, count: results.length, results });
+        return;
+      }
+
+      // 5. Handle collection endpoints.
       if (!collectionId) {
         if (method === "GET") {
           const collections = await database.listCollections(

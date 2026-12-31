@@ -30,6 +30,7 @@ export const PERMISSIONS = Object.freeze({
   RECORD_READ: "record:read",
   RECORD_UPDATE: "record:update",
   RECORD_DELETE: "record:delete",
+  RECORD_BATCH_WRITE: "record:batch-write",
 
   MEMBER_INVITE: "member:invite",
   MEMBER_REMOVE: "member:remove",
@@ -64,6 +65,7 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.RECORD_READ,
     PERMISSIONS.RECORD_UPDATE,
     PERMISSIONS.RECORD_DELETE,
+    PERMISSIONS.RECORD_BATCH_WRITE,
     PERMISSIONS.REALTIME_SUBSCRIBE,
     PERMISSIONS.REALTIME_PUBLISH,
     PERMISSIONS.AI_USE,

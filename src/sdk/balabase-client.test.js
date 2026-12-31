@@ -164,3 +164,17 @@ await assert.rejects(
 );
 
 console.log("BalaBase SDK cancellation and timeout tests passed.");
+
+
+await client.database.batch("project/one", [
+  { type: "create", collectionId: "customers", data: { name: "Grace" } },
+  { type: "delete", collectionId: "customers", recordId: "record-1" }
+], { timeoutMs: 5000 });
+assert.equal(requests[5].url, "https://api.balabase.example/api/database/projects/project%2Fone/transactions");
+assert.equal(requests[5].options.method, "POST");
+assert.deepEqual(JSON.parse(requests[5].options.body), {
+  operations: [
+    { type: "create", collectionId: "customers", data: { name: "Grace" } },
+    { type: "delete", collectionId: "customers", recordId: "record-1" }
+  ]
+});
