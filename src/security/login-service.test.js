@@ -188,6 +188,17 @@ async function runTests() {
       assert.equal(session.userId, user.id);
     });
 
+    await test("Sign in with a phone-only account", async () => {
+      const account = await registration.register({ phoneNumber: "+256700555111", password });
+      const result = await login.login({ identifier: "+256 700 555 111", password });
+      assert.equal(result.success, true);
+      assert.equal(result.user.id, account.user.id);
+      assert.equal(result.user.phoneNumber, "+256700555111");
+      assert.equal(result.user.email, null);
+    });
+    await test("Reject local phone login without country code", async () => {
+      await assert.rejects(login.login({ identifier: "0700555111", password }), error => error instanceof LoginError && error.code === "INVALID_CREDENTIALS");
+    });
     await test("Reject incorrect password", async () => {
       await assert.rejects(
         login.login({

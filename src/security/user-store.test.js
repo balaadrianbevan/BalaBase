@@ -10,6 +10,7 @@
  */
 
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -49,6 +50,34 @@ async function runTests() {
     const passwordHash = await hashPassword(
       "BalaBase-Test-Password-2026!"
     );
+
+    await test("Migrate an existing email-only account without changing its identity or password hash", () => {
+      const legacyPath = path.join(directory, "legacy-users.sqlite");
+      const legacyDb = new DatabaseSync(legacyPath);
+      legacyDb.exec(`
+        CREATE TABLE users (
+          id TEXT PRIMARY KEY, email TEXT NOT NULL, normalized_email TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+          email_verified_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+        );
+      `);
+      legacyDb.prepare("INSERT INTO users(id,email,normalized_email,password_hash,status,email_verified_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+        .run("legacy-account-id", "legacy@example.com", "legacy@example.com", passwordHash, "active", null, 123, 456);
+      legacyDb.close();
+      const migrated = new SQLiteUserStore(legacyPath);
+      try {
+        const account = migrated.getUserByEmail("LEGACY@example.com");
+        assert.equal(account.id, "legacy-account-id");
+        assert.equal(account.createdAt, 123);
+        assert.equal(account.updatedAt, 456);
+        assert.equal(migrated.getCredentialByEmail("legacy@example.com").password_hash, passwordHash);
+        const phoneAccount = migrated.createUser({ phoneNumber: "+256701234567", passwordHash });
+        assert.equal(phoneAccount.email, null);
+        assert.equal(phoneAccount.phoneNumber, "+256701234567");
+      } finally {
+        migrated.close();
+      }
+    });
 
     let createdUser;
 
