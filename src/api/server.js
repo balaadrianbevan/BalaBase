@@ -1365,6 +1365,11 @@ async function shutdown(signal) {
       ],
 
       [
+        "Authentication PostgreSQL pool",
+        () => authDatabasePool?.end()
+      ],
+
+      [
         "Database",
         () => databaseRuntime.close()
       ],
