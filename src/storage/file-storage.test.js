@@ -49,12 +49,12 @@ async function run() {
   try {
     await test("Connect to file metadata database", async () => {
       assert.equal(
-        storage.checkConnection().connected,
+        (await storage.checkConnection()).connected,
         true
       );
 
       assert.equal(
-        storage.checkConnection().version,
+        (await storage.checkConnection()).version,
         "1.3.0"
       );
     });

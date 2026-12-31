@@ -375,14 +375,54 @@ export class BalaBaseFileStorage {
     return { success: true };
   }
 
-  checkConnection() {
+  async checkConnection() {
     try {
-      if (this.metadataStore) return this.metadataStore.checkConnection();
-      this.database.prepare("SELECT 1").get();
+      let metadataStatus;
+      if (this.metadataStore) {
+        metadataStatus = await this.metadataStore.checkConnection();
+      } else {
+        this.database.prepare("SELECT 1").get();
+        metadataStatus = { connected: true, provider: "SQLite file metadata" };
+      }
+
+      const metadataConnected =
+        metadataStatus === true || metadataStatus?.connected === true;
+      if (!metadataConnected) {
+        return {
+          connected: false,
+          provider: "BalaBase File Storage",
+          metadata: metadataStatus || { connected: false }
+        };
+      }
+
+      if (!this.contentStore) {
+        return {
+          connected: true,
+          provider: "BalaBase File Storage",
+          metadata: metadataStatus,
+          contentStorage: "local-filesystem",
+          version: "1.3.0"
+        };
+      }
+
+      if (typeof this.contentStore.checkConnection !== "function") {
+        return {
+          connected: false,
+          provider: "BalaBase File Storage",
+          metadata: metadataStatus,
+          content: { connected: false, reason: "remote-content-health-probe-unavailable" }
+        };
+      }
+
+      const contentStatus = await this.contentStore.checkConnection();
+      const contentConnected =
+        contentStatus === true || contentStatus?.connected === true;
       return {
-        connected: true,
+        connected: metadataConnected && contentConnected,
         provider: "BalaBase File Storage",
-        contentStorage: this.contentStore ? "remote-object-storage" : "local-filesystem",
+        metadata: metadataStatus,
+        content: contentStatus,
+        contentStorage: "remote-object-storage",
         version: "1.3.0"
       };
     } catch {
