@@ -203,12 +203,19 @@ export function createFunctionJobRoutes({
       });
       sendJSON(response, 202, { success: true, job });
     } catch (error) {
-      const known = error?.code === "JOB_DATA_TOO_LARGE" ||
+      const clientError = [400, 413, 415].includes(error?.status) &&
+        typeof error?.code === "string";
+      const knownJobError = error?.code === "JOB_DATA_TOO_LARGE" ||
         error?.code === "INVALID_JOB" || error?.code === "INVALID_JOB_JSON";
-      sendJSON(response, known ? 400 : 500, {
+      const status = clientError ? error.status : knownJobError ? 400 : 500;
+      sendJSON(response, status, {
         success: false,
-        error: known ? error.message : "The function job request could not be completed.",
-        code: known ? error.code : "FUNCTION_JOB_REQUEST_FAILED"
+        error: clientError || knownJobError
+          ? error.message
+          : "The function job request could not be completed.",
+        code: clientError || knownJobError
+          ? error.code
+          : "FUNCTION_JOB_REQUEST_FAILED"
       });
     }
   };
