@@ -200,3 +200,42 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       await pool.query(`DROP SCHEMA IF EXISTS "${targetSchema}" CASCADE`);
     }
   });
+
+
+test("PostgreSQL file metadata rejects invalid values before touching the database", async () => {
+  let queryCount = 0;
+  const pool = {
+    async query() { queryCount += 1; return { rows: [] }; },
+    async connect() { throw new Error("A connection is not expected for invalid metadata."); }
+  };
+  const metadata = new PostgresFileMetadataStore({ pool });
+  const valid = {
+    id: randomUUID(),
+    ownerId: "owner-a",
+    projectId: "project-a",
+    originalName: "safe.txt",
+    storedName: "safe-object.bin",
+    contentType: "text/plain",
+    size: 12,
+    createdAt: new Date().toISOString()
+  };
+  const invalidCases = [
+    { file: null, code: "INVALID_FILE_METADATA" },
+    { file: { ...valid, id: " " }, code: "INVALID_IDENTIFIER" },
+    { file: { ...valid, originalName: "" }, code: "INVALID_FILE_METADATA" },
+    { file: { ...valid, originalName: "x".repeat(1025) }, code: "INVALID_FILE_METADATA" },
+    { file: { ...valid, storedName: "bad" + String.fromCharCode(0) + "name" }, code: "INVALID_FILE_METADATA" },
+    { file: { ...valid, contentType: " " }, code: "INVALID_FILE_METADATA" },
+    { file: { ...valid, size: 0 }, code: "INVALID_FILE_SIZE" },
+    { file: { ...valid, size: Number.MAX_SAFE_INTEGER + 1 }, code: "INVALID_FILE_SIZE" },
+    { file: { ...valid, createdAt: "not-a-timestamp" }, code: "INVALID_FILE_TIMESTAMP" }
+  ];
+
+  for (const { file, code } of invalidCases) {
+    await assert.rejects(
+      () => metadata.insertFile(file),
+      error => error.code === code
+    );
+  }
+  assert.equal(queryCount, 0, "invalid metadata must be rejected before schema or row queries");
+});

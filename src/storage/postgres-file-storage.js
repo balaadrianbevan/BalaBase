@@ -41,10 +41,24 @@ const safeSize = value => {
     throw new FileStorageQuotaError("File size must be a positive safe integer.", "INVALID_FILE_SIZE");
   return value;
 };
+const validText = (value, label, maxLength) => {
+  if (typeof value !== "string" || !value.trim() ||
+      value.length > maxLength || value.includes(String.fromCharCode(0))) {
+    throw new PostgresFileStorageError(`Invalid ${label}.`, "INVALID_FILE_METADATA");
+  }
+  return value;
+};
+const validTimestamp = value => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    throw new PostgresFileStorageError("Invalid file creation timestamp.", "INVALID_FILE_TIMESTAMP");
+  }
+  return date.toISOString();
+};
 const mapFile = row => row ? ({
   id: row.id, ownerId: row.owner_id, projectId: row.project_id,
   name: row.original_name, contentType: row.content_type,
-  size: Number(row.size), createdAt: row.created_at
+  size: safeSize(Number(row.size)), createdAt: row.created_at
 }) : null;
 
 class PostgresStoreBase {
@@ -109,13 +123,24 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
       ON ${this.schema}."stored_files"(owner_id)`);
   }
   async insertFile(file) {
+    if (!file || typeof file !== "object" || Array.isArray(file)) {
+      throw new PostgresFileStorageError("File metadata is required.", "INVALID_FILE_METADATA");
+    }
+    const id = validId(file.id, "file ID");
+    const ownerId = validId(file.ownerId, "owner ID");
+    const projectId = validId(file.projectId, "project ID");
+    const originalName = validText(file.originalName, "original file name", 1024);
+    const storedName = validText(file.storedName, "stored file name", 255);
+    const contentType = validText(file.contentType, "file content type", 255);
+    const size = safeSize(file.size);
+    const createdAt = validTimestamp(file.createdAt);
+
     await this.ensureSchema();
     const result = await this.pool.query(`
       INSERT INTO ${this.schema}."stored_files"
       (id, owner_id, project_id, original_name, stored_name, content_type, size, created_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
-    `, [file.id, validId(file.ownerId,"owner ID"), validId(file.projectId,"project ID"),
-      file.originalName, file.storedName, file.contentType, file.size, file.createdAt]);
+    `, [id, ownerId, projectId, originalName, storedName, contentType, size, createdAt]);
     return mapFile(result.rows[0]);
   }
   async getFile(ownerId, projectId, fileId) {
