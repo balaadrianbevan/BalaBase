@@ -341,7 +341,7 @@ export function createFileStorageRoutes(options = {}) {
           "project owner ID"
         );
 
-        const files = fileStorage.listFiles(
+        const files = await fileStorage.listFiles(
           ownerId,
           projectId
         );

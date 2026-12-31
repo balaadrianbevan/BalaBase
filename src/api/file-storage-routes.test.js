@@ -99,8 +99,18 @@ const projectAuthorization = {
   }
 };
 
+const asyncListFileStorage = new Proxy(fileStorage, {
+  get(target, property) {
+    if (property === "listFiles") {
+      return async (...args) => target.listFiles(...args);
+    }
+    const value = Reflect.get(target, property, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  }
+});
+
 const handler = createFileStorageRoutes({
-  fileStorage,
+  fileStorage: asyncListFileStorage,
   securityContextAuthenticator,
   projectAuthorization,
   apiKeys: {
