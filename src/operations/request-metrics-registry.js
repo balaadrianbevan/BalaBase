@@ -36,7 +36,9 @@ export class RequestMetricsRegistry {
   }
   record({ method, pathname, statusCode, durationMs } = {}) {
     const cleanMethod = METHODS.has(method) ? method : "OTHER";
-    const route = routeLabel(typeof pathname === "string" ? pathname : "");
+    const rawPath = typeof pathname === "string" ? pathname : ""; 
+    const boundedPath = rawPath.split(/[?#]/, 1)[0];
+    const route = routeLabel(boundedPath);
     if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599 ||
         !Number.isFinite(durationMs) || durationMs < 0) {
       throw new TypeError("Invalid request metric observation.");
