@@ -131,6 +131,19 @@ async function runTests() {
       );
     });
 
+    await test("Register a phone-only account", async () => {
+      const result = await registration.register({ phoneNumber: "+256 700 123 456", password });
+      assert.equal(result.user.email, null);
+      assert.equal(result.user.phoneNumber, "+256700123456");
+      assert.equal(result.user.phoneVerified, false);
+      assert.equal(store.getUserByPhone("+256700123456").id, result.user.id);
+    });
+    await test("Reject duplicate phone registration", async () => {
+      await assert.rejects(registration.register({ phoneNumber: "+256700123456", password }), error => error.code === "PHONE_ALREADY_EXISTS");
+    });
+    await test("Reject local phone number without country code", async () => {
+      await assert.rejects(registration.register({ phoneNumber: "0700123456", password }), error => error.code === "INVALID_PHONE_NUMBER");
+    });
     await test("Reject invalid email", async () => {
       await assert.rejects(
         registration.register({
