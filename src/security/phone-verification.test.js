@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +15,17 @@ const userStore = {
   async getUserById(id) { return id === user.id ? user : null; },
   verifyPhoneNumber(id) { assert.equal(id, user.id); user.phoneVerified = true; return user; }
 };
-const service = new BalaBasePhoneVerificationService({ userStore, store, delivery: { async sendPhoneVerification(value) { sent.push(value); } }, now: () => now });
+const verificationSecret = "test-only-phone-verification-secret-32-bytes-minimum";
+const delivery = { async sendPhoneVerification(value) { sent.push(value); } };
+assert.throws(
+  () => new BalaBasePhoneVerificationService({ userStore, store, delivery }),
+  /at least 32 bytes/
+);
+const service = new BalaBasePhoneVerificationService({
+  userStore, store, delivery, verificationSecret, now: () => now
+});
+assert.equal(service.hash("123456"), service.hash("123456"));
+assert.notEqual(service.hash("123456"), createHash("sha256").update("123456").digest("hex"));
 try {
   assert.equal(service.normalizePhoneNumber(" +256 700 000 000 "), "+256700000000");
   await service.requestVerification("+256700000000");

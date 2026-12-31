@@ -309,6 +309,9 @@ const requireVerifiedPhone = process.env.BALABASE_REQUIRE_VERIFIED_PHONE === "tr
 if (requireVerifiedPhone && typeof phoneVerificationProvider?.sendPhoneVerification !== "function") {
   throw new Error("Verified-phone enforcement requires a configured trusted phone-verification delivery provider.");
 }
+if (phoneVerificationProvider && Buffer.byteLength(process.env.BALABASE_PHONE_VERIFICATION_SECRET || "", "utf8") < 32) {
+  throw new Error("Phone verification requires BALABASE_PHONE_VERIFICATION_SECRET with at least 32 bytes.");
+}
 const securityAuditAnchorStore = await loadSecurityAuditAnchorProvider({
   modulePath: process.env.BALABASE_SECURITY_AUDIT_ANCHOR_MODULE
 });
@@ -334,6 +337,7 @@ const authenticationSystem =
     requireVerifiedEmail,
     requireVerifiedPhone,
     phoneVerificationDatabase: process.env.BALABASE_PHONE_VERIFICATION_DATABASE_PATH,
+    phoneVerificationSecret: process.env.BALABASE_PHONE_VERIFICATION_SECRET,
     phoneVerificationDelivery: typeof phoneVerificationProvider?.sendPhoneVerification === "function" ? phoneVerificationProvider : undefined,
     emailVerificationDelivery:
       typeof emailDeliveryProvider?.sendEmailVerification === "function"

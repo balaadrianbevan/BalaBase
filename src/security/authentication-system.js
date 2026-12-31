@@ -394,7 +394,8 @@ export class BalaBaseAuthenticationSystem {
         this.phoneVerification = new BalaBasePhoneVerificationService({
           userStore: this.userStore,
           store: this.phoneVerificationStore,
-          delivery: options.phoneVerificationDelivery
+          delivery: options.phoneVerificationDelivery,
+          verificationSecret: options.phoneVerificationSecret
         });
       }
 
