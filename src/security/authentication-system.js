@@ -19,7 +19,9 @@
  */
 
 import { SQLiteUserStore } from "./sqlite-user-store.js";
+import { PostgreSQLUserStore } from "./postgresql-user-store.js";
 import { SQLiteSessionStore } from "./sqlite-session-store.js";
+import { PostgreSQLSessionStore } from "./postgresql-session-store.js";
 import { SQLiteProjectStore } from "./sqlite-project-store.js";
 import { SQLiteApiKeyStore } from "./api-key-store.js";
 import { BalaBaseApiKeyService } from "./api-key-service.js";
@@ -184,14 +186,20 @@ export class BalaBaseAuthenticationSystem {
 
     try {
       // Independent user storage.
-      this.userStore = new SQLiteUserStore(
-        userDatabase
-      );
+      const postgresPool = options.postgresPool || null;
+      this.userStore = postgresPool
+        ? new PostgreSQLUserStore(postgresPool)
+        : new SQLiteUserStore(userDatabase);
 
-      // Independent session storage.
-      this.sessionStore = new SQLiteSessionStore(
-        sessionDatabase
-      );
+      // Session persistence uses the same durable PostgreSQL database
+      // when configured; SQLite remains the local development adapter.
+      this.sessionStore = postgresPool
+        ? new PostgreSQLSessionStore(postgresPool, this.userStore.ready)
+        : new SQLiteSessionStore(sessionDatabase);
+      this.ready = Promise.all([
+        this.userStore.ready || Promise.resolve(),
+        this.sessionStore.ready || Promise.resolve()
+      ]);
 
       // Independent project ownership and membership.
       this.projectStore = new SQLiteProjectStore(
@@ -420,7 +428,7 @@ export class BalaBaseAuthenticationSystem {
 
   async checkConnection() {
     const usersConnected =
-      this.userStore.checkConnection();
+      await this.userStore.checkConnection();
 
     const sessionsConnected =
       await this.sessionStore.checkConnection();
