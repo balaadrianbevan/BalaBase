@@ -125,15 +125,30 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       originalName:"snapshot.txt",storedName:`${randomUUID()}.bin`,
       contentType:"text/plain",size:12,createdAt:new Date().toISOString()
     });
+    await quota.setQuota({
+      ownerId:"snapshot-owner",projectId:"snapshot-project",
+      maxBytes:1000,maxFiles:10
+    });
     const snapshotTransactionStatements=[];
+    let concurrentQuotaMutationApplied=false;
     const backupPool={
       query:(...args)=>pool.query(...args),
       connect:async()=>{
         const client=await pool.connect();
         return {
-          query:(...args)=>{
+          query:async(...args)=>{
             snapshotTransactionStatements.push(args[0]);
-            return client.query(...args);
+            const result=await client.query(...args);
+            // Commit a concurrent update after the snapshot's first SELECT.
+            // REPEATABLE READ must keep later quota reads at the same point
+            // in time as the earlier file-metadata read.
+            if(!concurrentQuotaMutationApplied &&
+              typeof args[0]==="string" && args[0].trimStart().startsWith("SELECT")) {
+              concurrentQuotaMutationApplied=true;
+              await pool.query('UPDATE "'+schemaName+'"."project_file_quotas" SET max_bytes=777 WHERE owner_id=$1 AND project_id=$2',
+                ["snapshot-owner","snapshot-project"]);
+            }
+            return result;
           },
           release:error=>client.release(error)
         };
@@ -153,6 +168,16 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     assert.equal(snapshotTransactionStatements.at(-1),"COMMIT");
     assert.equal(snapshotTransactionStatements.filter(sql=>sql==="COMMIT").length,1);
+    assert.equal(concurrentQuotaMutationApplied,true);
+    const snapshotQuota=snapshot.snapshot.tables
+      .find(table=>table.name==="project_file_quotas").rows
+      .find(row=>row.owner_id==="snapshot-owner" && row.project_id==="snapshot-project");
+    assert.equal(Number(snapshotQuota.max_bytes),1000,
+      "snapshot must retain the quota value from its original MVCC snapshot");
+    const liveQuota=await pool.query('SELECT max_bytes FROM "'+schemaName+'"."project_file_quotas" WHERE owner_id=$1 AND project_id=$2',
+      ["snapshot-owner","snapshot-project"]);
+    assert.equal(Number(liveQuota.rows[0].max_bytes),777,
+      "concurrent quota update must commit outside the backup snapshot");
     const uploadedSnapshot=await backupService.uploadSnapshot({snapshot});
     assert.equal(uploadedSnapshot.verified,true);
     const targetSchema=`balabase_restore_${randomUUID().replaceAll("-","")}`;
