@@ -26,7 +26,7 @@ test("phone provider hides factory errors", async () => {
   const modulePath = path.join(dir, "provider.mjs");
   writeFileSync(modulePath, 'export async function createPhoneDelivery() { throw new Error("provider-secret"); }');
   try {
-    await assert.rejects(() => loadPhoneVerificationProvider({ modulePath }), error => error.message === "The configured phone verification provider could not be initialized." && !error.message.includes("provider-secret"));
+    await assert.rejects(() => loadPhoneVerificationProvider({ modulePath }), error => error.message === "The configured phone delivery provider could not be initialized." && !error.message.includes("provider-secret"));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test("phone provider rejects modules without the delivery method", async () => {
