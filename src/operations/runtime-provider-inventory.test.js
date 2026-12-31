@@ -24,6 +24,7 @@ test("reports selected providers and capability boundaries across platform phase
       projectAuthorization: {},
       securityAudit: new SQLiteSecurityAuditStore()
     },
+    authenticationRateLimitRuntime: { provider: "postgresql" },
     databaseRuntime: { providerType: "sqlite", providerId: "sqlite-primary" },
     rawFileStorage: new LocalFileStorage(),
     fileStorageQuota: new SQLiteQuotaStore(),
@@ -42,6 +43,8 @@ test("reports selected providers and capability boundaries across platform phase
   });
 
   assert.equal(inventory.authentication.postgresBacked, true);
+  assert.equal(inventory.authentication.rateLimitStore, "postgresql");
+  assert.equal(inventory.authentication.sharedRateLimits, true);
   assert.equal(inventory.projects.store, "SQLiteProjectStore");
   assert.equal(inventory.database.providerId, "sqlite-primary");
   assert.equal(inventory.fileStorage.quotaStore, "SQLiteQuotaStore");
@@ -58,6 +61,8 @@ test("fails safely when optional subsystems are unavailable", () => {
   const inventory = buildRuntimeProviderInventory();
   assert.equal(inventory.authentication.users, "unavailable");
   assert.equal(inventory.authentication.postgresBacked, false);
+  assert.equal(inventory.authentication.rateLimitStore, "unavailable");
+  assert.equal(inventory.authentication.sharedRateLimits, false);
   assert.equal(inventory.ai.enabledProviderCount, 0);
   assert.equal(inventory.observability.metricsAvailable, false);
   assert.equal(inventory.compute.executesUserCode, false);

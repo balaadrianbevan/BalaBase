@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createAuthenticationRateLimiter } from "./authentication-rate-limiter-runtime.js";
+import { createAuthenticationRateLimiter, selectAuthenticationRateLimitPool } from "./authentication-rate-limiter-runtime.js";
 
 test("runtime defaults to persistent SQLite when no host PostgreSQL pool is supplied", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "balabase-rate-runtime-"));
@@ -62,4 +62,12 @@ test("runtime rejects a malformed PostgreSQL pool", async () => {
     () => createAuthenticationRateLimiter({ postgresPool: {} }),
     /PostgreSQL query pool is required/
   );
+});
+
+test("prefers a dedicated rate-limit pool, then shares the authentication pool", () => {
+  const dedicatedPool = { name: "dedicated" };
+  const authenticationPool = { name: "authentication" };
+  assert.equal(selectAuthenticationRateLimitPool({ dedicatedPool, authenticationPool }), dedicatedPool);
+  assert.equal(selectAuthenticationRateLimitPool({ authenticationPool }), authenticationPool);
+  assert.equal(selectAuthenticationRateLimitPool(), null);
 });

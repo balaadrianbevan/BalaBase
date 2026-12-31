@@ -1,3 +1,13 @@
+// Prefer an explicitly configured dedicated pool, otherwise share the
+// authentication PostgreSQL pool so rate-limit counters survive restarts and
+// are atomic across service instances. Null preserves the local SQLite mode.
+export function selectAuthenticationRateLimitPool({
+  dedicatedPool = null,
+  authenticationPool = null
+} = {}) {
+  return dedicatedPool || authenticationPool || null;
+}
+
 import { SQLiteBalaBaseRateLimiter } from "./sqlite-rate-limiter.js";
 import { PostgreSQLBalaBaseRateLimiter } from "./postgresql-rate-limiter.js";
 
