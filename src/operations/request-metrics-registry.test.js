@@ -43,6 +43,21 @@ test("labels AI and function routes without retaining project identifiers or que
   assert.equal(serialized.includes("secret"), false);
 });
 
+test("separates restore request metrics without exposing project IDs or backup keys", () => {
+  const metrics = new RequestMetricsRegistry();
+  metrics.record({ method: "POST", pathname: "/api/database/projects/project-private/restore?backupKey=secret", statusCode: 403, durationMs: 21 });
+  metrics.record({ method: "POST", pathname: "/api/database/projects/another-private/restore", statusCode: 200, durationMs: 42 });
+  const snapshot = metrics.snapshot();
+  assert.equal(snapshot.series.length, 1);
+  assert.equal(snapshot.series[0].route, "/api/database/projects/:id/restore");
+  assert.equal(snapshot.series[0].status["4xx"], 1);
+  assert.equal(snapshot.series[0].status["2xx"], 1);
+  const serialized = JSON.stringify(snapshot) + metrics.toPrometheus();
+  assert.equal(serialized.includes("project-private"), false);
+  assert.equal(serialized.includes("backupKey"), false);
+  assert.equal(serialized.includes("secret"), false);
+});
+
 test("exports Prometheus counters and histogram using only bounded labels", () => {
   const metrics = new RequestMetricsRegistry();
   metrics.record({ method: "GET", pathname: "/api/database/projects/private-project/records?token=secret", statusCode: 200, durationMs: 12 });
