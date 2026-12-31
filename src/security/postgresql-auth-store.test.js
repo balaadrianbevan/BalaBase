@@ -32,8 +32,13 @@ function fakePool() {
         sessions.set(tokenHash,{user_id:userId,created_at:createdAt,expires_at:expiresAt,session_id:sessionId,device_name:deviceName,user_agent:userAgent,last_seen_at:createdAt});
         return {rows:[],rowCount:1};
       }
-      if (/SELECT .* FROM balabase_sessions WHERE token_hash/i.test(sql)) {
-        const row=sessions.get(values[0]); return {rows:row?[row]:[],rowCount:row?1:0};
+      if (/UPDATE balabase_sessions SET last_seen_at/i.test(sql)) {
+        const row=sessions.get(values[1]);
+        if (row && row.expires_at > values[0]) { row.last_seen_at=values[0]; return {rows:[row],rowCount:1}; }
+        return {rows:[],rowCount:0};
+      }
+      if (/DELETE FROM balabase_sessions WHERE token_hash/i.test(sql)) {
+        const existed=sessions.delete(values[0]); return {rows:[],rowCount:existed?1:0};
       }
       if (/SELECT 1 AS connected/i.test(sql) || /SELECT 1$/i.test(sql)) return {rows:[{connected:1}],rowCount:1};
       return {rows:[],rowCount:0};
