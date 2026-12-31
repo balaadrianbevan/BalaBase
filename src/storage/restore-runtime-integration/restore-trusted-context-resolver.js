@@ -71,7 +71,7 @@ export class RestoreTrustedContextResolver {
       source: "trusted-server-context",
       principalId,
       projectId,
-      action: "database:restore",
+      action: "database.restore",
       resourceId: identity.resourceId,
       operatorReference: identity.operatorReference,
       securityContext: identity.securityContext,
