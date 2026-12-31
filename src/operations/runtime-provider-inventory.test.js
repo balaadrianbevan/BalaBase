@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildRuntimeProviderInventory } from "./runtime-provider-inventory.js";
+
+test("reports selected providers and capability boundaries across platform phases", () => {
+  class PostgreSQLUserStore {}
+  class PostgreSQLSessionStore {}
+  class SQLiteProjectStore {}
+  class SQLiteApiKeyStore {}
+  class CoreDatabase {}
+  class LocalFileStorage {}
+  class SQLiteQuotaStore {}
+  class RealtimeBroker {}
+  class SQLiteRealtimeEventStore {}
+  class SQLiteFunctionJobQueue {}
+  class SQLiteSecurityAuditStore {}
+
+  const inventory = buildRuntimeProviderInventory({
+    authenticationSystem: {
+      userStore: new PostgreSQLUserStore(),
+      sessionStore: new PostgreSQLSessionStore(),
+      projectStore: new SQLiteProjectStore(),
+      apiKeyStore: new SQLiteApiKeyStore(),
+      projectAuthorization: {},
+      securityAudit: new SQLiteSecurityAuditStore()
+    },
+    databaseRuntime: { providerType: "sqlite", providerId: "sqlite-primary" },
+    rawFileStorage: new LocalFileStorage(),
+    fileStorageQuota: new SQLiteQuotaStore(),
+    databaseBackupRuntime: { policy: { enabled: true } },
+    databaseBackupStatus: { connected: true },
+    databaseBackupHealth: { status: "healthy" },
+    persistentStorageAssessment: { configured: false, required: false },
+    realtimeBroker: new RealtimeBroker(),
+    realtimeEventStore: new SQLiteRealtimeEventStore(),
+    aiProviderRegistry: { list: () => [{ enabled: true }, { enabled: false }] },
+    functionJobQueue: new SQLiteFunctionJobQueue(),
+    requestMetrics: { snapshot: () => ({ series: [{ key: "GET /health" }], droppedSeries: 0 }) },
+    securityAuditAnchorStore: null,
+    deploymentCommitSha: "a".repeat(40),
+    hostingProvider: "render"
+  });
+
+  assert.equal(inventory.authentication.postgresBacked, true);
+  assert.equal(inventory.projects.store, "SQLiteProjectStore");
+  assert.equal(inventory.database.providerId, "sqlite-primary");
+  assert.equal(inventory.fileStorage.quotaStore, "SQLiteQuotaStore");
+  assert.equal(inventory.recovery.backupConnected, true);
+  assert.equal(inventory.recovery.persistentStorageConfigured, false);
+  assert.equal(inventory.realtime.multiInstance, false);
+  assert.equal(inventory.ai.enabledProviderCount, 1);
+  assert.equal(inventory.observability.seriesCount, 1);
+  assert.equal(inventory.security.externalAuditAnchorEnabled, false);
+  assert.equal(inventory.compute.executesUserCode, false);
+});
+
+test("fails safely when optional subsystems are unavailable", () => {
+  const inventory = buildRuntimeProviderInventory();
+  assert.equal(inventory.authentication.users, "unavailable");
+  assert.equal(inventory.authentication.postgresBacked, false);
+  assert.equal(inventory.ai.enabledProviderCount, 0);
+  assert.equal(inventory.observability.metricsAvailable, false);
+  assert.equal(inventory.compute.executesUserCode, false);
+});
