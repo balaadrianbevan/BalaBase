@@ -19,7 +19,11 @@ function normalizeUsageRoute(route) {
   if (typeof route !== "string" || !route.startsWith("/") || route.length > 256) {
     throw new ApiKeyServiceError("Invalid API usage route.", "INVALID_API_USAGE_ROUTE");
   }
-  return route
+  // Usage telemetry must never persist query parameters or fragments:
+  // callers may include credentials, reset tokens, email addresses or other
+  // user-controlled values there. Keep only the normalized URL path.
+  const pathname = route.split(/[?#]/, 1)[0];
+  return pathname
     .replace(new RegExp("(/projects/)[^/]+", "g"), "$1:projectId")
     .replace(new RegExp("(/collections/)[^/]+", "g"), "$1:collectionId")
     .replace(new RegExp("(/records/)[^/]+", "g"), "$1:recordId")

@@ -47,7 +47,7 @@ try {
   }), { code: "INVALID_API_KEY_SCOPES" });
   service.recordUsage({
     keyId: created.key.id, projectId: project.id,
-    method: "GET", route: "/api/database/projects/project-1/collections"
+    method: "GET", route: "/api/database/projects/project-1/collections?email=private@example.com&token=secret-value#fragment"
   });
   const usage = await service.usage({
     securityContext: context, projectId: project.id, keyId: created.key.id, since: 0, limit: 100
