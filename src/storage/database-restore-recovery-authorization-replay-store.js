@@ -46,7 +46,8 @@ export class DatabaseRestoreRecoveryAuthorizationReplayStore {
     if (
       isPlatformRestore
         ? options.projectId !== null
-        : (typeof options.projectId !== "string" || !options.projectId.trim())
+        : (options.projectId !== undefined &&
+          (typeof options.projectId !== "string" || !options.projectId.trim()))
     ) {
       throw new TypeError("projectId is invalid for the authorization scope.");
     }
