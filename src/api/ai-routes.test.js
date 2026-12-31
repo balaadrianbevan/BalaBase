@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createAiRoutes } from "./ai-routes.js";
 
-function request(url, { method = "POST", body = null, origin = "https://console.example", token = "valid-session-token-123456789", contentType = "application/json" } = {}) {
+function request(url, { method = "POST", body = null, origin = "https://console.example", token = "valid-session-token-123456789", apiKey = null, contentType = "application/json" } = {}) {
   const req = new EventEmitter();
   req.url = url; req.method = method;
-  req.headers = { origin, cookie: token ? `balabase_session=${encodeURIComponent(token)}` : "", "content-type": contentType };
+  req.headers = { origin, cookie: token ? `balabase_session=${encodeURIComponent(token)}` : "", authorization: apiKey ? `Bearer ${apiKey}` : "", "content-type": contentType };
   req[Symbol.asyncIterator] = async function* () { if (body !== null) yield Buffer.from(JSON.stringify(body)); };
   return req;
 }
@@ -158,4 +158,73 @@ test("rejects wrong methods for the AI usage endpoint", async () => {
   await handler(request("/api/ai/projects/project-1/usage", { method: "POST", body: {} }), res);
   assert.equal(res.statusCode, 405);
   assert.equal(res.headers.Allow, "GET");
+});
+
+
+test("passes a server-side project API key to the AI request service", async () => {
+  const calls = [];
+  const keyHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { throw new Error("session must not be used"); } },
+    apiKeys: { verify() { throw new Error("generation key verification belongs to the AI service"); } },
+    service: { async generate(input) {
+      calls.push(input);
+      return { requestId: "req-key", provider: input.provider, text: "API-key response" };
+    } }
+  });
+  const req = request("/api/ai/projects/project-1/generate", {
+    token: null, apiKey: "bb_live_test_key", body: { provider: "test-provider", prompt: "hello" }
+  });
+  delete req.headers.origin;
+  const res = response();
+  await keyHandler(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls[0].apiKeyToken, "bb_live_test_key");
+  assert.equal(calls[0].securityContext, null);
+  assert.equal(JSON.parse(res.body).result.text, "API-key response");
+});
+
+test("allows scoped API keys to read daily AI usage and records the request", async () => {
+  const usageEvents = [];
+  const keyHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { throw new Error("session must not be used"); } },
+    apiKeys: {
+      verify(token, options) {
+        assert.equal(token, "bb_live_usage_key");
+        assert.equal(options.projectId, "project-1");
+        assert.equal(options.requiredScope, "ai:use");
+        return { keyId: "key-usage-1" };
+      },
+      recordUsage(event) { usageEvents.push(event); }
+    },
+    projectAuthorization: { projectStore: { async getProject(id) {
+      return { id, owner_user_id: "owner-1" };
+    }}},
+    usageStore: { getUsage() { return { requests: 2, inputChars: 20, outputChars: 40 }; } },
+    service: { limits: { maxRequestsPerDay: 10 }, async generate() { return {}; } }
+  });
+  const req = request("/api/ai/projects/project-1/usage", {
+    method: "GET", token: null, apiKey: "bb_live_usage_key"
+  });
+  delete req.headers.origin;
+  const res = response();
+  await keyHandler(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).usage.remaining, 8);
+  assert.deepEqual(usageEvents, [{
+    keyId: "key-usage-1", projectId: "project-1", method: "GET",
+    route: "/api/ai/projects/project-1/usage"
+  }]);
+});
+
+test("rejects cross-origin API-key requests when an Origin header is present", async () => {
+  const req = request("/api/ai/projects/project-1/generate", {
+    token: null, apiKey: "bb_live_test_key", origin: "https://attacker.example",
+    body: { provider: "test-provider", prompt: "hello" }
+  });
+  const res = response();
+  await handler(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(JSON.parse(res.body).code, "ORIGIN_NOT_ALLOWED");
 });

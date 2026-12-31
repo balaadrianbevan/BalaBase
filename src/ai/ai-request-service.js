@@ -19,7 +19,7 @@ export class AiRequestError extends Error {
 }
 
 export class BalaBaseAiRequestService {
-  constructor({ registry, projectAuthorization, usageStore, limits = {} } = {}) {
+  constructor({ registry, projectAuthorization, usageStore, apiKeys = null, limits = {} } = {}) {
     if (!registry || typeof registry.get !== "function" ||
         !projectAuthorization || typeof projectAuthorization.requireAccess !== "function" ||
         !usageStore || typeof usageStore.consume !== "function") {
@@ -28,6 +28,10 @@ export class BalaBaseAiRequestService {
     this.registry = registry;
     this.projectAuthorization = projectAuthorization;
     this.usageStore = usageStore;
+    if (apiKeys !== null && typeof apiKeys.verify !== "function") {
+      throw new TypeError("API key verification service is invalid.");
+    }
+    this.apiKeys = apiKeys;
     this.limits = Object.freeze({
       maxInputChars: limits.maxInputChars ?? 12000,
       maxOutputChars: limits.maxOutputChars ?? 24000,
@@ -41,7 +45,7 @@ export class BalaBaseAiRequestService {
     }
   }
 
-  async generate({ securityContext, projectId, provider, prompt, model = null, signal = null } = {}) {
+  async generate({ securityContext, apiKeyToken = null, projectId, provider, prompt, model = null, signal = null } = {}) {
     if (signal !== null && (!signal || typeof signal.aborted !== "boolean" ||
         typeof signal.addEventListener !== "function" || typeof signal.removeEventListener !== "function")) {
       throw new AiRequestError("AI cancellation signal is invalid.", "INVALID_AI_SIGNAL");
@@ -63,20 +67,44 @@ export class BalaBaseAiRequestService {
       throw new AiRequestError("AI model identifier is invalid.", "INVALID_MODEL");
     }
 
-    let access;
-    try {
-      access = await this.projectAuthorization.requireAccess({
-        securityContext,
-        projectId: projectId.trim(),
-        permission: PERMISSIONS.AI_USE
-      });
-    } catch (error) {
-      throw new AiRequestError("AI access is not authorized.", error?.code || "AI_ACCESS_DENIED", 403);
-    }
-
-    const userId = access?.userId;
-    if (access?.authorized !== true || typeof userId !== "string" || !userId) {
-      throw new AiRequestError("AI access could not be verified.", "AI_ACCESS_DENIED", 403);
+    let userId;
+    let verifiedApiKey = null;
+    if (apiKeyToken !== null) {
+      if (typeof apiKeyToken !== "string" || !this.apiKeys) {
+        throw new AiRequestError("A valid project API key is required.", "INVALID_API_KEY", 401);
+      }
+      try {
+        verifiedApiKey = this.apiKeys.verify(apiKeyToken, { projectId: projectId.trim(), requiredScope: "ai:use" });
+      } catch {
+        throw new AiRequestError("API key verification is temporarily unavailable.", "API_KEY_VERIFICATION_UNAVAILABLE", 503);
+      }
+      if (!verifiedApiKey) {
+        throw new AiRequestError("Invalid, expired, revoked, or insufficient API key.", "INVALID_API_KEY", 401);
+      }
+      const projectStore = this.projectAuthorization.projectStore;
+      if (!projectStore || typeof projectStore.getProject !== "function") {
+        throw new AiRequestError("Project ownership could not be verified.", "PROJECT_LOOKUP_UNAVAILABLE", 503);
+      }
+      let project;
+      try { project = await projectStore.getProject(projectId.trim()); }
+      catch { throw new AiRequestError("Project ownership could not be verified.", "PROJECT_LOOKUP_UNAVAILABLE", 503); }
+      if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
+        throw new AiRequestError("Project not found.", "PROJECT_NOT_FOUND", 404);
+      }
+      userId = project.owner_user_id;
+    } else {
+      let access;
+      try {
+        access = await this.projectAuthorization.requireAccess({
+          securityContext, projectId: projectId.trim(), permission: PERMISSIONS.AI_USE
+        });
+      } catch (error) {
+        throw new AiRequestError("AI access is not authorized.", error?.code || "AI_ACCESS_DENIED", 403);
+      }
+      userId = access?.userId;
+      if (access?.authorized !== true || typeof userId !== "string" || !userId) {
+        throw new AiRequestError("AI access could not be verified.", "AI_ACCESS_DENIED", 403);
+      }
     }
 
     let adapter;
@@ -101,6 +129,16 @@ export class BalaBaseAiRequestService {
     }
     if (!quota || quota.allowed !== true) {
       throw new AiRequestError("The project AI request allowance has been reached.", "AI_QUOTA_EXCEEDED", 429);
+    }
+    if (verifiedApiKey) {
+      try {
+        this.apiKeys.recordUsage?.({
+          keyId: verifiedApiKey.keyId, projectId: projectId.trim(),
+          method: "POST", route: `/api/ai/projects/${projectId.trim()}/generate`
+        });
+      } catch {
+        throw new AiRequestError("API key usage could not be recorded.", "API_KEY_USAGE_UNAVAILABLE", 503);
+      }
     }
 
     const controller = new AbortController();

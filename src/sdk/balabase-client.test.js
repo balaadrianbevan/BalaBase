@@ -117,6 +117,15 @@ await client.ai.getDailyUsage("project/one");
 assert.equal(requests[3].url, "https://api.balabase.example/api/ai/projects/project%2Fone/usage");
 assert.equal(requests[3].options.method, "GET");
 assert.equal(requests[3].options.headers.get("authorization"), `Bearer ${apiKey}`);
+await client.ai.generate("project/one", {
+  provider: "openai-compatible", prompt: "Explain transactions", model: "gpt-example"
+});
+assert.equal(requests[4].url, "https://api.balabase.example/api/ai/projects/project%2Fone/generate");
+assert.equal(requests[4].options.method, "POST");
+assert.deepEqual(JSON.parse(requests[4].options.body), {
+  provider: "openai-compatible", prompt: "Explain transactions", model: "gpt-example"
+});
+assert.equal(requests[4].options.headers.get("authorization"), `Bearer ${apiKey}`);
 
 console.log("BalaBase JavaScript SDK tests passed.");
 

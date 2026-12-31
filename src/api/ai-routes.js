@@ -18,6 +18,13 @@ function sendJSON(response, status, data, headers = {}) {
   response.end(JSON.stringify(data));
 }
 
+function hasSessionCookie(request) {
+  return String(request.headers.cookie || "").split(";").some(value => {
+    const entry = value.trim();
+    return entry.startsWith("balabase_session=") || entry.startsWith("__Host-balabase_session=");
+  });
+}
+
 function cookieToken(request) {
   const header = request.headers.cookie || "";
   const entry = header.split(";").map(value => value.trim()).find(value =>
@@ -26,6 +33,13 @@ function cookieToken(request) {
   if (!entry) return null;
   try { return decodeURIComponent(entry.slice(entry.indexOf("=") + 1)); }
   catch { return null; }
+}
+
+function bearerToken(request) {
+  const authorization = request.headers.authorization || "";
+  const match = typeof authorization === "string"
+    ? authorization.match(/^Bearer ([A-Za-z0-9._~-]+)$/) : null;
+  return match?.[1] || null;
 }
 
 function projectIdFromPath(pathname, action = "generate") {
@@ -72,7 +86,7 @@ async function readBody(request) {
   return body;
 }
 
-export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, projectAuthorization, usageStore } = {}) {
+export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, projectAuthorization, usageStore, apiKeys } = {}) {
   if (!service || typeof service.generate !== "function" ||
       !securityContextAuthenticator || typeof securityContextAuthenticator.authenticateSession !== "function") {
     throw new TypeError("AI request service and trusted session authenticator are required.");
@@ -89,26 +103,43 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: usageRequest ? "GET" : "POST" });
         return;
       }
-      if (typeof allowedOrigin !== "string" || !allowedOrigin ||
-          request.headers.origin !== allowedOrigin) {
+      const sessionCookiePresent = hasSessionCookie(request);
+      const token = sessionCookiePresent ? cookieToken(request) : null;
+      const apiKeyToken = sessionCookiePresent ? null : bearerToken(request);
+      const origin = request.headers.origin;
+      if (sessionCookiePresent && !token) {
+        sendJSON(response, 401, { success: false, error: "Invalid authentication cookie.", code: "UNAUTHENTICATED" });
+        return;
+      }
+      if ((sessionCookiePresent && (typeof allowedOrigin !== "string" ||
+          !allowedOrigin || origin !== allowedOrigin)) ||
+          (!sessionCookiePresent && origin !== undefined &&
+          (typeof allowedOrigin !== "string" || !allowedOrigin || origin !== allowedOrigin))) {
         sendJSON(response, 403, { success: false, error: "Request origin is not allowed.", code: "ORIGIN_NOT_ALLOWED" });
         return;
       }
-      const token = cookieToken(request);
-      if (!token) { sendJSON(response, 401, { success: false, error: "Authentication required.", code: "UNAUTHENTICATED" }); return; }
-      let securityContext;
-      try { securityContext = await securityContextAuthenticator.authenticateSession(token); }
-      catch (error) {
-        const unavailable = error?.status === 503;
-        sendJSON(response, unavailable ? 503 : 401, {
-          success: false,
-          error: unavailable ? "Authentication is temporarily unavailable." : "Invalid or expired session.",
-          code: unavailable ? "AUTHENTICATION_UNAVAILABLE" : "UNAUTHENTICATED"
-        });
+      if (!token && !apiKeyToken) {
+        sendJSON(response, 401, { success: false, error: "Authentication required.", code: "UNAUTHENTICATED" });
         return;
       }
-      if (!securityContext || typeof securityContext !== "object") {
-        sendJSON(response, 401, { success: false, error: "Invalid or expired session.", code: "UNAUTHENTICATED" });
+      let securityContext = null;
+      if (token) {
+        try { securityContext = await securityContextAuthenticator.authenticateSession(token); }
+        catch (error) {
+          const unavailable = error?.status === 503;
+          sendJSON(response, unavailable ? 503 : 401, {
+            success: false,
+            error: unavailable ? "Authentication is temporarily unavailable." : "Invalid or expired session.",
+            code: unavailable ? "AUTHENTICATION_UNAVAILABLE" : "UNAUTHENTICATED"
+          });
+          return;
+        }
+        if (!securityContext || typeof securityContext !== "object") {
+          sendJSON(response, 401, { success: false, error: "Invalid or expired session.", code: "UNAUTHENTICATED" });
+          return;
+        }
+      } else if (!apiKeys || typeof apiKeys.verify !== "function") {
+        sendJSON(response, 401, { success: false, error: "Invalid API key.", code: "INVALID_API_KEY" });
         return;
       }
       if (usageRequest) {
@@ -116,14 +147,41 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
             !usageStore || typeof usageStore.getUsage !== "function") {
           sendJSON(response, 503, { success: false, error: "AI usage reporting is unavailable.", code: "AI_USAGE_UNAVAILABLE" }); return;
         }
-        let access;
-        try {
-          access = await projectAuthorization.requireAccess({ securityContext, projectId, permission: "ai:use" });
-        } catch {
-          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" }); return;
-        }
-        if (!access || access.authorized !== true) {
-          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" }); return;
+        if (token) {
+          let access;
+          try {
+            access = await projectAuthorization.requireAccess({ securityContext, projectId, permission: "ai:use" });
+          } catch {
+            sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" }); return;
+          }
+          if (!access || access.authorized !== true) {
+            sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" }); return;
+          }
+        } else {
+          let verified;
+          try { verified = apiKeys.verify(apiKeyToken, { projectId, requiredScope: "ai:use" }); }
+          catch {
+            sendJSON(response, 503, { success: false, error: "API key verification is unavailable.", code: "API_KEY_VERIFICATION_UNAVAILABLE" }); return;
+          }
+          if (!verified) {
+            sendJSON(response, 401, { success: false, error: "Invalid, expired, revoked, or insufficient API key.", code: "INVALID_API_KEY" }); return;
+          }
+          let project;
+          try {
+            const store = projectAuthorization?.projectStore;
+            project = store && typeof store.getProject === "function"
+              ? await store.getProject(projectId) : null;
+          } catch {
+            sendJSON(response, 503, { success: false, error: "Project ownership could not be verified.", code: "PROJECT_LOOKUP_UNAVAILABLE" }); return;
+          }
+          if (!project || typeof project.owner_user_id !== "string" || !project.owner_user_id) {
+            sendJSON(response, 404, { success: false, error: "Project not found.", code: "PROJECT_NOT_FOUND" }); return;
+          }
+          try {
+            apiKeys.recordUsage?.({ keyId: verified.keyId, projectId, method: "GET", route: url.pathname });
+          } catch {
+            sendJSON(response, 503, { success: false, error: "API key usage could not be recorded.", code: "API_KEY_USAGE_UNAVAILABLE" }); return;
+          }
         }
         const periodStart = Math.floor(Date.now() / 86400000) * 86400000;
         const usage = usageStore.getUsage(projectId, periodStart);
@@ -149,7 +207,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       response.once?.("close", onResponseClosed);
       try {
         const result = await service.generate({
-          securityContext, projectId,
+          securityContext, apiKeyToken, projectId,
           provider: body.provider, prompt: body.prompt,
           model: body.model === undefined ? null : body.model,
           signal: cancellation.signal

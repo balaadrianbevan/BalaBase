@@ -24,13 +24,16 @@ const context = Object.freeze({ trusted: true });
 try {
   const created = await service.create({
     securityContext: context, projectId: project.id,
-    name: "test key", scopes: ["database:read", "storage:write"]
+    name: "test key", scopes: ["database:read", "storage:write", "functions:read", "functions:invoke", "ai:use"]
   });
   assert.match(created.token, /^bb_live_/);
   assert.equal(created.key.name, "test key");
   assert.equal(store.getByPrefix(created.key.tokenPrefix).token_hash.includes(created.token), false);
   assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:read" }).projectId, project.id);
   assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:write" }), null);
+  for (const scope of ["functions:read", "functions:invoke", "ai:use"]) {
+    assert.ok(service.verify(created.token, { projectId: project.id, requiredScope: scope }));
+  }
   assert.equal(service.verify(created.token, { projectId: "another-project", requiredScope: "database:read" }), null);
   assert.equal((await service.list({ securityContext: context, projectId: project.id })).length, 1);
   role = "editor";

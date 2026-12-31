@@ -531,14 +531,16 @@ const aiQuotaStore = new SQLiteAiQuotaStore(AI_USAGE_DATABASE_PATH);
 const aiRequestService = new BalaBaseAiRequestService({
   registry: aiProviderRegistry,
   projectAuthorization,
-  usageStore: aiQuotaStore
+  usageStore: aiQuotaStore,
+  apiKeys: authenticationSystem.apiKeys
 });
 const aiHandler = createAiRoutes({
   service: aiRequestService,
   securityContextAuthenticator,
   allowedOrigin: ALLOWED_ORIGIN,
   projectAuthorization,
-  usageStore: aiQuotaStore
+  usageStore: aiQuotaStore,
+  apiKeys: authenticationSystem.apiKeys
 });
 const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
 

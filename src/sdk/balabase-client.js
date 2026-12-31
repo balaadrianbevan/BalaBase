@@ -82,8 +82,13 @@ export class BalaBaseClient {
     });
 
     this.ai = Object.freeze({
-      getDailyUsage: projectId => this.request(
-        `/api/ai/projects/${encode(projectId, "Project ID")}/usage`
+      generate: (projectId, { provider, prompt, model = null }, options = {}) => this.request(
+        `/api/ai/projects/${encode(projectId, "Project ID")}/generate`,
+        { ...options, method: "POST", body: { provider, prompt, model } }
+      ),
+      getDailyUsage: (projectId, options = {}) => this.request(
+        `/api/ai/projects/${encode(projectId, "Project ID")}/usage`,
+        options
       )
     });
 
