@@ -990,7 +990,7 @@ const server = createServer(
                 ? { commitSha: deploymentCommitSha.toLowerCase() }
                 : null,
               persistence: persistentStorageAssessment,
-              runtime: getRuntimeProviderInventory(databaseBackupHealth),
+              runtime: getRuntimeProviderInventory(databaseBackupStatus, databaseBackupHealth),
               databaseBackups: {
                 ...databaseBackupRuntime.getStatus(),
                 connection: databaseBackupStatus,
@@ -1428,14 +1428,14 @@ process.on(
   () => shutdown("SIGINT")
 );
 
-function getRuntimeProviderInventory(databaseBackupHealth = null) {
+function getRuntimeProviderInventory(databaseBackupStatus = null, databaseBackupHealth = null) {
   return buildRuntimeProviderInventory({
     authenticationSystem,
     databaseRuntime,
     rawFileStorage,
     fileStorageQuota,
     databaseBackupRuntime,
-    databaseBackupStatus: databaseBackupRuntime.getStatus(),
+    databaseBackupStatus: databaseBackupStatus || databaseBackupRuntime.getStatus(),
     databaseBackupHealth,
     persistentStorageAssessment,
     realtimeBroker,
