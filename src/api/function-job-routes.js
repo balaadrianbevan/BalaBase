@@ -42,7 +42,11 @@ function projectIdFromPath(pathname) {
 }
 
 async function readBody(request) {
-  if (!String(request.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
+  const contentType = request.headers["content-type"];
+  const mediaType = typeof contentType === "string"
+    ? contentType.split(";", 1)[0].trim().toLowerCase()
+    : "";
+  if (mediaType !== "application/json") {
     const error = new Error("Content-Type must be application/json.");
     error.status = 415; error.code = "UNSUPPORTED_MEDIA_TYPE"; throw error;
   }

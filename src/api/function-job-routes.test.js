@@ -130,3 +130,22 @@ test("rejects function API keys without a valid scope", async () => {
   await deniedHandler(req, res);
   assert.equal(res.statusCode, 401);
 });
+
+test("accepts only the exact JSON media type while allowing parameters", async () => {
+  const valid = response();
+  await handler(request("/api/functions/projects/project-1/jobs", {
+    contentType: "Application/JSON; charset=utf-8",
+    body: { functionName: "thumbnail.process" }
+  }), valid);
+  assert.equal(valid.statusCode, 202);
+
+  for (const contentType of ["application/jsonp", "application/jsonx", "text/application/json", "application/xml", ""]) {
+    const rejected = response();
+    await handler(request("/api/functions/projects/project-1/jobs", {
+      contentType,
+      body: { functionName: "thumbnail.process" }
+    }), rejected);
+    assert.equal(rejected.statusCode, 415, contentType || "(missing content type)");
+    assert.equal(JSON.parse(rejected.body).code, "UNSUPPORTED_MEDIA_TYPE");
+  }
+});
