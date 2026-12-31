@@ -50,11 +50,11 @@ export class BalaBaseCredentialManagementService {
     if (currentPassword === newPassword) {
       throw new CredentialManagementError("Choose a password different from the current password.", "PASSWORD_UNCHANGED");
     }
-    const user = this.userStore.getUserById(userId);
+    const user = await this.userStore.getUserById(userId);
     if (!user || user.status !== "active") {
       throw new CredentialManagementError("Authentication is required.", "INVALID_CREDENTIALS");
     }
-    const credentials = this.userStore.getCredentialByEmail(user.email);
+    const credentials = await this.userStore.getCredentialByEmail(user.email);
     if (!credentials || credentials.id !== userId ||
         !(await verifyPassword(currentPassword, credentials.password_hash))) {
       throw new CredentialManagementError("Current credentials are invalid.", "INVALID_CREDENTIALS");

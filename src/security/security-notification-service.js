@@ -26,7 +26,7 @@ export class BalaBaseSecurityNotificationService {
     if (typeof userId !== "string" || !userId.trim() || !ALLOWED_NOTIFICATION_EVENTS.has(eventType)) {
       return { success: false, delivered: false };
     }
-    const user = this.userStore.getUserById(userId);
+    const user = await this.userStore.getUserById(userId);
     if (!user || user.status !== "active" || typeof user.email !== "string") {
       return { success: false, delivered: false };
     }

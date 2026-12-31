@@ -126,7 +126,7 @@ export class BalaBaseRegistrationService {
 
     if (
       normalizedEmail &&
-      this.userStore.getUserByEmail(normalizedEmail)
+      await this.userStore.getUserByEmail(normalizedEmail)
     ) {
       throw new RegistrationError(
         "An account with this email already exists.",
@@ -136,7 +136,7 @@ export class BalaBaseRegistrationService {
 
     if (
       normalizedPhone &&
-      this.userStore.getUserByPhone(normalizedPhone)
+      await this.userStore.getUserByPhone(normalizedPhone)
     ) {
       throw new RegistrationError(
         "An account with this phone number already exists.",
@@ -145,7 +145,7 @@ export class BalaBaseRegistrationService {
     }
 
     try {
-      const user = this.userStore.createUser({
+      const user = await this.userStore.createUser({
         email: normalizedEmail,
         phoneNumber: normalizedPhone,
         passwordHash
