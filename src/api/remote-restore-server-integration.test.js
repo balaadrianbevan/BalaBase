@@ -126,15 +126,25 @@ test("creates, starts, routes and closes an enabled runtime only after persisten
   assert.equal(calls.close, 1);
 });
 
-test("rejects restore requests without a trusted client address", async () => {
+test("rejects enabled restore requests without a trusted client address", async () => {
   const integration = createRemoteRestoreServerIntegration({
-    env: {},
-    rateLimiter: {
-      consume() {
-        return { allowed: true, remaining: 1, retryAfterMs: 0 };
-      }
-    }
+    env: { BALABASE_REMOTE_RESTORE_ENABLED: "true" },
+    persistentStorageAssessment: { configured: true, mountVerified: true },
+    storageFactory: { fromEnvironment: () => ({ getObject() {}, listObjects() {} }) },
+    runtimeFactory: {
+      create: () => ({
+        async start() {},
+        async handle() {},
+        async health() { return { healthy: true }; },
+        async close() {}
+      })
+    },
+    securityContextAuthenticator: { authenticateSession() {} },
+    projectAuthorization: { authorize() {} },
+    allowedOrigin: "https://example.test",
+    secureCookies: true
   });
+  await integration.registration.start();
   const res = response();
   assert.equal(await integration.registration.handle({
     ...request(),
@@ -142,4 +152,5 @@ test("rejects restore requests without a trusted client address", async () => {
   }, res), true);
   assert.equal(res.status, 503);
   assert.equal(JSON.parse(res.body).code, "RESTORE_RATE_LIMIT_UNAVAILABLE");
+  await integration.registration.close();
 });
