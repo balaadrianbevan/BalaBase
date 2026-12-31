@@ -122,11 +122,11 @@ console.log("BalaBase JavaScript SDK tests passed.");
 
 
 // Requests have a bounded default timeout and support caller cancellation.
-assert.throws(
+await assert.rejects(
   () => client.request("/api/test", { timeoutMs: 0 }),
   TypeError
 );
-assert.throws(
+await assert.rejects(
   () => client.request("/api/test", { timeoutMs: 120001 }),
   TypeError
 );
