@@ -40,6 +40,19 @@ const result = await client.database.batch("PROJECT_ID", [
 ], { timeoutMs: 10000, signal });
 ```
 
+## Function jobs API
+
+- `POST /api/functions/projects/{projectId}/jobs` — enqueue a bounded job record; requires `functions:invoke` or an authorized editor session.
+- `GET /api/functions/projects/{projectId}/jobs?limit=50` — list recent project jobs; requires `functions:read`.
+- Requests accept `functionName`, optional JSON `payload`, and `maxAttempts` from 1 to 10. The queue persists job metadata and supports worker claims/retries, but this runtime does **not** execute customer code. Sandboxed workers, resource isolation and execution security remain acceptance gates.
+
+```js
+const queued = await client.functions.enqueue("PROJECT_ID", {
+  functionName: "thumbnail.process", payload: { fileId: "FILE_ID" }, maxAttempts: 3
+});
+const jobs = await client.functions.listJobs("PROJECT_ID", { limit: 25 });
+```
+
 ## Project AI API
 
 - `POST /api/ai/projects/{projectId}/generate` — generate a response using an enabled, operator-configured provider; requires `ai:use`.
@@ -97,7 +110,7 @@ stream.close();
 await stream.done;
 ```
 
- Its convenience methods cover database collections/records, file listing/upload/download/deletion, authenticated realtime event publishing/SSE subscription, AI generation and daily AI usage. AI generation requires an owner-created key with the `ai:use` scope and an operator-configured enabled provider.
+ Its convenience methods cover database collections/records, file listing/upload/download/deletion, authenticated realtime event publishing/SSE subscription, function-job enqueue/list, AI generation and daily AI usage. AI generation requires an owner-created key with the `ai:use` scope and an operator-configured enabled provider.
 
 ## Realtime transport
 
