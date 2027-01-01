@@ -48,7 +48,7 @@ export function createTigrisFileContentRuntime(options = {}) {
     endpoint: endpointUrl.toString(), region, forcePathStyle: true,
     credentials: { accessKeyId, secretAccessKey }, maxAttempts: 3
   });
-  const adapter = options.adapter ?? new S3CompatibleObjectStorageAdapter({
+  const adapterOptions = {
     client,
     commands: options.commands ?? {
       PutObjectCommand, GetObjectCommand, HeadObjectCommand,
@@ -56,7 +56,10 @@ export function createTigrisFileContentRuntime(options = {}) {
     },
     bucket,
     prefix
-  });
+  };
+  const adapter = options.adapter ?? (options.adapterFactory
+    ? options.adapterFactory(adapterOptions)
+    : new S3CompatibleObjectStorageAdapter(adapterOptions));
 
   const contentStore = Object.freeze({
     providerName: "BalaBase Tigris File Content",
