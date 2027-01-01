@@ -178,3 +178,39 @@ assert.deepEqual(JSON.parse(requests[5].options.body), {
     { type: "delete", collectionId: "customers", recordId: "record-1" }
   ]
 });
+
+
+const cancelledRealtimeController = new AbortController();
+cancelledRealtimeController.abort();
+let cancelledRealtimeFetches = 0;
+const cancelledRealtimeClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: async () => {
+    cancelledRealtimeFetches += 1;
+    throw new Error("A pre-cancelled subscription must not reach fetch.");
+  }
+});
+await assert.rejects(
+  () => cancelledRealtimeClient.realtime.subscribe("p1", "updates", {
+    signal: cancelledRealtimeController.signal
+  }),
+  error => error instanceof BalaBaseApiError && error.code === "REQUEST_ABORTED"
+);
+assert.equal(cancelledRealtimeFetches, 0);
+
+const duringConnectController = new AbortController();
+const connectingRealtimeClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+    duringConnectController.abort();
+  })
+});
+await assert.rejects(
+  () => connectingRealtimeClient.realtime.subscribe("p1", "updates", {
+    signal: duringConnectController.signal
+  }),
+  error => error instanceof BalaBaseApiError && error.code === "REQUEST_ABORTED"
+);
