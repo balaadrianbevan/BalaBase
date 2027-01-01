@@ -22,7 +22,7 @@ test("BalaAI chat supports project-authorized multi-turn generation", () => {
   assert.match(html, /provider:"openai-compatible",messages:requestMessages\(chat\)/);
   assert.match(html, /role:"system"/);
   assert.match(html, /role:item\.role,content:item\.text/);
-  assert.match(html, /project whose permissions and daily usage allowance/);
+  assert.match(html, /selected project's permissions and daily usage allowance/);
 });
 
 test("BalaAI chat provides local conversation history and controls", () => {
@@ -49,7 +49,7 @@ test("BalaAI chat supports keyboard send, suggested prompts and copy controls", 
 });
 
 test("AI chat workspace is responsive on mobile and tablet", () => {
-  assert.match(html, /\.bb-chat-workspace\{grid-template-columns:260px/);
+  assert.match(html, /\.bb-chat-workspace\{display:grid;grid-template-columns:260px/);
   assert.match(html, /@media\(max-width:850px\)/);
   assert.match(html, /@media\(max-width:650px\)/);
 });
