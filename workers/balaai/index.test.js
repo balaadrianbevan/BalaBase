@@ -86,3 +86,18 @@ test("extracts OpenAI-compatible model output when the provider returns choices"
   assert.equal(response.status, 200);
   assert.equal((await response.json()).choices[0].message.content, "BalaAI model test successful.");
 });
+
+
+test("rejects model output beyond the gateway response character limit", async () => {
+  const oversized = { ...env, AI: { async run() {
+    return { response: "x".repeat(24001) };
+  } } };
+  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "hello" }] })
+  }), oversized);
+  assert.equal(response.status, 502);
+  const body = await response.json();
+  assert.equal(body.error.type, "server_error");
+  assert.equal(JSON.stringify(body).includes("x".repeat(100)), false);
+});
