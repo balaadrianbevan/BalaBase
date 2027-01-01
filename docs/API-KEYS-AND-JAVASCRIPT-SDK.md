@@ -179,3 +179,20 @@ Project owners can rotate an active key with `POST /api/projects/{projectId}/api
 ### Atomic API key rotation
 
 Project owners can rotate an active key with `POST /api/projects/{projectId}/api-keys/{keyId}/rotate`. BalaBase creates a replacement with the same scopes and original expiry, and revokes the previous key in the same SQLite write transaction. The replacement token is returned once; only its hash is stored. Applications must replace the old credential immediately. Rotation does not extend the old key's expiry or broaden its permissions.
+
+
+## Multi-turn AI and operational readiness in the SDK
+
+The SDK supports both the legacy single-prompt AI request and role-aware conversation messages. Conversation requests accept 1–12 non-empty `system`, `user`, or `assistant` messages with a combined 12,000-character input limit. The SDK validates this contract before sending the request:
+
+```js
+const answer = await client.ai.generateConversation("PROJECT_ID", [
+  { role: "user", content: "Explain database transactions." },
+  { role: "assistant", content: "They group related writes atomically." },
+  { role: "user", content: "What happens if one write fails?" }
+], { provider: "openai-compatible", model: "balabase-free-chat" });
+```
+
+The SDK exposes the public platform health and readiness report through `client.health.getStatus()` and `client.health.getReadiness()`. A degraded health response is surfaced as a `BalaBaseApiError` with the server's status and diagnostic payload; it is not silently treated as healthy.
+
+Client-side preflight validation mirrors the server's 50-operation atomic database batch limit, 10 MiB file upload limit and 64 KiB realtime event payload limit. Server-side validation and authorization remain authoritative.
