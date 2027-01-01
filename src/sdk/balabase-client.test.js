@@ -230,3 +230,32 @@ await assert.rejects(
   TypeError
 );
 assert.equal(invalidProjectSignalListeners, 0);
+
+
+// Function-job SDK methods call the real scoped queue API and validate bounded inputs.
+const functionRequests = [];
+const functionClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example", apiKey,
+  fetchImpl: async (url, options) => {
+    functionRequests.push({ url, options });
+    return new Response(JSON.stringify({ success: true, job: { id: "job-1" }, jobs: [] }), {
+      status: options.method === "POST" ? 202 : 200, headers: { "content-type": "application/json" }
+    });
+  }
+});
+await functionClient.functions.enqueue("project/one", {
+  functionName: "thumbnail.process", payload: { fileId: "file-1" }, maxAttempts: 4
+}, { timeoutMs: 5000 });
+assert.equal(functionRequests[0].url, "https://api.balabase.example/api/functions/projects/project%2Fone/jobs");
+assert.equal(functionRequests[0].options.method, "POST");
+assert.deepEqual(JSON.parse(functionRequests[0].options.body), {
+  functionName: "thumbnail.process", payload: { fileId: "file-1" }, maxAttempts: 4
+});
+assert.equal(functionRequests[0].options.headers.get("authorization"), `Bearer ${apiKey}`);
+await functionClient.functions.listJobs("project/one", { limit: 25 });
+assert.equal(functionRequests[1].url, "https://api.balabase.example/api/functions/projects/project%2Fone/jobs?limit=25");
+assert.equal(functionRequests[1].options.method, "GET");
+assert.throws(() => functionClient.functions.enqueue("p1", { functionName: "../unsafe" }), TypeError);
+assert.throws(() => functionClient.functions.enqueue("p1", { functionName: "valid.run", maxAttempts: 11 }), TypeError);
+assert.throws(() => functionClient.functions.listJobs("p1", { limit: 101 }), TypeError);
+console.log("BalaBase function-job SDK tests passed.");
