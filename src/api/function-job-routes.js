@@ -30,14 +30,17 @@ function sessionToken(request) {
   catch { return null; }
 }
 
-function projectIdFromPath(pathname) {
-  const match = pathname.match(/^\/api\/functions\/projects\/([^/]+)\/jobs$/);
+function functionJobsPath(pathname) {
+  const match = pathname.match(/^\/api\/functions\/projects\/([^/]+)\/jobs(?:\/([^/]+))?$/);
   if (!match) return null;
   try {
-    const id = decodeURIComponent(match[1]);
-    if (!id || id.trim() !== id || id.length > 128 ||
-        id.includes("/") || id.includes("\\") || id.includes("\0")) return null;
-    return id;
+    const projectId = decodeURIComponent(match[1]);
+    const jobId = match[2] ? decodeURIComponent(match[2]) : null;
+    for (const value of [projectId, jobId].filter(Boolean)) {
+      if (!value || value.trim() !== value || value.length > 128 ||
+          value.includes("/") || value.includes("\\\\") || value.includes("\\0")) return null;
+    }
+    return { projectId, jobId };
   } catch { return null; }
 }
 
@@ -74,7 +77,8 @@ async function readBody(request) {
 }
 
 export function createFunctionJobRoutes({
-  queue, securityContextAuthenticator, projectAuthorization, allowedOrigin, apiKeys
+  queue, securityContextAuthenticator, projectAuthorization, allowedOrigin, apiKeys,
+  availableFunctions = null
 } = {}) {
   if (!queue || typeof queue.enqueue !== "function" ||
       typeof queue.listProject !== "function" ||
@@ -87,12 +91,13 @@ export function createFunctionJobRoutes({
   return async function functionJobRoutes(request, response) {
     try {
       const url = new URL(request.url, "http://localhost");
-      const projectId = projectIdFromPath(url.pathname);
-      if (!projectId) {
+      const route = functionJobsPath(url.pathname);
+      if (!route) {
         sendJSON(response, 404, { success: false, error: "Function job endpoint not found.", code: "ENDPOINT_NOT_FOUND" });
         return;
       }
-      if (!["GET", "POST"].includes(request.method)) {
+      const { projectId, jobId } = route;
+      if (!["GET", "POST"].includes(request.method) || (jobId && request.method !== "GET")) {
         sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: "GET, POST" });
         return;
       }
@@ -171,6 +176,16 @@ export function createFunctionJobRoutes({
         });
       }
 
+      if (request.method === "GET" && jobId) {
+        const job = queue.get(jobId);
+        if (!job || job.projectId !== projectId) {
+          sendJSON(response, 404, { success: false, error: "Function job not found.", code: "JOB_NOT_FOUND" });
+          return;
+        }
+        sendJSON(response, 200, { success: true, job });
+        return;
+      }
+
       if (request.method === "GET") {
         const rawLimit = url.searchParams.get("limit");
         const limit = rawLimit === null ? 50 : Number(rawLimit);
@@ -189,6 +204,10 @@ export function createFunctionJobRoutes({
       }
       if (typeof body.functionName !== "string" || !FUNCTION_NAME.test(body.functionName)) {
         sendJSON(response, 400, { success: false, error: "Function name is invalid.", code: "INVALID_FUNCTION_NAME" });
+        return;
+      }
+      if (Array.isArray(availableFunctions) && !availableFunctions.includes(body.functionName)) {
+        sendJSON(response, 400, { success: false, error: "This function is not registered by the platform runtime.", code: "FUNCTION_NOT_REGISTERED" });
         return;
       }
       const maxAttempts = body.maxAttempts === undefined ? 3 : body.maxAttempts;
