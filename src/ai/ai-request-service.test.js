@@ -28,16 +28,16 @@ test("preserves multi-turn message roles and accounts for the complete conversat
   let received;
   const pending = fixture({ generate: async input => { received = input; return { text: "context-aware answer" }; } });
   const messages = [
-    { role: "system", content: "You are BalaAI." },
-    { role: "user", content: "What is a transaction?" },
-    { role: "assistant", content: "A grouped unit of work." },
-    { role: "user", content: "Why use one?" }
+    { role: "system", content: "Be brief" },
+    { role: "user", content: "ACID?" },
+    { role: "assistant", content: "Atomic." },
+    { role: "user", content: "Why?" }
   ];
   const result = await pending.service.generate({
     securityContext: {}, projectId: "p1", provider: "local", messages
   });
   assert.deepEqual(received.messages, messages);
-  assert.equal(received.prompt, "Why use one?");
+  assert.equal(received.prompt, "Why?");
   assert.equal(pending.consumed[0].inputChars, messages.reduce((n, item) => n + item.content.length, 0));
   assert.equal(result.usage.inputChars, pending.consumed[0].inputChars);
 });
