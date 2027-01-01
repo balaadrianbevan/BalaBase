@@ -25,12 +25,11 @@ function normalizeUsageRoute(route) {
   const pathname = route.split(/[?#]/, 1)[0];
   return pathname
     // Redact one path component following credential-bearing route markers.
-    // Reset/verification/invitation tokens must not be persisted in telemetry.
-    .replace(/\\/(password-reset|reset-password|verify-email|email-verification|verification|invite|invitation|token|tokens|secret|secrets|credential|credentials)\\/[^/]+/gi, "/$1/:redacted")
-    // Also redact email addresses and UUID-like or high-entropy path values.
-    .replace(/\\/[^/]*@[^/]*(?=\\/|$)/g, "/:redacted")
-    .replace(/\\/[0-9a-f]{8}-[0-9a-f-]{27,}\\b/gi, "/:id")
-    .replace(/\\/[A-Za-z0-9_-]{32,}(?=\\/|$)/g, "/:redacted")
+    .replace(new RegExp("/(password-reset|reset-password|verify-email|email-verification|verification|invite|invitation|token|tokens|secret|secrets|credential|credentials)/[^/]+", "gi"), "/$1/:redacted")
+    // Remove email addresses, UUID-like identifiers and long opaque tokens from telemetry.
+    .replace(new RegExp("/[^/]*@[^/]*(?=/|$)", "g"), "/:redacted")
+    .replace(new RegExp("/[0-9a-f]{8}-[0-9a-f-]{27,}\\b", "gi"), "/:id")
+    .replace(new RegExp("/[A-Za-z0-9_-]{32,}(?=/|$)", "g"), "/:redacted")
     .replace(new RegExp("(/projects/)[^/]+", "g"), "$1:projectId")
     .replace(new RegExp("(/collections/)[^/]+", "g"), "$1:collectionId")
     .replace(new RegExp("(/records/)[^/]+", "g"), "$1:recordId")
