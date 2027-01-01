@@ -38,7 +38,7 @@ function functionJobsPath(pathname) {
     const jobId = match[2] ? decodeURIComponent(match[2]) : null;
     for (const value of [projectId, jobId].filter(Boolean)) {
       if (!value || value.trim() !== value || value.length > 128 ||
-          value.includes("/") || value.includes("\\\\") || value.includes("\\0")) return null;
+          value.includes("/") || value.includes(String.fromCharCode(92)) || value.includes(String.fromCharCode(0))) return null;
     }
     return { projectId, jobId };
   } catch { return null; }
