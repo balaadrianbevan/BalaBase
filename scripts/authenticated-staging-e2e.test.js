@@ -70,3 +70,22 @@ test("authenticated staging E2E executes only registered function jobs and verif
   assert.match(source, /Function API key usage reporting/);
   assert.match(source, /function API key cleanup/);
 });
+
+
+test("authenticated staging E2E verifies atomic database commit and rollback isolation", () => {
+  assert.match(source, /Atomic database transaction commit/);
+  assert.match(source, /Rollback atomic transaction after a missing record/);
+  assert.match(source, /atomic === true/);
+  assert.match(source, /atomic-rollback-/);
+  assert.match(source, /Reject database transaction using storage:read-only API key/);
+});
+
+test("authenticated staging E2E verifies scoped realtime publish, subscription and event replay", () => {
+  assert.match(source, /realtime:publish/);
+  assert.match(source, /realtime:subscribe/);
+  assert.match(source, /Last-Event-ID/);
+  assert.match(source, /Realtime replay did not resume after the supplied event ID/);
+  assert.match(source, /Reject realtime publish using storage:read-only API key/);
+  assert.match(source, /realtime subscribe API key cleanup/);
+  assert.match(source, /realtime publish API key cleanup/);
+});
