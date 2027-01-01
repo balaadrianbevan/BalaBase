@@ -265,7 +265,7 @@ export class BalaBaseClient {
         if (cleanTopic.length > 128) throw new TypeError("Realtime topic must be at most 128 characters.");
         if (!/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(cleanType)) throw new TypeError("Realtime event type is invalid.");
         let payloadBytes;
-        try { payloadBytes = new TextEncoder().encode(JSON.stringify(payload ?? null)).byteLength; }
+        try { payloadBytes = new TextEncoder().encode(JSON.stringify({ type: cleanType, payload: payload ?? null })).byteLength; }
         catch { throw new TypeError("Realtime payload must be JSON serializable."); }
         if (payloadBytes > MAX_REALTIME_PAYLOAD_BYTES) throw new TypeError("Realtime payload exceeds the 64 KiB event limit.");
         return this.request(
