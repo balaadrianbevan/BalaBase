@@ -408,7 +408,7 @@ async function renderApiManagement(){
 }
 
 function renderAiNavigator(){
- const guides=[
+ const guidePaths=[
   {id:"start",title:"Start a new application",description:"A practical route from an empty workspace to an app backend.",steps:[
    ["projects","Create a project","Create a separate workspace for your application and keep its resources grouped."],
    ["database","Design your data","Create collections and records. Start with a small, clear data model and test access rules."],
@@ -462,7 +462,7 @@ function renderAiNavigator(){
   <p>Authentication, projects, database, file storage, API management and realtime foundations are available with current limitations. Hosting and some advanced platform capabilities remain under development. AI inference is not active unless an operator configures an enabled provider.</p>
   <p style="font-size:12px;color:var(--muted)">Navigator mode: built-in guidance and feature search. Live AI-generated answers are not claimed or required for these navigation tools.</p>
  </section>`;
- const search=document.getElementById("navigatorSearch"),results=document.getElementById("navigatorResults"),guides=document.getElementById("navigatorGuides"),walkthrough=document.getElementById("navigatorWalkthrough");
+ const search=document.getElementById("navigatorSearch"),results=document.getElementById("navigatorResults"),guides=document.getElementById("navigatorGuides"),walkthrough=document.getElementById("navigatorWalkthrough"),guideContainer=document.getElementById("navigatorGuides");
  const drawResults=query=>{
   const term=query.trim().toLowerCase();
   const matches=catalogue.filter(item=>!term||(item.name+" "+item.terms).toLowerCase().includes(term));
@@ -474,8 +474,8 @@ function renderAiNavigator(){
   walkthrough.innerHTML=`<h3 style="margin-top:0">${escapeHTML(guide.title)}</h3><p>${escapeHTML(guide.description)}</p><div class="cards">${items}</div>`;
   walkthrough.querySelectorAll("[data-guide-open]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.guideOpen)));
  };
- guides.innerHTML=guides.length?guides.map(guide=>`<article class="card"><h3>${escapeHTML(guide.title)}</h3><p>${escapeHTML(guide.description)}</p><span class="module-status">${guide.steps.length} guided steps</span><button class="secondary" type="button" data-guide-id="${guide.id}" style="display:block;margin-top:14px">Start guide</button></article>`).join(""):"";
- guides.querySelectorAll("[data-guide-id]").forEach(button=>button.addEventListener("click",()=>{const guide=guides.find(item=>item.id===button.dataset.guideId);if(guide)drawGuide(guide)}));
+ guideContainer.innerHTML=guidePaths.length?guidePaths.map(guide=>`<article class="card"><h3>${escapeHTML(guide.title)}</h3><p>${escapeHTML(guide.description)}</p><span class="module-status">${guide.steps.length} guided steps</span><button class="secondary" type="button" data-guide-id="${guide.id}" style="display:block;margin-top:14px">Start guide</button></article>`).join(""):"";
+ guideContainer.querySelectorAll("[data-guide-id]").forEach(button=>button.addEventListener("click",()=>{const guide=guidePaths.find(item=>item.id===button.dataset.guideId);if(guide)drawGuide(guide)}));
  search.addEventListener("input",()=>drawResults(search.value));
  drawResults("");
 }
