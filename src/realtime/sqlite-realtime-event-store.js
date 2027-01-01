@@ -13,9 +13,12 @@ export class SQLiteRealtimeEventStore {
     const options = typeof databasePathOrOptions === "string"
       ? { ...maybeOptions, databasePath: databasePathOrOptions }
       : (databasePathOrOptions ?? {});
-    const { database, databasePath, retentionLimit = 100000 } = options;
+    const { database, databasePath, retentionLimit = 100000, maxPayloadBytes = 64 * 1024 } = options;
     if (!Number.isSafeInteger(retentionLimit) || retentionLimit < 100 || retentionLimit > 1000000) {
       throw new TypeError("Realtime event retention limit must be between 100 and 1000000.");
+    }
+    if (!Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes < 1 || maxPayloadBytes > 1024 * 1024) {
+      throw new TypeError("Realtime event payload limit must be between 1 and 1048576 bytes.");
     }
     if (database && typeof database.prepare !== "function") throw new TypeError("A synchronous SQLite database is required.");
     if (!database && (typeof databasePath !== "string" || !databasePath.trim())) {
@@ -40,6 +43,7 @@ export class SQLiteRealtimeEventStore {
     }
     this.ownsDatabase = !database;
     this.retentionLimit = retentionLimit;
+    this.maxPayloadBytes = maxPayloadBytes;
     this.closed = false;
     this.database.exec("PRAGMA busy_timeout = 5000;");
     this.database.exec("PRAGMA journal_mode = WAL;");
@@ -85,8 +89,10 @@ export class SQLiteRealtimeEventStore {
 
   append(event) {
     this.assertOpen();
-    if (!event || typeof event.id !== "string" || typeof event.projectId !== "string" ||
-        typeof event.topic !== "string" || typeof event.type !== "string" ||
+    if (!event || typeof event.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(event.id) ||
+        typeof event.projectId !== "string" || !event.projectId.trim() || event.projectId.length > 128 ||
+        typeof event.topic !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(event.topic) ||
+        typeof event.type !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(event.type) ||
         !Number.isSafeInteger(event.createdAt) || event.createdAt < 0) {
       throw new RealtimeEventStoreError("Realtime event is invalid.", "INVALID_EVENT");
     }
@@ -94,6 +100,9 @@ export class SQLiteRealtimeEventStore {
     try { payload = JSON.stringify(event.payload === undefined ? null : event.payload); }
     catch { throw new RealtimeEventStoreError("Realtime event payload is not serializable.", "INVALID_EVENT"); }
     if (typeof payload !== "string") throw new RealtimeEventStoreError("Realtime event payload is invalid.", "INVALID_EVENT");
+    if (Buffer.byteLength(payload, "utf8") > this.maxPayloadBytes) {
+      throw new RealtimeEventStoreError("Realtime event payload exceeds the configured limit.", "EVENT_TOO_LARGE");
+    }
     this.database.exec("BEGIN IMMEDIATE;");
     try {
       this.insert.run(event.id, event.projectId, event.topic, event.type, payload, event.createdAt);
