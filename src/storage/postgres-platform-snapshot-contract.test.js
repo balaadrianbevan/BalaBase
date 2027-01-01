@@ -36,7 +36,7 @@ test("rejects a snapshot row with a missing required column", () => {
 
 test("rejects a snapshot row with an unexpected column", () => {
   const snapshot = validSnapshot();
-  snapshot.tables.find(table => table.name === "users").rows.push({
+  snapshot.tables.find(table => table.name === "stored_files").rows.push({
     id: "file-1", owner_id: "owner-1", project_id: "project-1",
     original_name: "file.txt", stored_name: "file.bin", content_type: "text/plain",
     size: 5, created_at: "2026-12-29T00:00:00.000Z", injected: "unexpected"
