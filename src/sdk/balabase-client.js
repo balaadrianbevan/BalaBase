@@ -178,7 +178,6 @@ export class BalaBaseClient {
             const fail = finish(reject);
             const onAbort = () => fail(new BalaBaseApiError("Function job polling was cancelled.", { code: "REQUEST_CANCELLED" }));
             const timer = setTimeout(done, Math.min(intervalMs, Math.max(1, deadline - Date.now())));
-            timer.unref?.();
             if (signal) {
               if (signal.aborted) onAbort();
               else signal.addEventListener("abort", onAbort, { once: true });
