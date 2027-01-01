@@ -9,6 +9,7 @@ const secret = "test-only-shared-secret-with-more-than-32-characters";
 const env = { BALABASE_SHARED_SECRET: secret, AI: { async run(model, input) {
   assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
   assert.ok(input.max_tokens <= 2048);
+  assert.deepEqual(input.chat_template_kwargs, { enable_thinking: false });
   return { response: "A model-generated test answer." };
 }}};
 const auth = { authorization: "Bearer " + secret };
@@ -72,4 +73,16 @@ test("returns a sanitized response when the model binding fails", async () => {
   }), failing);
   assert.equal(response.status, 503);
   assert.equal(JSON.stringify(await response.json()).includes("private provider details"), false);
+});
+
+test("extracts OpenAI-compatible model output when the provider returns choices", async () => {
+  const choicesEnv = { ...env, AI: { async run() {
+    return { choices: [{ message: { content: "BalaAI model test successful." } }] };
+  } } };
+  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "Test response parsing." }] })
+  }), choicesEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).choices[0].message.content, "BalaAI model test successful.");
 });
