@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { BalaBaseFileStorage } from "./file-storage.js";
 import { createQuotaEnforcedFileStorage } from "./file-storage-quota-integration.js";
 import { PostgresFileStorageBackupService } from "./postgres-file-storage-backup.js";
+import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
 import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
@@ -46,6 +47,8 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     const health=await metadata.checkConnection();
     assert.equal(health.connected,true);
     assert.equal(await quota.checkConnection(),true);
+    await ensurePostgresCommitLedger({pool,schemaName});
+    const readWatermark=async()=>Number((await pool.query(`SELECT committed_sequence FROM "${schemaName}"."balabase_recovery_watermark" WHERE singleton_id=1`)).rows[0].committed_sequence);
 
     const file={
       id:randomUUID(),ownerId:"owner-a",projectId:"project-a",
@@ -54,6 +57,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     };
     const inserted=await metadata.insertFile(file);
     assert.equal(inserted.id,file.id);
+    assert.equal(await readWatermark(),1,"file metadata writes and the recovery watermark must commit atomically");
     assert.equal((await metadata.getFile("owner-a","project-a",file.id)).name,"hello.txt");
     assert.equal(await metadata.getFile("owner-b","project-a",file.id),null);
     assert.equal((await metadata.getFileWithStoredName("owner-a","project-a",file.id)).storedName,file.storedName);
@@ -162,7 +166,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       }
     };
     const backupService=new PostgresFileStorageBackupService({
-      pool:backupPool,schemaName,
+      pool:backupPool,schemaName,encryptionKey:randomBytes(32).toString("base64"),
       objectStorage:{
         async putObject({key,body}) { this.key=key;this.bytes=Buffer.from(body);return {etag:"test-etag"}; },
         async getObject({key}) { assert.equal(key,this.key);return {body:this.bytes,sha256:requireDigest(this.bytes)}; }
@@ -170,7 +174,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     });
     const snapshot=await backupService.createSnapshot();
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,5);
+    assert.equal(snapshot.snapshot.tables.length,12);
     assert.equal(snapshotTransactionStatements[0],
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     assert.equal(snapshotTransactionStatements.at(-1),"COMMIT");

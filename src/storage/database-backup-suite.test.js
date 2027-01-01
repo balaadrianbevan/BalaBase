@@ -1,16 +1,17 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { encryptBackupArtifact } from "./backup-artifact-encryption.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDatabaseBackupSuite } from "./database-backup-suite.js";
+import { createDatabaseBackupSuite, REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES, validatePostgresPlatformSnapshot } from "./database-backup-suite.js";
 
 function createDatabase(path, storeType) {
   const database = new DatabaseSync(path);
   if (storeType === "core") {
-    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1');");
+    database.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY); INSERT INTO database_collections VALUES ('c1'); INSERT INTO database_records VALUES ('r1'); CREATE TABLE balabase_recovery_watermark (singleton_id INTEGER PRIMARY KEY CHECK (singleton_id = 1), committed_sequence INTEGER NOT NULL, last_transaction_id TEXT, committed_at TEXT); INSERT INTO balabase_recovery_watermark VALUES (1, 7, 'tx-core-7', '2026-12-28T10:00:00.000Z');");
   } else if (storeType === "file-metadata") {
     database.exec("CREATE TABLE stored_files (stored_name TEXT PRIMARY KEY, size INTEGER NOT NULL);");
   } else {
@@ -161,19 +162,30 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
   };
   const pgSnapshot = {
     version: 1, snapshotId: "pg-file-snapshot-0001", sourceSchema: "balabase",
-    createdAt: "2026-12-28T00:00:00.000Z", tables: []
+    consistency: "repeatable_read_read_only",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    tables: Object.entries(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+      name, columns: [...columns],
+      rows: name === "balabase_recovery_watermark"
+        ? [{ singleton_id: 1, committed_sequence: "0", last_transaction_id: null, committed_at: null }]
+        : []
+    }))
   };
   const pgBytes = Buffer.from(JSON.stringify(pgSnapshot));
   const pgSha = createHash("sha256").update(pgBytes).digest("hex");
+  const encryptionKey = randomBytes(32).toString("base64");
   const postgresFileStorageBackupService = {
     async createSnapshot() {
       return { success: true, snapshotId: pgSnapshot.snapshotId, sourceSchema: pgSnapshot.sourceSchema,
-        createdAt: pgSnapshot.createdAt, sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
+        consistency: pgSnapshot.consistency, createdAt: pgSnapshot.createdAt,
+        sha256: pgSha, sizeBytes: pgBytes.length, bytes: pgBytes, snapshot: pgSnapshot };
     },
     async uploadSnapshot({ snapshot }) {
-      const key = "postgres-file-storage/" + snapshot.snapshotId + ".json";
-      const uploaded = await objectStorage.putObject({ key, body: snapshot.bytes });
-      return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes, verified: true };
+      const key = "postgres-file-storage/" + snapshot.snapshotId + ".enc.json";
+      const encrypted = encryptBackupArtifact(snapshot.bytes, encryptionKey);
+      const uploaded = await objectStorage.putObject({ key, body: encrypted });
+      return { success: true, key, sha256: uploaded.sha256, sizeBytes: uploaded.sizeBytes,
+        plaintextSha256: pgSha, plaintextSizeBytes: pgBytes.length, encrypted: true, verified: true };
     }
   };
   const suite = createDatabaseBackupSuite({
@@ -200,8 +212,10 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
     assert.equal(result.backupSet.verified, true);
     assert.deepEqual(result.backupSet.postgresFileStorageSnapshot, {
       snapshotId: pgSnapshot.snapshotId, sourceSchema: "balabase", createdAt: pgSnapshot.createdAt,
-      key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".json", sha256: pgSha,
-      sizeBytes: pgBytes.length, verified: true
+      key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".enc.json",
+      sha256: (await objectStorage.getObject({ key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".enc.json" })).sha256,
+      sizeBytes: (await objectStorage.getObject({ key: "postgres-file-storage/" + pgSnapshot.snapshotId + ".enc.json" })).sizeBytes,
+      plaintextSha256: pgSha, plaintextSizeBytes: pgBytes.length, encrypted: true, verified: true
     });
     const manifestObject = await objectStorage.getObject({ key: result.backupSet.key });
     const manifest = JSON.parse(manifestObject.body.toString("utf8"));
@@ -211,4 +225,80 @@ test("includes a read-after-write-verified PostgreSQL file-store snapshot in the
     await suite.close(); core.close(); metadata.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("rejects a PostgreSQL platform snapshot that omits required tables", () => {
+  const incomplete = {
+    success: true,
+    snapshotId: "pg-file-snapshot-0001",
+    sourceSchema: "balabase",
+    consistency: "repeatable_read_read_only",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    snapshot: {
+      version: 1, snapshotId: "pg-file-snapshot-0001", sourceSchema: "balabase",
+      consistency: "repeatable_read_read_only",
+      createdAt: "2026-12-28T00:00:00.000Z", tables: []
+    }
+  };
+  incomplete.bytes = Buffer.from(JSON.stringify(incomplete.snapshot));
+  incomplete.sha256 = createHash("sha256").update(incomplete.bytes).digest("hex");
+  incomplete.sizeBytes = incomplete.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(incomplete), /metadata|incomplete|invalid table contract/i);
+});
+
+test("rejects a PostgreSQL platform snapshot with a missing or invalid watermark", () => {
+  const tables = Object.entries(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+    name, columns: [...columns], rows: []
+  }));
+  const invalid = {
+    success: true, snapshotId: "pg-file-snapshot-0002", sourceSchema: "balabase",
+    consistency: "repeatable_read_read_only", createdAt: "2026-12-28T00:00:00.000Z",
+    snapshot: {
+      version: 1, snapshotId: "pg-file-snapshot-0002", sourceSchema: "balabase",
+      consistency: "repeatable_read_read_only", createdAt: "2026-12-28T00:00:00.000Z", tables
+    }
+  };
+  invalid.bytes = Buffer.from(JSON.stringify(invalid.snapshot));
+  invalid.sha256 = createHash("sha256").update(invalid.bytes).digest("hex");
+  invalid.sizeBytes = invalid.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(invalid), /watermark/i);
+});
+
+test("platform snapshot validator rejects missing and unexpected row fields", () => {
+  const makeResult = () => {
+    const snapshot = {
+      version: 1, snapshotId: "pg-contract-test-0001", sourceSchema: "balabase",
+      consistency: "repeatable_read_read_only", createdAt: "2026-12-29T00:00:00.000Z",
+      tables: Object.entries(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).map(([name, columns]) => ({
+        name, columns: [...columns],
+        rows: name === "balabase_recovery_watermark"
+          ? [{ singleton_id: 1, committed_sequence: "0", last_transaction_id: null, committed_at: null }]
+          : []
+      }))
+    };
+    const bytes = Buffer.from(JSON.stringify(snapshot));
+    return {
+      success: true, snapshotId: snapshot.snapshotId, sourceSchema: snapshot.sourceSchema,
+      consistency: snapshot.consistency, createdAt: snapshot.createdAt, snapshot, bytes,
+      sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.length
+    };
+  };
+  const missing = makeResult();
+  missing.snapshot.tables.find(table => table.name === "stored_files").rows.push({ id: "file-1" });
+  missing.bytes = Buffer.from(JSON.stringify(missing.snapshot));
+  missing.sha256 = createHash("sha256").update(missing.bytes).digest("hex");
+  missing.sizeBytes = missing.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(missing), /row columns are incomplete/i);
+
+  const extra = makeResult();
+  extra.snapshot.tables.find(table => table.name === "stored_files").rows.push({
+    id: "u1", email: "a@example.invalid", normalized_email: "a@example.invalid",
+    password_hash: "hash", status: "active", email_verified_at: null,
+    created_at: "2026-12-29T00:00:00.000Z", updated_at: "2026-12-29T00:00:00.000Z",
+    unexpected: true
+  });
+  extra.bytes = Buffer.from(JSON.stringify(extra.snapshot));
+  extra.sha256 = createHash("sha256").update(extra.bytes).digest("hex");
+  extra.sizeBytes = extra.bytes.length;
+  assert.throws(() => validatePostgresPlatformSnapshot(extra), /row columns are incomplete/i);
 });

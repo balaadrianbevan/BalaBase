@@ -5,6 +5,7 @@
  * FOR THE GLORY OF YAHUAH
  */
 import { randomUUID } from "node:crypto";
+import { runPostgresWriteTransaction } from "./postgres-commit-ledger.js";
 
 export const DEFAULT_FILE_STORAGE_QUOTA = Object.freeze({
   maxBytes: 100 * 1024 * 1024, maxFiles: 1000
@@ -101,27 +102,7 @@ class PostgresStoreBase {
   }
   async transaction(callback, ownerId) {
     await this.ensureSchema();
-    const client = await this.pool.connect();
-    let began = false, releaseError;
-    try {
-      await client.query("BEGIN"); began = true;
-      if (ownerId) {
-        // Serialize all quota mutations for an owner, including absent-row creation.
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [ownerId]);
-      }
-      const result = await callback(client);
-      await client.query("COMMIT"); began = false;
-      return result;
-    } catch (error) {
-      if (began) {
-        try { await client.query("ROLLBACK"); }
-        catch (rollbackError) {
-          releaseError = rollbackError;
-          throw new AggregateError([error, rollbackError], "Storage transaction and rollback failed.");
-        }
-      } else releaseError = error;
-      throw error;
-    } finally { client.release(releaseError); }
+    return runPostgresWriteTransaction({pool:this.pool,schemaName:this.schemaName,callback,ownerId});
   }
   async close() { this.closed = true; /* Shared pool lifecycle belongs to server composition. */ }
 }
@@ -155,11 +136,11 @@ export class PostgresFileMetadataStore extends PostgresStoreBase {
     const createdAt = validTimestamp(file.createdAt);
 
     await this.ensureSchema();
-    const result = await this.pool.query(`
+    const result = await this.transaction(client => client.query(`
       INSERT INTO ${this.schema}."stored_files"
       (id, owner_id, project_id, original_name, stored_name, content_type, size, created_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *
-    `, [id, ownerId, projectId, originalName, storedName, contentType, size, createdAt]);
+    `, [id, ownerId, projectId, originalName, storedName, contentType, size, createdAt]));
     return mapFile(result.rows[0]);
   }
   async getFile(ownerId, projectId, fileId) {
@@ -234,6 +215,23 @@ export class PostgresFileStorageQuota extends PostgresStoreBase {
       ON ${this.schema}."file_upload_reservations"(owner_id,project_id)`);
     await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_quota_reservations_expiry
       ON ${this.schema}."file_upload_reservations"(expires_at)`);
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schema}."file_upload_reservation_outcomes" (
+      reservation_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      size BIGINT NOT NULL CHECK(size>0), outcome TEXT NOT NULL, resolved_at TIMESTAMPTZ NOT NULL
+    )`);
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schema}."file_operation_outbox" (
+      id TEXT PRIMARY KEY, operation_type TEXT NOT NULL, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      file_id TEXT NOT NULL, stored_name TEXT NOT NULL, size BIGINT NOT NULL CHECK(size>=0),
+      release_quota BOOLEAN NOT NULL DEFAULT TRUE, reservation_id TEXT, status TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0, available_at TIMESTAMPTZ NOT NULL, lease_until TIMESTAMPTZ,
+      lease_token TEXT, last_error TEXT, created_at TIMESTAMPTZ NOT NULL, completed_at TIMESTAMPTZ
+    )`);
+    await this.pool.query(`CREATE INDEX IF NOT EXISTS idx_file_operation_outbox_available
+      ON ${this.schema}."file_operation_outbox"(status,available_at,created_at)`);
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS ${this.schema}."file_quota_releases" (
+      operation_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, project_id TEXT NOT NULL,
+      released_bytes BIGINT NOT NULL CHECK(released_bytes>=0), created_at TIMESTAMPTZ NOT NULL
+    )`);
   }
   async ensureUsage(client, ownerId, projectId) {
     await client.query(`INSERT INTO ${this.schema}."project_file_usage"(owner_id,project_id,updated_at)
