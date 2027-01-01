@@ -231,3 +231,12 @@ test("Functions workspace exposes only trusted tasks and renders inspectable job
  assert.match(section,/durable SQLite leases/);
  assert.doesNotMatch(section,/value="example\.process"/);
 });
+
+test("Monitoring displays measured realtime retention and trusted worker counters", () => {
+ assert.match(html,/retainedEvents/);
+ assert.match(html,/publishedEvents/);
+ assert.match(html,/activeSubscribers/);
+ assert.match(html,/compute\?\.worker\?\.succeeded/);
+ assert.match(html,/compute\?\.worker\?\.failed/);
+ assert.match(html,/Trusted platform tasks only/);
+});
