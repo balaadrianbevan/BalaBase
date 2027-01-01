@@ -74,3 +74,13 @@ test("mobile dashboard keeps one natural page scroll and touch-friendly navigati
  assert.match(html,/\.sidebar\{[\s\S]*?position:fixed/);
  assert.match(html,/backdrop-filter:none/);
 });
+
+
+test("tablet dashboard has dedicated navigation, content, service and quick-start layouts",()=>{
+ assert.match(html,/@media \(min-width:761px\) and \(max-width:1100px\)/);
+ assert.match(html,/\.sidebar\{width:196px;padding:16px 10px\}/);
+ assert.match(html,/\.bb-home-grid\{grid-template-columns:minmax\(0,1fr\);gap:15px\}/);
+ assert.match(html,/\.bb-service-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:11px\}/);
+ assert.match(html,/\.bb-quick-steps\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}/);
+ assert.match(html,/@media \(min-width:900px\) and \(max-width:1100px\)/);
+});
