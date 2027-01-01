@@ -156,7 +156,7 @@ test("BalaAI dashboard provides a new-chat control and sends role-aware multi-tu
 });
 test("BalaAI chat exposes safe provider diagnostics without treating offline fallback as model history",()=>{
  assert.match(html,/error\.requestId=typeof data\.requestId==="string"\?data\.requestId:null/);
- assert.match(html,/Request ID: \+error\.requestId/);
+ assert.match(html,/Request ID: \"\+error\.requestId/);
  assert.match(html,/Model generation failed/);
  assert.doesNotMatch(html,/conversation\.push\(\{role:"assistant",text:fallback\}\)/);
 });
