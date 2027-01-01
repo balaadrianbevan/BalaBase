@@ -75,7 +75,7 @@ test("authenticated staging E2E executes only registered function jobs and verif
 test("authenticated staging E2E verifies atomic database commit and rollback isolation", () => {
   assert.match(source, /Atomic database transaction commit/);
   assert.match(source, /Rollback atomic transaction after a missing record/);
-  assert.match(source, /atomic: true/);
+  assert.match(source, /atomic === true/);
   assert.match(source, /atomic-rollback-/);
   assert.match(source, /Reject database transaction using storage:read-only API key/);
 });
