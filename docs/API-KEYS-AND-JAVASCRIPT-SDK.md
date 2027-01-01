@@ -115,8 +115,13 @@ Realtime publishing and SSE subscription are also available:
 ```js
 await client.realtime.publish("PROJECT_ID", "updates", { changed: true });
 
+let lastEventId = null;
 const stream = await client.realtime.subscribe("PROJECT_ID", "updates", {
-  onEvent: event => console.log(event.data)
+  lastEventId, // resume after the last event ID saved by your application
+  onEvent: event => {
+    lastEventId = event.id;
+    console.log(event.data);
+  }
 });
 
 // Call when the application no longer needs the stream.
@@ -130,8 +135,10 @@ await stream.done;
 
 - `GET /api/realtime/projects/{projectId}/events?topic={topic}` opens an authenticated Server-Sent Events stream.
 - `POST /api/realtime/projects/{projectId}/events?topic={topic}` publishes a JSON event using `type` and `payload`.
+- A subscriber can send the `Last-Event-ID` header to replay up to the most recent 500 retained events after that cursor. The SDK accepts a saved UUID cursor as `lastEventId`; save each received `event.id` if the application needs to resume after reconnecting.
+- Event history is persisted in the instance's SQLite event store and is bounded by its retention policy. Live fan-out is in-process only: multiple Render instances do not share subscribers or deliver events across hosts. Replay is best-effort within retained history, not an exactly-once delivery guarantee.
 
-Session-based subscriptions and publishes use the trusted project authorization policy. Bearer keys require `realtime:subscribe` or `realtime:publish`. The current broker is bounded, in-process and non-durable; it does not promise multi-host fan-out, replay or durable delivery.
+Session-based subscriptions and publishes use the trusted project authorization policy. Bearer keys require `realtime:subscribe` or `realtime:publish`. The current broker is bounded and in-process. Event history is persisted per instance for bounded SSE replay, but is not shared across hosts and does not provide exactly-once delivery.
 
 ## Current limitations
 
