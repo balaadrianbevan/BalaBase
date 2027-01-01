@@ -38,15 +38,16 @@ export class AiProviderRegistry {
     if (typeof options.enabled !== "undefined" && typeof options.enabled !== "boolean") {
       throw new AiProviderRegistryError("AI provider enabled flag must be boolean.", "INVALID_PROVIDER_STATE");
     }
-    const entry = Object.freeze({ adapter, enabled: options.enabled === true });
+    const registration = Symbol(name);
+    const entry = Object.freeze({ adapter, enabled: options.enabled === true, registration });
     this.#providers.set(name, entry);
     let registered = true;
     return () => {
       if (!registered) return false;
       registered = false;
-      // setEnabled replaces the immutable entry while preserving the adapter.
-      // Unregistration must still work after any number of enable/disable changes.
-      if (this.#providers.get(name)?.adapter !== adapter) return false;
+      // A stale unregister callback must never remove a later registration,
+      // even when the same adapter instance is registered again.
+      if (this.#providers.get(name)?.registration !== registration) return false;
       return this.#providers.delete(name);
     };
   }
