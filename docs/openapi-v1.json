@@ -1054,6 +1054,52 @@
         },
         "x-required-scope": "storage:read"
       }
+    },
+    "/functions/projects/{projectId}/jobs/{jobId}": {
+      "get": {
+        "summary": "Inspect one project function job and its recorded result",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project-scoped function job state and result"
+          },
+          "401": {
+            "description": "Session or functions:read key required"
+          },
+          "403": {
+            "description": "Project function read permission denied"
+          },
+          "404": {
+            "description": "Job does not exist in the requested project"
+          }
+        },
+        "x-required-scope": "functions:read"
+      }
     }
   },
   "components": {

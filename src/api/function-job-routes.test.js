@@ -19,7 +19,8 @@ function response() {
 const calls = [];
 const queue = {
   enqueue(input) { const job = { id: "job-1", status: "queued", ...input }; calls.push(job); return job; },
-  listProject(projectId, limit) { return [{ projectId, limit, id: "job-1" }]; }
+  listProject(projectId, limit) { return [{ projectId, limit, id: "job-1" }]; },
+  get(id) { return calls.find(item => item.id === id) || null; }
 };
 const permissions = [];
 const handler = createFunctionJobRoutes({
@@ -38,6 +39,7 @@ const handler = createFunctionJobRoutes({
       return { authorized: true, userId: "user-1" };
     }
   },
+  availableFunctions: ["thumbnail.process"],
   apiKeys: {
     verify(token, options) { return token === "valid-api-key" ? { keyId: "key-1", projectId: options.projectId } : null; },
     recordUsage(event) { calls.push({ usage: event }); }
@@ -148,4 +150,31 @@ test("accepts only the exact JSON media type while allowing parameters", async (
     assert.equal(rejected.statusCode, 415, contentType || "(missing content type)");
     assert.equal(JSON.parse(rejected.body).code, "UNSUPPORTED_MEDIA_TYPE");
   }
+});
+
+
+test("reads a single job only within its owning project", async () => {
+  const created = response();
+  await handler(request("/api/functions/projects/project-1/jobs", {
+    body: { functionName: "thumbnail.process", payload: { fileId: "file-1" } }
+  }), created);
+  const jobId = JSON.parse(created.body).job.id;
+  const read = response();
+  await handler(request("/api/functions/projects/project-1/jobs/" + encodeURIComponent(jobId), { method: "GET" }), read);
+  assert.equal(read.statusCode, 200);
+  assert.equal(JSON.parse(read.body).job.id, jobId);
+
+  const foreign = response();
+  await handler(request("/api/functions/projects/project-2/jobs/" + encodeURIComponent(jobId), { method: "GET" }), foreign);
+  assert.equal(foreign.statusCode, 404);
+  assert.equal(JSON.parse(foreign.body).code, "JOB_NOT_FOUND");
+});
+
+test("rejects jobs that do not match the trusted runtime function registry", async () => {
+  const res = response();
+  await handler(request("/api/functions/projects/project-1/jobs", {
+    body: { functionName: "customer.uploaded-script", payload: {} }
+  }), res);
+  assert.equal(res.statusCode, 400);
+  assert.equal(JSON.parse(res.body).code, "FUNCTION_NOT_REGISTERED");
 });

@@ -51,3 +51,12 @@ test("documents project storage quota reporting with least-privilege scope", () 
   assert.ok(spec.components.schemas.ProjectStorageQuota.required.includes("availableBytes"));
   assert.ok(spec.components.schemas.ProjectStorageQuota.required.includes("reservedBytes"));
 });
+
+
+test("documents project-scoped individual function job inspection", () => {
+  const operation = spec.paths["/functions/projects/{projectId}/jobs/{jobId}"].get;
+  assert.equal(operation["x-required-scope"], "functions:read");
+  assert.deepEqual(operation.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
+  assert.equal(operation.parameters.length, 2);
+  assert.ok(operation.responses["404"]);
+});

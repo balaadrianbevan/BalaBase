@@ -127,16 +127,25 @@ export class SQLiteFunctionJobQueue {
     return decode(this.getById.get(id));
   }
 
-  claim({ workerId, now = Date.now(), leaseMs = 30000 } = {}) {
+  claim({ workerId, now = Date.now(), leaseMs = 30000, functionNames = null } = {}) {
     this.assertOpen();
     if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 128 ||
         !Number.isSafeInteger(now) || now < 0 ||
         !Number.isSafeInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300000) {
       throw new FunctionJobQueueError("Invalid worker lease request.", "INVALID_WORKER_LEASE");
     }
+    if (functionNames !== null && (!Array.isArray(functionNames) || functionNames.length > 100 ||
+        functionNames.some(name => typeof name !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(name)))) {
+      throw new FunctionJobQueueError("Worker function allowlist is invalid.", "INVALID_WORKER_FUNCTIONS");
+    }
+    if (Array.isArray(functionNames) && functionNames.length === 0) return null;
     return this.transaction(() => {
       this.expireStatement.run(now, now, now);
-      const row = this.getNext.get(now);
+      const row = functionNames === null
+        ? this.getNext.get(now)
+        : this.db.prepare("SELECT * FROM function_jobs WHERE status = 'queued' AND available_at <= ? AND function_name IN (" +
+          functionNames.map(() => "?").join(",") +
+          ") ORDER BY available_at ASC, created_at ASC LIMIT 1").get(now, ...functionNames);
       if (!row) return null;
       const leaseToken = randomUUID();
       const updated = this.updateLease.run(leaseToken, now + leaseMs, now, row.id);

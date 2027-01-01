@@ -22,6 +22,7 @@ export function buildRuntimeProviderInventory(services = {}) {
     realtimeEventStore,
     aiProviderRegistry,
     functionJobQueue,
+    functionJobWorker,
     requestMetrics,
     securityAuditAnchorStore,
     deploymentCommitSha = null,
@@ -89,6 +90,9 @@ export function buildRuntimeProviderInventory(services = {}) {
     },
     compute: {
       jobQueue: providerName(functionJobQueue),
+      worker: typeof functionJobWorker?.getStatus === "function"
+        ? functionJobWorker.getStatus()
+        : { running: false, registeredFunctions: [] },
       executesUserCode: false
     }
   };

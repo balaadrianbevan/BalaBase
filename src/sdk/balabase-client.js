@@ -144,6 +144,47 @@ export class BalaBaseClient {
       listJobs: (projectId, { limit = 50 } = {}, options = {}) => {
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError("Job limit must be an integer from 1 to 100.");
         return this.request(`/api/functions/projects/${encode(projectId, "Project ID")}/jobs?limit=${limit}`, options);
+      },
+      getJob: (projectId, jobId, options = {}) => this.request(
+        `/api/functions/projects/${encode(projectId, "Project ID")}/jobs/${encode(jobId, "Job ID")}`,
+        options
+      ),
+      waitForJob: async (projectId, jobId, {
+        intervalMs = 1000, timeoutMs = 30000, signal
+      } = {}) => {
+        if (!Number.isSafeInteger(intervalMs) || intervalMs < 100 || intervalMs > 10000 ||
+            !Number.isSafeInteger(timeoutMs) || timeoutMs < intervalMs || timeoutMs > 120000) {
+          throw new TypeError("Job polling interval or timeout is invalid.");
+        }
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (signal?.aborted) throw new BalaBaseApiError("Function job polling was cancelled.", { code: "REQUEST_CANCELLED" });
+          const result = await this.request(
+            `/api/functions/projects/${encode(projectId, "Project ID")}/jobs/${encode(jobId, "Job ID")}`,
+            { signal, timeoutMs: Math.min(10000, Math.max(1, deadline - Date.now())) }
+          );
+          const job = result.job;
+          if (job && ["succeeded", "failed"].includes(job.status)) return job;
+          await new Promise((resolve, reject) => {
+            let settled = false;
+            const finish = callback => value => {
+              if (settled) return;
+              settled = true;
+              if (signal) signal.removeEventListener("abort", onAbort);
+              clearTimeout(timer);
+              callback(value);
+            };
+            const done = finish(resolve);
+            const fail = finish(reject);
+            const onAbort = () => fail(new BalaBaseApiError("Function job polling was cancelled.", { code: "REQUEST_CANCELLED" }));
+            const timer = setTimeout(done, Math.min(intervalMs, Math.max(1, deadline - Date.now())));
+            if (signal) {
+              if (signal.aborted) onAbort();
+              else signal.addEventListener("abort", onAbort, { once: true });
+            }
+          });
+        }
+        throw new BalaBaseApiError("Function job polling timed out.", { code: "JOB_POLL_TIMEOUT" });
       }
     });
 

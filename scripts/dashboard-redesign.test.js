@@ -180,8 +180,8 @@ test("Functions workspace submits and inspects authenticated project-scoped queu
  assert.match(html,/async function renderFunctions\(\)/);
  assert.match(html,/api\/functions\/projects\//);
  assert.match(html,/functionName,payload:data,maxAttempts:Number\(attempts\.value\)/);
- assert.match(html,/Customer code was not executed/);
- assert.match(html,/Sandboxed workers, CPU\/memory\/time limits, secrets isolation/);
+ assert.match(html,/trusted worker queue/);
+ assert.match(html,/durable SQLite leases/);
 });
 test("Monitoring workspace displays live health and readiness without invented telemetry",()=>{
  assert.match(html,/async function renderObservability\(\)/);
@@ -217,4 +217,17 @@ test("Analytics workspace reads real project API keys, file metadata, storage qu
  assert.match(html,/No synthetic traffic or estimated capacity is shown/);
  assert.match(html,/quota ledger/);
  assert.match(html,/recorded daily request and character counters/);
+});
+
+
+test("Functions workspace exposes only trusted tasks and renders inspectable job results",()=>{
+ const section=html.slice(html.indexOf("async function renderFunctions()"),html.indexOf("\nasync function ",html.indexOf("async function renderFunctions()")+30));
+ assert.match(section,/platform\.health-check/);
+ assert.match(section,/platform\.project-storage-report/);
+ assert.match(section,/platform\.ai-provider-status/);
+ assert.match(section,/jobs\?limit=50/);
+ assert.match(section,/jobs\/\"\+encodeURIComponent\(jobId\)/);
+ assert.match(section,/fnJobDetail/);
+ assert.match(section,/durable SQLite leases/);
+ assert.doesNotMatch(section,/value="example\.process"/);
 });
