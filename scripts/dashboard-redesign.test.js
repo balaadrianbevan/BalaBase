@@ -268,3 +268,7 @@ test("API Management exposes atomic key rotation and one-time replacement token 
  assert.match(html,/previous token is revoked/);
  assert.match(html,/Copy the replacement now/);
 });
+
+test("BalaAI welcome greeting begins with the full praise",()=>{
+ assert.match(html,/HALAL YAHUAH ALUAH! I am BalaAI, your BalaBase platform guide\\./);
+});
