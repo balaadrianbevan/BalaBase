@@ -14,8 +14,10 @@ import { createServer as createNetServer } from "node:net";
 import { TigrisObjectStorage } from "../src/storage/tigris-object-storage.js";
 import { TigrisRemoteRestoreService } from "../src/storage/tigris-remote-restore-service.js";
 import { PostgresFileStorageBackupService } from "../src/storage/postgres-file-storage-backup.js";
+import { decryptBackupArtifact } from "../src/storage/backup-artifact-encryption.js";
 
 import { REQUIRED_RESTORE_TARGETS, selectLatestBackupSet } from "./remote-tigris-restore-drill-selection.js";
+import { measureRecoverySlo } from "../src/storage/recovery-slo.js";
 const required = (name) => {
   const value = process.env[name];
   if (typeof value !== "string" || !value.trim()) throw new Error("Missing required GitHub Actions secret: " + name);
@@ -152,7 +154,7 @@ async function main() {
     listings,
     getObject: options => storage.getObject(options)
   });
-  const { manifest, byTarget } = selected;
+  const { manifest, byTarget, coreRecoveryWatermark, trueCommittedWriteRpoEvidenceAvailable } = selected;
   const metadata = byTarget.get("file-metadata");
   const postgresSnapshotEntry = manifest.postgresFileStorageSnapshot ?? null;
   const snapshot = manifest.fileSnapshot;
@@ -203,30 +205,44 @@ async function main() {
 
     let postgresFileStorageResult = null;
     if (postgresSnapshotEntry !== null) {
-      if (postgresSnapshotEntry.verified !== true || typeof postgresSnapshotEntry.key !== "string" ||
-          typeof postgresSnapshotEntry.sourceSchema !== "string" || typeof postgresSnapshotEntry.sha256 !== "string" ||
-          !Number.isSafeInteger(postgresSnapshotEntry.sizeBytes)) {
-        throw new Error("PostgreSQL file storage snapshot reference is invalid.");
+      const postgresBackupEncryptionKey = required("BALABASE_POSTGRES_BACKUP_ENCRYPTION_KEY");
+      if (postgresSnapshotEntry.verified !== true || postgresSnapshotEntry.encrypted !== true ||
+          typeof postgresSnapshotEntry.key !== "string" || typeof postgresSnapshotEntry.sourceSchema !== "string" ||
+          typeof postgresSnapshotEntry.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(postgresSnapshotEntry.sha256) ||
+          typeof postgresSnapshotEntry.plaintextSha256 !== "string" ||
+          !/^[a-f0-9]{64}$/i.test(postgresSnapshotEntry.plaintextSha256) ||
+          !Number.isSafeInteger(postgresSnapshotEntry.sizeBytes) || postgresSnapshotEntry.sizeBytes < 1 ||
+          !Number.isSafeInteger(postgresSnapshotEntry.plaintextSizeBytes) || postgresSnapshotEntry.plaintextSizeBytes < 1) {
+        throw new Error("Encrypted PostgreSQL file storage snapshot reference is invalid.");
       }
       const remoteSnapshot = await storage.getObject({ key: postgresSnapshotEntry.key });
-      const snapshotBytes = Buffer.from(remoteSnapshot.body);
+      const encryptedBytes = Buffer.from(remoteSnapshot.body);
+      const encryptedSha256 = digest(encryptedBytes);
+      if (encryptedSha256 !== postgresSnapshotEntry.sha256 || remoteSnapshot.sha256 !== encryptedSha256 ||
+          encryptedBytes.length !== postgresSnapshotEntry.sizeBytes) {
+        throw new Error("Encrypted PostgreSQL file storage snapshot failed remote integrity verification.");
+      }
+      // Legacy plaintext artifacts are rejected: only the authenticated v1 envelope is accepted.
+      const snapshotBytes = decryptBackupArtifact(encryptedBytes, postgresBackupEncryptionKey);
       const snapshotSha256 = digest(snapshotBytes);
-      if (snapshotSha256 !== postgresSnapshotEntry.sha256 || remoteSnapshot.sha256 !== snapshotSha256 ||
-          snapshotBytes.length !== postgresSnapshotEntry.sizeBytes) {
-        throw new Error("PostgreSQL file storage snapshot failed remote integrity verification.");
+      if (snapshotSha256 !== postgresSnapshotEntry.plaintextSha256 ||
+          snapshotBytes.length !== postgresSnapshotEntry.plaintextSizeBytes) {
+        throw new Error("Decrypted PostgreSQL file storage snapshot failed plaintext integrity verification.");
       }
       const postgresSnapshot = JSON.parse(snapshotBytes.toString("utf8"));
       const pool = new Pool({ connectionString: required("BALABASE_RESTORE_TEST_POSTGRES_URL"), max: 2, connectionTimeoutMillis: 10000 });
       const targetSchemaName = "restore_" + randomUUID().replace(/-/g, "").slice(0, 24);
       try {
         const service = new PostgresFileStorageBackupService({ pool, schemaName: postgresSnapshotEntry.sourceSchema });
-        const restored = await service.restoreSnapshot({ snapshot: postgresSnapshot, expectedSha256: snapshotSha256, targetSchemaName });
+        const restored = await service.restoreSnapshot({ snapshot: postgresSnapshot, expectedSha256: postgresSnapshotEntry.plaintextSha256, targetSchemaName });
         if (restored?.success !== true || restored.targetSchema !== targetSchemaName ||
-            restored.snapshotId !== postgresSnapshotEntry.snapshotId || restored.sha256 !== postgresSnapshotEntry.sha256) {
+            restored.snapshotId !== postgresSnapshotEntry.snapshotId || restored.sha256 !== postgresSnapshotEntry.plaintextSha256) {
           throw new Error("Isolated PostgreSQL file storage restore verification failed.");
         }
         postgresFileStorageResult = { verified: true, snapshotId: restored.snapshotId,
-          sourceSchema: restored.sourceSchema, targetSchema: restored.targetSchema, restoredTables: restored.restoredTables };
+          sourceSchema: restored.sourceSchema, targetSchema: restored.targetSchema,
+          committedWriteWatermark: restored.committedWriteWatermark,
+          restoredTables: restored.restoredTables };
       } finally {
         await pool.query('DROP SCHEMA IF EXISTS "' + targetSchemaName + '" CASCADE').catch(() => {});
         await pool.end();
@@ -246,6 +262,8 @@ async function main() {
     }
     const firstHealth = firstRuntime.health;
     const firstStartupSeconds = Number(((now() - restoredServiceStartedAt) / 1000).toFixed(3));
+    const recoveryCompletedAt = new Date();
+    const recoverySlo = measureRecoverySlo({ backupCreatedAt: manifest.createdAt, drillStartedAt: startedAt, serviceHealthyAt: recoveryCompletedAt, rpoTargetMinutes: 15, rtoTargetMinutes: 60 });
     await stopRestoredService(firstRuntime.child);
 
     const restartStartedAt = now();
@@ -282,7 +300,19 @@ async function main() {
         remoteRestoreApiEnabled: false,
         platformRestoreApiEnabled: false
       },
+      committedWriteWatermark: {
+        present: trueCommittedWriteRpoEvidenceAvailable,
+        sequence: coreRecoveryWatermark?.sequence ?? null,
+        committedAt: coreRecoveryWatermark?.committedAt ?? null,
+        trueRpoMeasured: false
+      },
+      postgresFileStoreCommitWatermark: {
+        capturedAndRestored: Boolean(postgresFileStorageResult?.committedWriteWatermark),
+        restored: postgresFileStorageResult?.committedWriteWatermark ?? null,
+        trueRpoMeasured: false
+      },
       measured: {
+        recoverySlo,
         startedAt: startedAt.toISOString(),
         completedAt: completedAt.toISOString(),
         downloadAndVerificationSeconds: Number(((now() - startedClock) / 1000).toFixed(3))
@@ -294,6 +324,8 @@ async function main() {
         "Service startup and one restart were tested on an isolated ephemeral GitHub Actions runner, not durable hosting storage.",
         "Measured startup/restart durations are a controlled smoke-test measurement, not a production RTO commitment.",
         "The drill does not prove persistence across host replacement or authorize production cutover.",
+        "The PostgreSQL file-store watermark is restored when its snapshot is present, but no live source-side watermark is captured for a true committed-write RPO comparison.",
+        ...(trueCommittedWriteRpoEvidenceAvailable ? [] : ["This legacy backup set has no committed-write watermark; backup-age is only an RPO proxy and true committed-write RPO remains unmeasured."]),
         ...(postgresFileStorageResult ? [] : ["No PostgreSQL file-store snapshot was present in this backup set; the optional PostgreSQL restore path was not exercised."])
       ]
     };
