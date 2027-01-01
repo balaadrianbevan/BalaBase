@@ -485,7 +485,6 @@ export class BalaBaseClient {
         controller.signal.removeEventListener("abort", abort);
         resolve();
       }, ms);
-      timer.unref?.();
       const abort = () => {
         clearTimeout(timer);
         controller.signal.removeEventListener("abort", abort);
