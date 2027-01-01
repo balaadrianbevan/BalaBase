@@ -268,3 +268,13 @@ test("API Management exposes atomic key rotation and one-time replacement token 
  assert.match(html,/previous token is revoked/);
  assert.match(html,/Copy the replacement now/);
 });
+
+test("API Management and other workspaces use consistent dark form-control surfaces",()=>{
+ assert.match(html,/#dashboard input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)/);
+ assert.match(html,/#dashboard select/);
+ assert.match(html,/#dashboard textarea/);
+ assert.match(html,/background-color:#09182a!important/);
+ assert.match(html,/border:1px solid #294766!important/);
+ assert.match(html,/::placeholder/);
+ assert.match(html,/accent-color:var\(--blue2\)/);
+});
