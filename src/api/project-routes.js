@@ -416,7 +416,7 @@ export function createProjectRoutes(options = {}) {
        * security context and owner permission for every operation.
        */
       const apiKeyMatch = url.pathname.match(
-        /^\/api\/projects\/([^/]+)\/api-keys(?:\/([^/]+)(?:\/(usage))?)?$/
+        /^\/api\/projects\/([^/]+)\/api-keys(?:\/([^/]+)(?:\/(usage|rotate))?)?$/
       );
       if (apiKeyMatch) {
         if (!apiKeys) {
@@ -425,6 +425,7 @@ export function createProjectRoutes(options = {}) {
         const apiProjectId = decodeProjectId(apiKeyMatch[1]);
         const keyId = apiKeyMatch[2] ? decodeProjectId(apiKeyMatch[2]) : null;
         const usageEndpoint = apiKeyMatch[3] === "usage";
+        const rotateEndpoint = apiKeyMatch[3] === "rotate";
         if (method === "GET" && usageEndpoint && keyId) {
           const queryNames = [...url.searchParams.keys()];
           if (queryNames.some(name => !["since", "limit"].includes(name)) ||
@@ -449,6 +450,12 @@ export function createProjectRoutes(options = {}) {
           sendJSON(response, 200, { success: true, usage });
           return;
         }
+        if (rotateEndpoint && method === "POST" && keyId) {
+          const rotated = await apiKeys.rotate({ securityContext, projectId: apiProjectId, keyId });
+          sendJSON(response, 200, { success: true, ...rotated });
+          return;
+        }
+        if (rotateEndpoint) throw new ProjectRouteError("API key rotation endpoint not found.", 404, "API_KEY_ROTATION_NOT_FOUND");
         if (usageEndpoint) {
           throw new ProjectRouteError("API key usage endpoint not found.", 404, "API_KEY_USAGE_NOT_FOUND");
         }
