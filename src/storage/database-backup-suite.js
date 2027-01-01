@@ -9,6 +9,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { createDatabaseBackupRuntime } from "./database-backup-runtime.js";
+import { POSTGRES_PLATFORM_SNAPSHOT_TABLES, validatePostgresPlatformSnapshotDocument } from "./postgres-platform-snapshot-contract.js";
 
 const TARGET_ID_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const DEFAULT_REQUIRED_TABLES = Object.freeze({
@@ -21,6 +22,34 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
   "migration-audit": ["database_shard_migration_recovery_audit"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+export const REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES = POSTGRES_PLATFORM_SNAPSHOT_TABLES;
+
+export function validatePostgresPlatformSnapshot(snapshotResult) {
+  const snapshot = snapshotResult?.snapshot;
+  if (snapshotResult?.success !== true || !snapshot ||
+      snapshot.version !== 1 ||
+      typeof snapshot.snapshotId !== "string" ||
+      snapshot.snapshotId !== snapshotResult.snapshotId ||
+      typeof snapshot.sourceSchema !== "string" ||
+      !/^[a-z][a-z0-9_]{0,62}$/.test(snapshot.sourceSchema) ||
+      snapshot.sourceSchema !== snapshotResult.sourceSchema ||
+      snapshot.consistency !== "repeatable_read_read_only" ||
+      snapshotResult.consistency !== snapshot.consistency ||
+      !Number.isFinite(Date.parse(snapshot.createdAt)) ||
+      snapshotResult.createdAt !== snapshot.createdAt ||
+      !Array.isArray(snapshot.tables) ||
+      snapshot.tables.length !== Object.keys(REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES).length ||
+      !Buffer.isBuffer(snapshotResult.bytes) ||
+      digest(snapshotResult.bytes) !== snapshotResult.sha256 ||
+      snapshotResult.sizeBytes !== snapshotResult.bytes.length ||
+      !snapshotResult.bytes.equals(Buffer.from(JSON.stringify(snapshot)))) {
+    throw new Error("PostgreSQL platform snapshot metadata or serialized integrity is invalid.");
+  }
+
+  validatePostgresPlatformSnapshotDocument(snapshot);
+  return true;
+}
+
 
 async function publishBackupSet({ results, runtimes, targetDefinitions, objectStorage, startedAt, postgresFileStorageSnapshot = null }) {
   if (!objectStorage || typeof objectStorage.putObject !== "function" || typeof objectStorage.getObject !== "function") return null;
@@ -256,28 +285,27 @@ export function createDatabaseBackupSuite(options = {}) {
       if (Object.keys(errors).length === 0 && postgresFileStorageBackupService) {
         try {
           const snapshot = await postgresFileStorageBackupService.createSnapshot();
-          if (snapshot?.success !== true || !snapshot.snapshot ||
-              !Buffer.isBuffer(snapshot.bytes) || digest(snapshot.bytes) !== snapshot.sha256 ||
-              snapshot.sizeBytes !== snapshot.bytes.length) {
-            throw new Error("PostgreSQL file storage snapshot failed local integrity validation.");
-          }
+          validatePostgresPlatformSnapshot(snapshot);
           const uploaded = await postgresFileStorageBackupService.uploadSnapshot({ snapshot });
           if (uploaded?.success !== true || uploaded.verified !== true ||
-              typeof uploaded.key !== "string" || uploaded.sha256 !== snapshot.sha256 ||
-              uploaded.sizeBytes !== snapshot.sizeBytes) {
-            throw new Error("PostgreSQL file storage snapshot failed remote verification.");
+              uploaded.encrypted !== true || typeof uploaded.key !== "string" ||
+              uploaded.plaintextSha256 !== snapshot.sha256 ||
+              uploaded.plaintextSizeBytes !== snapshot.sizeBytes ||
+              typeof uploaded.sha256 !== "string" || uploaded.sizeBytes < 1) {
+            throw new Error("PostgreSQL file storage snapshot is not encrypted and remotely verified.");
           }
           const retrieved = await options.objectStorage.getObject({ key: uploaded.key });
           const retrievedBytes = Buffer.from(retrieved.body);
           const retrievedSha256 = digest(retrievedBytes);
-          if (retrievedSha256 !== snapshot.sha256 || retrieved.sha256 !== retrievedSha256 ||
-              retrievedBytes.length !== snapshot.sizeBytes) {
-            throw new Error("PostgreSQL file storage snapshot read-after-write verification failed.");
+          if (retrievedSha256 !== uploaded.sha256 || retrieved.sha256 !== retrievedSha256 ||
+              retrievedBytes.length !== uploaded.sizeBytes) {
+            throw new Error("Encrypted PostgreSQL snapshot read-after-write verification failed.");
           }
           postgresFileStorageSnapshot = Object.freeze({
             snapshotId: snapshot.snapshotId, sourceSchema: snapshot.sourceSchema,
-            createdAt: snapshot.createdAt, key: uploaded.key, sha256: snapshot.sha256,
-            sizeBytes: snapshot.sizeBytes, verified: true
+            createdAt: snapshot.createdAt, key: uploaded.key, sha256: uploaded.sha256,
+            sizeBytes: uploaded.sizeBytes, plaintextSha256: snapshot.sha256,
+            plaintextSizeBytes: snapshot.sizeBytes, encrypted: true, verified: true
           });
         } catch (error) {
           errors["postgres-file-storage"] = error instanceof Error ? error.message : "PostgreSQL file storage backup failed.";
