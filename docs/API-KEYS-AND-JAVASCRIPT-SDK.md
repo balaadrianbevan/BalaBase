@@ -143,3 +143,29 @@ Session-based subscriptions and publishes use the trusted project authorization 
 ## Current limitations
 
 The JavaScript SDK and API contracts are under active development. OpenAPI publication, generated SDKs, compatibility guarantees, remote storage, and a shared multi-instance realtime transport remain unfinished. Do not treat this draft as a production service-level guarantee.
+
+
+### Automatic realtime reconnection
+
+For applications that should reconnect after a stream closes, use the opt-in reconnecting subscription. The SDK resumes from the most recently delivered event ID, retries network errors and transient HTTP failures with bounded exponential backoff, and stops on authorization or other non-retryable client errors.
+
+```js
+const controller = new AbortController();
+const stream = await client.realtime.subscribeWithReconnect("PROJECT_ID", "updates", {
+  signal: controller.signal,
+  maxAttempts: 10,
+  initialDelayMs: 500,
+  maxDelayMs: 10000,
+  onEvent: event => renderUpdate(event.data),
+  onReconnect: ({ attempt, lastEventId }) => {
+    console.info("Realtime reconnected", { attempt, lastEventId });
+  },
+  onError: error => reportRealtimeError(error)
+});
+
+// Stop retries and close the active stream.
+controller.abort();
+await stream.done;
+```
+
+Reconnection is opt-in. The retry count and delay are bounded; the SDK does not silently clear an expired replay cursor or claim exactly-once delivery. Applications should treat replay as at-least-once and make event handlers idempotent.
