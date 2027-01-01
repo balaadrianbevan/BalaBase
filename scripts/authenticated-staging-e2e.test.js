@@ -50,7 +50,7 @@ test("authenticated staging E2E verifies storage quota accounting, API-key scope
   assert.match(source, /forbiddenApiKeyWrite/);
   assert.match(source, /quotaAfterUpload/);
   assert.match(source, /quotaAfterCleanup/);
-  assert.match(source, /apiKeyId.*apiKeyToken/);
+  assert.match(source, /let apiKeyId = null;\\s*let apiKeyToken = null;/);
   assert.match(source, /apiKeyToken = null/);
   assert.match(source, /BalaAI daily usage/);
 });
