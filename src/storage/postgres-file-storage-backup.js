@@ -1,6 +1,6 @@
 /*
  * BALABASE POSTGRESQL FILE STORAGE BACKUP AND RESTORE
- * Snapshots and restores PostgreSQL identity, project, file metadata and quota tables.
+ * Snapshots and restores PostgreSQL core database, file metadata and quota tables.
  * Restore is isolated to a new schema and never overwrites a source schema.
  * FOR THE GLORY OF YAHUAH
  */
@@ -11,7 +11,6 @@ import { PostgresDatabaseShardMigrationRecoveryAuditStore } from "./postgres-mig
 import { PostgresFileMetadataStore, PostgresFileStorageQuota } from "./postgres-file-storage.js";
 import { ensurePostgresCommitLedger } from "./postgres-commit-ledger.js";
 import { POSTGRES_PLATFORM_SNAPSHOT_TABLES, validatePostgresPlatformSnapshotDocument } from "./postgres-platform-snapshot-contract.js";
-import { PostgresUserStore, PostgresSessionStore, PostgresProjectStore } from "../security/postgres-platform-stores.js";
 
 const TABLES = POSTGRES_PLATFORM_SNAPSHOT_TABLES;
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -44,9 +43,6 @@ export class PostgresFileStorageBackupService {
   async ensureSchema(){
     // Initialize every PostgreSQL platform store before the consistent read transaction.
     await new PostgresStorageAdapter({pool:this.pool,schemaName:this.schemaName}).ensureReady();
-    await new PostgresUserStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
-    await new PostgresSessionStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
-    await new PostgresProjectStore({pool:this.pool,schemaName:this.schemaName}).ensureReady();
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:this.schemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:this.schemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
@@ -141,9 +137,6 @@ export class PostgresFileStorageBackupService {
     const target=identifier(targetSchemaName);
     await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${target}`);
     await new PostgresStorageAdapter({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
-    await new PostgresUserStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
-    await new PostgresSessionStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
-    await new PostgresProjectStore({pool:this.pool,schemaName:targetSchemaName}).ensureReady();
     const metadata=new PostgresFileMetadataStore({pool:this.pool,schemaName:targetSchemaName});
     const quota=new PostgresFileStorageQuota({pool:this.pool,schemaName:targetSchemaName});
     await metadata.ensureSchema();await quota.ensureSchema();
