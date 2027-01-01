@@ -40,7 +40,7 @@ function validateObjectKey(key) {
 
 function validatePrefix(prefix) {
   if (typeof prefix !== "string" || prefix.length > 1024 ||
-      prefix.includes("\\") || /[%\\u0000-\\u001f\\u007f]/.test(prefix)) {
+      prefix.includes("\\") || /[%\u0000-\u001f\u007f]/.test(prefix)) {
     throw new TypeError("Object prefix is invalid.");
   }
   if (prefix === "") return prefix;
