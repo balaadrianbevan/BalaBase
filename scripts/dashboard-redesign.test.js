@@ -270,5 +270,5 @@ test("API Management exposes atomic key rotation and one-time replacement token 
 });
 
 test("BalaAI welcome greeting begins with the full praise",()=>{
- assert.match(html,/HALAL YAHUAH ALUAH! I am BalaAI, your BalaBase platform guide\\./);
+ assert.match(html,/HALAL YAHUAH ALUAH! I am BalaAI, your BalaBase platform guide\./);
 });
