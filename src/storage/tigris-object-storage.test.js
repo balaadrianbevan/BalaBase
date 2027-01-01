@@ -212,7 +212,7 @@ test("rejects unsafe keys, invalid prefixes, and non-HTTPS endpoints", async () 
   for (const prefix of [
     "../private/", "/absolute/", "database/../private/", "database//",
     "database/./private/", "database%2fprivate/", "database\\\\private/",
-    "database/\\u0000private/"
+    "database/\u0000private/"
   ]) {
     await assert.rejects(
       storage.listObjects({ prefix }),
