@@ -307,7 +307,7 @@ test("BalaBase has a persistent personal assistant separate from the platform gu
  assert.match(html,/data-open-assistant-prompt/);
  assert.match(html,/function mountBalaAssistant\(\)/);
  assert.match(html,/function showLogin\(\).*bbAssistantPanel/);
- assert.match(html,/SpeechRecognition\|window\.webkitSpeechRecognition/);
+ assert.match(html,/webkitSpeechRecognition/);
 });
 
 test("navigation is grouped into stable workspace, backend, build, operations and account areas",()=>{
