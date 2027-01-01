@@ -339,3 +339,79 @@ test("returns a correlation ID and logs only safe BalaAI failure diagnostics", a
   assert.equal(JSON.stringify(entries).includes("private prompt"), false);
   assert.equal(JSON.stringify(entries).includes("must not be logged"), false);
 });
+
+
+test("persists AI conversations through authenticated, project-scoped history routes", async () => {
+  const records = new Map();
+  const conversationStore = {
+    list({ projectId, userId }) {
+      return [...records.values()].filter(row => row.projectId === projectId && row.userId === userId);
+    },
+    create(input) {
+      const row = { id: "conversation-1", ...input, createdAt: 1, updatedAt: 1 };
+      records.set(row.id, row);
+      return row;
+    },
+    get({ id, projectId, userId }) {
+      const row = records.get(id);
+      return row && row.projectId === projectId && row.userId === userId ? row : null;
+    },
+    update(input) {
+      const row = this.get(input);
+      if (!row) return null;
+      const next = { ...row, ...input, updatedAt: 2 };
+      records.set(row.id, next);
+      return next;
+    },
+    delete(input) {
+      const row = this.get(input);
+      return row ? records.delete(row.id) : false;
+    }
+  };
+  const historyHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess({ projectId }) {
+      return { authorized: true, userId: projectId === "project-1" ? "owner-1" : "owner-2" };
+    } },
+    conversationStore,
+    service: { async generate() { return { text: "unused" }; } }
+  });
+  const created = response();
+  await historyHandler(request("/api/ai/projects/project-1/conversations", {
+    method: "POST", body: { title: "Database", messages: [{ role: "user", content: "Explain ACID" }] }
+  }), created);
+  assert.equal(created.statusCode, 201);
+  const id = JSON.parse(created.body).conversation.id;
+
+  const listed = response();
+  await historyHandler(request("/api/ai/projects/project-1/conversations", { method: "GET" }), listed);
+  assert.equal(JSON.parse(listed.body).conversations.length, 1);
+
+  const crossOwner = response();
+  await historyHandler(request("/api/ai/projects/project-2/conversations/" + id, { method: "GET" }), crossOwner);
+  assert.equal(crossOwner.statusCode, 404);
+
+  const renamed = response();
+  await historyHandler(request("/api/ai/projects/project-1/conversations/" + id, {
+    method: "PATCH", body: { title: "Transactions" }
+  }), renamed);
+  assert.equal(JSON.parse(renamed.body).conversation.title, "Transactions");
+
+  const deleted = response();
+  await historyHandler(request("/api/ai/projects/project-1/conversations/" + id, { method: "DELETE" }), deleted);
+  assert.equal(JSON.parse(deleted.body).deleted, true);
+});
+
+test("requires a trusted user session for cloud conversation history", async () => {
+  const historyHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess() { return { authorized: true, userId: "owner-1" }; } },
+    conversationStore: { list() { return []; }, create() { return {}; } },
+    service: { async generate() { return {}; } }
+  });
+  const denied = response();
+  await historyHandler(request("/api/ai/projects/project-1/conversations", { method: "GET", token: null }), denied);
+  assert.equal(denied.statusCode, 401);
+});
