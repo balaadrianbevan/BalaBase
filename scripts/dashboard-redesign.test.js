@@ -107,3 +107,19 @@ test("mobile navigation is a dismissible off-canvas drawer that leaves the dashb
  assert.ok(html.includes('addEventListener("click",closeSidebar)'));
  assert.ok(html.includes('event.key==="Escape"'));
 });
+
+test("overview restores guided developer quick start and real signed-in account context",()=>{
+ assert.match(html,/Developer quick start/);
+ assert.match(html,/Create a project/);
+ assert.match(html,/Set up your data/);
+ assert.match(html,/Configure identity/);
+ assert.match(html,/Connect with APIs/);
+ assert.match(html,/Platform workspaces/);
+ assert.match(html,/8 platform areas/);
+ assert.match(html,/aria-label="Your account overview"/);
+ assert.match(html,/user\.email\|\|user\.phone/);
+ assert.match(html,/user\.id\|\|user\.userId/);
+ assert.match(html,/formatDate\(user\.createdAt\|\|user\.created_at\)/);
+ assert.match(html,/bb-quickstart/);
+ assert.match(html,/bb-account-overview/);
+});
