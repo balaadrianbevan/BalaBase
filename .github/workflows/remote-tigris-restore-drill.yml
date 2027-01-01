@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - fix/phase1-normalize-nested-module-paths
+      - main
 
 permissions:
   contents: read
@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check out the selected Phase 1 branch
+      - name: Check out the exact main branch commit
         uses: actions/checkout@v4
         with:
-          ref: fix/phase1-normalize-nested-module-paths
+          ref: main
           persist-credentials: false
 
       - name: Set up Node.js

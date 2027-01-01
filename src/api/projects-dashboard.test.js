@@ -23,7 +23,13 @@ test("Projects dashboard renames projects through authorized project endpoint",(
 });
 
 test("Projects dashboard never exposes project deletion controls",()=>{
-  assert.doesNotMatch(html,/method:"DELETE".{0,100}projects/);
+  const start=html.indexOf("async function renderProjects()");
+  const end=html.indexOf("async function renderDatabase()",start);
+  assert.notEqual(start,-1);
+  assert.ok(end>start);
+  const projectsDashboard=html.slice(start,end);
+  assert.doesNotMatch(projectsDashboard,/method:"DELETE"/);
+  assert.doesNotMatch(projectsDashboard,/data-delete-project/);
 });
 
 test("Dashboard module script remains valid JavaScript",()=>{
