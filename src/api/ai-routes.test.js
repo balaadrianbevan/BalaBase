@@ -282,3 +282,35 @@ test("still rejects untrusted Origin headers on read-only session usage requests
   assert.equal(res.statusCode, 403);
   assert.equal(JSON.parse(res.body).code, "ORIGIN_NOT_ALLOWED");
 });
+
+test("returns a correlation ID and logs only safe BalaAI failure diagnostics", async () => {
+  const entries = [];
+  const diagnosticHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    logger: { error(value) { entries.push(JSON.parse(value)); } },
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate() {
+      const error = new Error("must not be logged");
+      error.status = 503;
+      error.code = "AI_PROVIDER_HTTP_ERROR";
+      error.requestId = "request-correlation-1";
+      error.upstreamStatus = 401;
+      throw error;
+    } }
+  });
+  const res = response();
+  await diagnosticHandler(request("/api/ai/projects/project-1/generate", {
+    body: { provider: "test-provider", prompt: "private prompt must not appear" }
+  }), res);
+  const payload = JSON.parse(res.body);
+  assert.equal(payload.requestId, "request-correlation-1");
+  assert.deepEqual(entries, [{
+    event: "balabase.ai.generation_failed",
+    requestId: "request-correlation-1",
+    code: "AI_PROVIDER_HTTP_ERROR",
+    status: 503,
+    upstreamStatus: 401
+  }]);
+  assert.equal(JSON.stringify(entries).includes("private prompt"), false);
+  assert.equal(JSON.stringify(entries).includes("must not be logged"), false);
+});

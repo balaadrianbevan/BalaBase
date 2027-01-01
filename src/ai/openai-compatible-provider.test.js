@@ -170,3 +170,14 @@ test("rejects redirects instead of forwarding prompts or credentials", async () 
   });
   assert.equal(await healthProvider.checkHealth(), false);
 });
+ 
+test("preserves upstream HTTP status as safe diagnostic metadata", async () => {
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async () => response({ error: { message: "private upstream detail" } }, { ok: false, status: 401 })
+  });
+  await assert.rejects(
+    provider.generate({ prompt: "hello", maxOutputChars: 20 }),
+    error => error.code === "AI_PROVIDER_HTTP_ERROR" && error.status === 503 && error.upstreamStatus === 401
+  );
+});

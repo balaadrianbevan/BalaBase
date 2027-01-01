@@ -129,7 +129,9 @@ export function createOpenAiCompatibleProvider({
       }
       if (!response?.ok) {
         const status = response?.status === 429 ? 429 : response?.status === 401 || response?.status === 403 ? 503 : 502;
-        throw new OpenAiCompatibleProviderError("AI provider rejected the generation request.", "AI_PROVIDER_HTTP_ERROR", status);
+        const error = new OpenAiCompatibleProviderError("AI provider rejected the generation request.", "AI_PROVIDER_HTTP_ERROR", status);
+        error.upstreamStatus = Number.isInteger(response?.status) ? response.status : null;
+        throw error;
       }
       const payload = await readBoundedJson(response);
       const choice = payload?.choices?.[0];
