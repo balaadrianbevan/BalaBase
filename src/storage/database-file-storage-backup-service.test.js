@@ -351,3 +351,35 @@ test("prunes local and remote snapshots only when they are not retained", async 
     rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+
+test("rejects remote file manifests with non-string or invalid creation timestamps", async () => {
+  const f = fixture();
+  const objectStorage = remoteStorage();
+  try {
+    const snapshot = await f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.databaseBackupSha256,
+      snapshotId: randomUUID()
+    });
+    const remote = await f.service.uploadSnapshot({
+      objectStorage, directoryPath: snapshot.directoryPath
+    });
+    const original = JSON.parse(
+      (await objectStorage.getObject({ key: remote.manifestKey })).body.toString("utf8")
+    );
+    for (const createdAt of [0, null, "not-a-date"]) {
+      objectStorage.objects.set(remote.manifestKey, Buffer.from(JSON.stringify({
+        ...original, createdAt
+      })));
+      await assert.rejects(
+        f.service.verifyRemoteSnapshot({
+          objectStorage, snapshotId: snapshot.snapshotId
+        }),
+        /Remote file snapshot manifest is invalid/
+      );
+    }
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
