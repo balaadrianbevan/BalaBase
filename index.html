@@ -45,7 +45,7 @@ if (window.location.hostname === "balaadrianbevan.github.io") {
 <div class="layout"><aside class="sidebar" id="sidebar">
 <div class="side-label">DEVELOPER PLATFORM</div><button class="nav-button active" data-page="overview">⌂ Overview</button><button class="nav-button" data-page="projects">▦ Projects</button>
 <div class="side-label">BACKEND SERVICES</div><button class="nav-button" data-page="users">♙ Authentication</button><button class="nav-button" data-page="database">▤ Database</button><button class="nav-button" data-page="storage">▣ File Storage</button><button class="nav-button" data-page="realtime">↔ Realtime</button><button class="nav-button" data-page="apis">⌘ API Management</button>
-<div class="side-label">INTELLIGENCE</div><button class="nav-button" data-page="ai">✧ AI Studio</button><div class="side-label">PLATFORM TOOLS</div><button class="nav-button" data-page="hosting">◎ Hosting</button><button class="nav-button" data-page="analytics">▥ Analytics</button><button class="nav-button" data-page="settings">⚙ Settings</button><button class="nav-button" id="signOutButton">⇥ Sign Out</button>
+<div class="side-label">INTELLIGENCE</div><button class="nav-button" data-page="ai">✧ AI Studio</button><button class="nav-button" data-page="ai-guide">⌖ AI Navigator &amp; Guide</button><div class="side-label">PLATFORM TOOLS</div><button class="nav-button" data-page="hosting">◎ Hosting</button><button class="nav-button" data-page="analytics">▥ Analytics</button><button class="nav-button" data-page="settings">⚙ Settings</button><button class="nav-button" id="signOutButton">⇥ Sign Out</button>
 </aside><main class="main"><div id="pageContent"></div><div class="bottom-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div></main></div></div>
 <script type="module">
 const apiUrl = path => path;
@@ -100,7 +100,7 @@ document.getElementById("verifyPhoneButton").addEventListener("click",async()=>{
 async function loadCurrentUser(){const result=await apiRequest("/api/auth/me");if(!result.user)throw new Error("BalaBase did not return an authenticated account.");currentUser=result.user}
 function formatDate(value){if(!value)return "Not available";const date=new Date(value);if(Number.isNaN(date.getTime()))return "Not available";return date.toLocaleDateString("en-UG",{year:"numeric",month:"long",day:"numeric"})}
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,character=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character])}
-const modules={projects:{icon:"▦",title:"Projects",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"API Management",description:"Manage project API keys, permissions and request usage."},ai:{icon:"✧",title:"BalaBase AI Studio",description:"Build AI applications using connected models."},hosting:{icon:"◎",title:"Hosting",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
+const modules={projects:{icon:"▦",title:"Projects",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"API Management",description:"Manage project API keys, permissions and request usage."},ai:{icon:"✧",title:"BalaBase AI Studio",description:"Build AI applications using connected models."},"ai-guide":{icon:"⌖",title:"AI Navigator & Guide",description:"Find platform services and follow guided setup paths."},hosting:{icon:"◎",title:"Hosting",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
 function renderOverview(){const user=currentUser||{};pageContent.innerHTML=`
 <h1 class="welcome">Welcome to BalaBase</h1><div class="subtext">Your developer workspace. Build with wisdom.</div>
 <div class="section"><div class="section-title">Platform Overview</div><div class="cards">
@@ -407,10 +407,82 @@ async function renderApiManagement(){
  });
 }
 
+function renderAiNavigator(){
+ const guides=[
+  {id:"start",title:"Start a new application",description:"A practical route from an empty workspace to an app backend.",steps:[
+   ["projects","Create a project","Create a separate workspace for your application and keep its resources grouped."],
+   ["database","Design your data","Create collections and records. Start with a small, clear data model and test access rules."],
+   ["users","Add authentication","Use BalaBase accounts and trusted sessions. Decide which actions require a signed-in user."],
+   ["storage","Add file storage","Store user uploads under the correct project and review quotas and access permissions."],
+   ["apis","Connect your app","Create a project API key with only the scopes your app needs. Copy the secret once and keep it server-side."],
+   ["realtime","Add live updates","Use project-scoped topics for live events. Current delivery is instance-bound, not a distributed broker."],
+   ["ai","Explore AI services","Open AI Studio to inspect configured providers. Inference is unavailable until a provider is enabled."],
+   ["hosting","Plan deployment","Review hosting options and deployment readiness before exposing an application publicly."]
+  ]},
+  {id:"secure",title:"Secure a project",description:"A safe order for identity, permissions and credentials.",steps:[
+   ["projects","Choose the project","Confirm the project before creating resources or credentials."],
+   ["users","Review authentication","Require trusted sessions for user-specific operations."],
+   ["apis","Limit API key scopes","Grant only necessary permissions and revoke keys that are no longer used."],
+   ["database","Review data access","Keep records project-scoped and validate server-side authorization."],
+   ["storage","Review file access","Check project ownership, upload limits and file permissions."]
+  ]},
+  {id:"data",title:"Work with application data",description:"Set up and inspect the data layer.",steps:[
+   ["database","Open Database","Create a collection and define its fields."],
+   ["apis","Create a database API key","Choose database read/write scopes only when required."],
+   ["analytics","Inspect usage","Review available usage and operational information."]
+  ]}
+ ];
+ const catalogue=[
+  {page:"overview",name:"Overview",terms:"dashboard status account summary"},
+  {page:"projects",name:"Projects",terms:"create organize application workspace"},
+  {page:"users",name:"Authentication",terms:"account login sessions identity permissions"},
+  {page:"database",name:"Database",terms:"collections records data query"},
+  {page:"storage",name:"File Storage",terms:"upload download files quota"},
+  {page:"realtime",name:"Realtime",terms:"events subscriptions live updates"},
+  {page:"apis",name:"API Management",terms:"api keys credentials scopes usage"},
+  {page:"ai",name:"AI Studio",terms:"models providers inference quota ai"},
+  {page:"hosting",name:"Hosting",terms:"deploy compute application"},
+  {page:"analytics",name:"Analytics",terms:"metrics monitoring usage"},
+  {page:"settings",name:"Settings",terms:"account preferences configuration"}
+ ];
+ pageContent.innerHTML=`
+ <h1 class="welcome">AI Navigator &amp; Guide</h1>
+ <div class="subtext">A built-in guide to help you find BalaBase tools and follow practical development paths.</div>
+ <section class="panel-message" style="max-width:1050px">
+  <h2 style="margin-top:0">What do you want to do?</h2>
+  <label for="navigatorSearch">Search BalaBase features or tasks</label>
+  <input id="navigatorSearch" type="search" maxlength="120" placeholder="Try: create a project, secure API keys, upload files…" style="width:100%;padding:13px;margin:8px 0;background:#101827;color:inherit;border:1px solid var(--border);border-radius:8px">
+  <div id="navigatorResults" class="cards" aria-live="polite"></div>
+  <div class="section-title" style="margin-top:24px">Guided paths</div>
+  <div id="navigatorGuides" class="cards"></div>
+  <div id="navigatorWalkthrough" class="panel-message" style="margin-top:18px" aria-live="polite">
+   <h3 style="margin-top:0">Choose a guided path</h3><p>Select a path above to see ordered steps and open each relevant section.</p>
+  </div>
+  <div class="section-title" style="margin-top:24px">Platform availability</div>
+  <p>Authentication, projects, database, file storage, API management and realtime foundations are available with current limitations. Hosting and some advanced platform capabilities remain under development. AI inference is not active unless an operator configures an enabled provider.</p>
+  <p style="font-size:12px;color:var(--muted)">Navigator mode: built-in guidance and feature search. Live AI-generated answers are not claimed or required for these navigation tools.</p>
+ </section>`;
+ const search=document.getElementById("navigatorSearch"),results=document.getElementById("navigatorResults"),guides=document.getElementById("navigatorGuides"),walkthrough=document.getElementById("navigatorWalkthrough");
+ const drawResults=query=>{
+  const term=query.trim().toLowerCase();
+  const matches=catalogue.filter(item=>!term||(item.name+" "+item.terms).toLowerCase().includes(term));
+  results.innerHTML=matches.length?matches.map(item=>`<article class="card"><h3>${escapeHTML(item.name)}</h3><p>${escapeHTML(item.terms)}</p><button class="secondary" type="button" data-navigator-page="${item.page}" style="margin-top:12px">Open section</button></article>`).join(""):"<p>No matching section. Try a broader term such as database, account, files or API.</p>";
+  results.querySelectorAll("[data-navigator-page]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.navigatorPage)));
+ };
+ const drawGuide=guide=>{
+  const items=guide.steps.map((step,index)=>`<article class="card"><div class="subtext">STEP ${index+1} OF ${guide.steps.length}</div><h3>${escapeHTML(step[1])}</h3><p>${escapeHTML(step[2])}</p><button class="secondary" type="button" data-guide-open="${step[0]}" style="margin-top:12px">Open ${escapeHTML(step[1])}</button></article>`).join("");
+  walkthrough.innerHTML=`<h3 style="margin-top:0">${escapeHTML(guide.title)}</h3><p>${escapeHTML(guide.description)}</p><div class="cards">${items}</div>`;
+  walkthrough.querySelectorAll("[data-guide-open]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.guideOpen)));
+ };
+ guides.innerHTML=guides.length?guides.map(guide=>`<article class="card"><h3>${escapeHTML(guide.title)}</h3><p>${escapeHTML(guide.description)}</p><span class="module-status">${guide.steps.length} guided steps</span><button class="secondary" type="button" data-guide-id="${guide.id}" style="display:block;margin-top:14px">Start guide</button></article>`).join(""):"";
+ guides.querySelectorAll("[data-guide-id]").forEach(button=>button.addEventListener("click",()=>{const guide=guides.find(item=>item.id===button.dataset.guideId);if(guide)drawGuide(guide)}));
+ search.addEventListener("input",()=>drawResults(search.value));
+ drawResults("");
+}
 function renderModule(key){const item=modules[key];if(!item)return renderOverview();pageContent.innerHTML=`<h1 class="welcome">${item.title}</h1><div class="subtext">BalaBase Developer Platform</div><div class="panel-message"><div style="font-size:35px">${item.icon}</div><h2>${item.title}</h2><p>${item.description}</p><span class="module-status">Module under development</span><p>This section is part of the BalaBase development roadmap. Its production functionality will be enabled as the corresponding backend services are completed.</p><button class="secondary" id="backButton">Back to Overview</button></div>`;document.getElementById("backButton").addEventListener("click",()=>openPage("overview"))}
 
 function updateNavigation(page){document.querySelectorAll(".nav-button[data-page]").forEach(button=>button.classList.toggle("active",button.dataset.page===page))}
-function showPage(page){if(realtimeSource){realtimeSource.close();realtimeSource=null}currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="ai")renderAiStudio();else if(page==="database")renderDatabase();else if(page==="storage")renderStorage();else if(page==="realtime")renderRealtime();else if(page==="apis")renderApiManagement();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
+function showPage(page){if(realtimeSource){realtimeSource.close();realtimeSource=null}currentPage=page;updateNavigation(page);if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="ai")renderAiStudio();else if(page==="ai-guide")renderAiNavigator();else if(page==="database")renderDatabase();else if(page==="storage")renderStorage();else if(page==="realtime")renderRealtime();else if(page==="apis")renderApiManagement();else renderModule(page);document.getElementById("sidebar").classList.remove("open")}
 function openPage(page){if(!modules[page]&&page!=="overview")return;if(page===currentPage){showPage(page);return}pageHistory.push(currentPage);history.pushState({balaBase:true,page},"",location.pathname+location.search+"#"+page);showPage(page)}
 function startBackNavigation(){pageHistory=[];historyReady=true;history.replaceState({balaBase:true,guard:true,page:"overview"},"",location.pathname+location.search+"#overview");history.pushState({balaBase:true,page:"overview"},"",location.pathname+location.search+"#overview");showPage("overview")}
 function showDashboard(){loginScreen.classList.add("hidden");dashboard.classList.remove("hidden");startBackNavigation()}
