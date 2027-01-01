@@ -309,3 +309,33 @@ test("API permission checkboxes and radio controls use accessible dark selected 
  assert.match(html,/input\[type="checkbox"\]:focus-visible/);
  assert.match(html,/#apiKeyScopes label/);
 });
+
+
+test("BalaBase has a persistent personal assistant separate from the platform guide",()=>{
+ assert.match(html,/id="bbAssistantLauncher"/);
+ assert.match(html,/id="bbAssistantPanel"/);
+ assert.match(html,/BalaAI Assistant/);
+ assert.match(html,/role="dialog" aria-label="BalaAI personal assistant"/);
+ assert.match(html,/id="bbAssistantForm"/);
+ assert.match(html,/api\/ai\/projects\//);
+ assert.match(html,/data-open-assistant/);
+ assert.match(html,/data-open-assistant-prompt/);
+ assert.match(html,/function mountBalaAssistant\(\)/);
+ assert.match(html,/function showLogin\(\).*bbAssistantPanel/);
+ assert.match(html,/SpeechRecognition\|window\.webkitSpeechRecognition/);
+});
+
+test("navigation is grouped into stable workspace, backend, build, operations and account areas",()=>{
+ for(const group of ["WORKSPACE","BACKEND","BUILD & AUTOMATE","OPERATIONS","ACCOUNT & SECURITY"])assert.ok(html.includes(group),group);
+ assert.match(html,/<nav class="bb-primary-nav" aria-label="Main navigation">/);
+ assert.match(html,/data-page="ai">◈ &nbsp; AI Studio/);
+ assert.match(html,/data-page="ai-guide">⌖ &nbsp; Platform Guide/);
+});
+
+test("assistant visual system uses solid readable surfaces and responsive controls",()=>{
+ assert.match(html,/\.bb-assistant-panel\{position:fixed/);
+ assert.match(html,/background:#101d2d/);
+ assert.match(html,/\.bb-assistant-composer textarea:focus/);
+ assert.match(html,/@media\(max-width:760px\)\{\.bb-assistant-launcher/);
+ assert.match(html,/prefers-reduced-motion:reduce/);
+});
