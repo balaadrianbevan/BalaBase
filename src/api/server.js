@@ -99,6 +99,7 @@ import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
 import { createConfiguredOpenAiCompatibleProvider } from "../ai/openai-compatible-provider.js";
 import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
 import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
+import { SQLiteAiConversationStore } from "../ai/ai-conversation-store.js";
 import { createAiRoutes } from "./ai-routes.js";
 import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
 import { SQLiteFunctionJobWorker } from "../functions/sqlite-function-job-worker.js";
@@ -170,6 +171,10 @@ const AI_USAGE_DATABASE_PATH =
   process.env.BALABASE_AI_USAGE_DATABASE_PATH ||
   "./data/balabase-ai-usage.sqlite";
 
+const AI_CONVERSATIONS_DATABASE_PATH =
+  process.env.BALABASE_AI_CONVERSATIONS_DATABASE_PATH ||
+  "./data/balabase-ai-conversations.sqlite";
+
 const AUTH_RATE_LIMIT_DATABASE_PATH =
   process.env.BALABASE_RATE_LIMIT_DATABASE_PATH ||
   "./data/balabase-rate-limits.sqlite";
@@ -227,6 +232,7 @@ const persistentStorageAssessment = assessPersistentStorageConfiguration({
     mfa: MFA_DATABASE_PATH,
     securityAudit: SECURITY_AUDIT_DATABASE_PATH,
     aiUsage: AI_USAGE_DATABASE_PATH,
+    aiConversations: AI_CONVERSATIONS_DATABASE_PATH,
     rateLimits: AUTH_RATE_LIMIT_DATABASE_PATH,
     projects: PROJECTS_PATH,
     fileMetadata: FILES_DATABASE_PATH,
@@ -572,6 +578,7 @@ if (configuredOpenAiProvider) {
   aiProviderRegistry.register("openai-compatible", configuredOpenAiProvider, { enabled: true });
 }
 const aiQuotaStore = new SQLiteAiQuotaStore(AI_USAGE_DATABASE_PATH);
+const aiConversationStore = new SQLiteAiConversationStore(AI_CONVERSATIONS_DATABASE_PATH);
 const aiRequestService = new BalaBaseAiRequestService({
   registry: aiProviderRegistry,
   projectAuthorization,
@@ -586,7 +593,8 @@ const aiHandler = createAiRoutes({
     .split(",").map(value => value.trim()).filter(Boolean),
   projectAuthorization,
   usageStore: aiQuotaStore,
-  apiKeys: authenticationSystem.apiKeys
+  apiKeys: authenticationSystem.apiKeys,
+  conversationStore: aiConversationStore
 });
 const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
 

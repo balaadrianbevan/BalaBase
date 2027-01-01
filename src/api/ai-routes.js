@@ -42,6 +42,50 @@ function bearerToken(request) {
   return match?.[1] || null;
 }
 
+function conversationRouteFromPath(pathname) {
+  const match = new RegExp("^/api/ai/projects/([^/]+)/conversations(?:/([^/]+))?$").exec(pathname);
+  if (!match) return null;
+  let projectId, conversationId = null;
+  try {
+    projectId = decodeURIComponent(match[1]);
+    if (match[2]) conversationId = decodeURIComponent(match[2]);
+  } catch { return null; }
+  const valid = value => value && value.trim() === value && value.length <= 128 &&
+    !value.includes("/") && !value.includes("\\") && !value.includes("\0");
+  if (!valid(projectId) || (conversationId !== null && !valid(conversationId))) return null;
+  return { projectId, conversationId };
+}
+
+async function readConversationBody(request) {
+  const contentType = request.headers["content-type"] || "";
+  if (!contentType.toLowerCase().startsWith("application/json")) {
+    const error = new Error("Content-Type must be application/json.");
+    error.status = 415; error.code = "UNSUPPORTED_MEDIA_TYPE"; throw error;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 128 * 1024) {
+      const error = new Error("Conversation request is too large.");
+      error.status = 413; error.code = "BODY_TOO_LARGE"; throw error;
+    }
+    chunks.push(chunk);
+  }
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
+  catch {
+    const error = new Error("Invalid JSON request body.");
+    error.status = 400; error.code = "INVALID_JSON"; throw error;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => !["title", "messages"].includes(key))) {
+    const error = new Error("Conversation fields are invalid.");
+    error.status = 400; error.code = "INVALID_AI_CONVERSATION_FIELDS"; throw error;
+  }
+  return body;
+}
+
 function projectIdFromPath(pathname, action = "generate") {
   const match = pathname.match(new RegExp("^/api/ai/projects/([^/]+)/" + action + "$"));
   if (!match) return null;
@@ -115,7 +159,7 @@ async function readBody(request) {
   return body;
 }
 
-export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, allowedOrigins, projectAuthorization, usageStore, apiKeys, logger = console } = {}) {
+export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, allowedOrigins, projectAuthorization, usageStore, apiKeys, conversationStore = null, logger = console } = {}) {
   const trustedOrigins = (Array.isArray(allowedOrigins) ? allowedOrigins : [allowedOrigin])
     .filter(value => typeof value === "string" && value.length > 0);
   if (!service || typeof service.generate !== "function" ||
@@ -126,18 +170,26 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
   return async function aiRoutes(request, response) {
     try {
       const url = new URL(request.url, "http://localhost");
+      const conversationRoute = conversationRouteFromPath(url.pathname);
       const usageProjectId = projectIdFromPath(url.pathname, "usage");
-      const projectId = usageProjectId || projectIdFromPath(url.pathname, "generate");
+      const projectId = conversationRoute?.projectId || usageProjectId || projectIdFromPath(url.pathname, "generate");
       if (!projectId) { sendJSON(response, 404, { success: false, error: "AI endpoint not found.", code: "ENDPOINT_NOT_FOUND" }); return; }
       const usageRequest = usageProjectId !== null;
-      if (request.method !== (usageRequest ? "GET" : "POST")) {
-        sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: usageRequest ? "GET" : "POST" });
+      const allowedMethods = conversationRoute
+        ? (conversationRoute.conversationId === null ? ["GET", "POST"] : ["GET", "PATCH", "DELETE"])
+        : (usageRequest ? ["GET"] : ["POST"]);
+      if (!allowedMethods.includes(request.method)) {
+        sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: allowedMethods.join(", ") });
         return;
       }
       const sessionCookiePresent = hasSessionCookie(request);
       const token = sessionCookiePresent ? cookieToken(request) : null;
       const apiKeyToken = sessionCookiePresent ? null : bearerToken(request);
       const origin = request.headers.origin;
+      if (conversationRoute && !sessionCookiePresent) {
+        sendJSON(response, 401, { success: false, error: "Conversation history requires an authenticated user session.", code: "UNAUTHENTICATED" });
+        return;
+      }
       if (sessionCookiePresent && !token) {
         sendJSON(response, 401, { success: false, error: "Invalid authentication cookie.", code: "UNAUTHENTICATED" });
         return;
@@ -174,6 +226,65 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       } else if (!apiKeys || typeof apiKeys.verify !== "function") {
         sendJSON(response, 401, { success: false, error: "Invalid API key.", code: "INVALID_API_KEY" });
         return;
+      }
+      if (conversationRoute) {
+        if (!conversationStore || typeof conversationStore.list !== "function" ||
+            typeof conversationStore.create !== "function" || !projectAuthorization ||
+            typeof projectAuthorization.requireAccess !== "function") {
+          sendJSON(response, 503, { success: false, error: "AI conversation history is unavailable.", code: "AI_CONVERSATIONS_UNAVAILABLE" });
+          return;
+        }
+        let access;
+        try {
+          access = await projectAuthorization.requireAccess({ securityContext, projectId, permission: "ai:use" });
+        } catch {
+          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" });
+          return;
+        }
+        if (!access || access.authorized !== true || typeof access.userId !== "string" || !access.userId) {
+          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" });
+          return;
+        }
+        const owner = access.userId;
+        const conversationId = conversationRoute.conversationId;
+        if (conversationId === null && request.method === "GET") {
+          const rawLimit = url.searchParams.get("limit");
+          const rawBefore = url.searchParams.get("before");
+          const limit = rawLimit === null ? 25 : Number(rawLimit);
+          const before = rawBefore === null ? null : Number(rawBefore);
+          const conversations = conversationStore.list({ projectId, userId: owner, limit, before });
+          sendJSON(response, 200, { success: true, conversations });
+          return;
+        }
+        if (conversationId === null && request.method === "POST") {
+          const body = await readConversationBody(request);
+          const conversation = conversationStore.create({ projectId, userId: owner, title: body.title, messages: body.messages });
+          sendJSON(response, 201, { success: true, conversation });
+          return;
+        }
+        if (conversationId !== null && request.method === "GET") {
+          const conversation = conversationStore.get({ id: conversationId, projectId, userId: owner });
+          if (!conversation) { sendJSON(response, 404, { success: false, error: "Conversation not found.", code: "AI_CONVERSATION_NOT_FOUND" }); return; }
+          sendJSON(response, 200, { success: true, conversation });
+          return;
+        }
+        if (conversationId !== null && request.method === "PATCH") {
+          const body = await readConversationBody(request);
+          if (body.title === undefined && body.messages === undefined) {
+            sendJSON(response, 400, { success: false, error: "At least one conversation field is required.", code: "INVALID_AI_CONVERSATION_FIELDS" });
+            return;
+          }
+          const conversation = conversationStore.update({ id: conversationId, projectId, userId: owner, title: body.title, messages: body.messages });
+          if (!conversation) { sendJSON(response, 404, { success: false, error: "Conversation not found.", code: "AI_CONVERSATION_NOT_FOUND" }); return; }
+          sendJSON(response, 200, { success: true, conversation });
+          return;
+        }
+        if (conversationId !== null && request.method === "DELETE") {
+          const deleted = conversationStore.delete({ id: conversationId, projectId, userId: owner });
+          if (!deleted) { sendJSON(response, 404, { success: false, error: "Conversation not found.", code: "AI_CONVERSATION_NOT_FOUND" }); return; }
+          sendJSON(response, 200, { success: true, deleted: true });
+          return;
+        }
       }
       if (usageRequest) {
         if (!usageStore || typeof usageStore.getUsage !== "function" ||
