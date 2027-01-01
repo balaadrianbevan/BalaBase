@@ -169,3 +169,13 @@ await stream.done;
 ```
 
 Reconnection is opt-in. The retry count and delay are bounded; the SDK does not silently clear an expired replay cursor or claim exactly-once delivery. Applications should treat replay as at-least-once and make event handlers idempotent.
+
+
+### Atomic API key rotation
+
+Project owners can rotate an active key with `POST /api/projects/{projectId}/api-keys/{keyId}/rotate`. BalaBase creates a replacement with the same scopes and original expiry, and revokes the previous key in the same SQLite write transaction. The replacement token is returned once; only its hash is stored. Applications must replace the old credential immediately. Rotation does not extend the old key's expiry or broaden its permissions.
+
+
+### Atomic API key rotation
+
+Project owners can rotate an active key with `POST /api/projects/{projectId}/api-keys/{keyId}/rotate`. BalaBase creates a replacement with the same scopes and original expiry, and revokes the previous key in the same SQLite write transaction. The replacement token is returned once; only its hash is stored. Applications must replace the old credential immediately. Rotation does not extend the old key's expiry or broaden its permissions.

@@ -232,6 +232,12 @@ const apiKeys = {
     assert.equal(getTrustedUserId(securityContext), "user-1");
     return { key: { id: "key-2", projectId, name, scopes, expiresAt }, token: "bb_live_once" };
   },
+  async rotate({ securityContext, projectId, keyId }) {
+    assert.equal(getTrustedUserId(securityContext), "user-1");
+    assert.equal(projectId, "project-1");
+    assert.equal(keyId, "key-1");
+    return { key: { id: "replacement-key" }, token: "bb_live_" + "A".repeat(43) };
+  },
   async revoke({ securityContext, projectId, keyId }) {
     assert.equal(getTrustedUserId(securityContext), "user-1");
     return { success: projectId === "project-1" && keyId === "key-1" };
@@ -545,6 +551,17 @@ await test("Delete a project", async () => {
     store.getProject("project-1"),
     null
   );
+});
+
+
+await test("Rotate a project API key through the owner-only route", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1/rotate", "POST"
+  ));
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
+  assert.equal(response.body.key.id, "replacement-key");
+  assert.match(response.body.token, /^bb_live_[A-Za-z0-9_-]{43}$/);
 });
 
 console.log("\nBALABASE PROJECT API TEST RESULTS");

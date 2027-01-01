@@ -69,3 +69,11 @@ test("documents the realtime Last-Event-ID replay cursor", () => {
   assert.equal(cursor.schema.format, "uuid");
   assert.equal(operation["x-required-scope"], "realtime:subscribe");
 });
+
+
+test("documents owner-only atomic API key rotation", () => {
+  const rotate = spec.paths["/projects/{projectId}/api-keys/{keyId}/rotate"].post;
+  assert.deepEqual(rotate.security, [{ cookieAuth: [] }]);
+  assert.ok(rotate.responses["409"]);
+  assert.match(rotate.description, /same transaction/);
+});

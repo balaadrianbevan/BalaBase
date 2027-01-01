@@ -259,3 +259,12 @@ test("Monitoring displays database transaction, storage connection and backup ev
  assert.match(html,/fileSnapshotBytes/);
  assert.match(html,/remoteStorageVerified/);
 });
+
+
+test("API Management exposes atomic key rotation and one-time replacement token handling", () => {
+ assert.match(html,/data-api-rotate/);
+ assert.match(html,/\/rotate/);
+ assert.match(html,/Rotating API key atomically/);
+ assert.match(html,/previous token is revoked/);
+ assert.match(html,/Copy the replacement now/);
+});

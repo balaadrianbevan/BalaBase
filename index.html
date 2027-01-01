@@ -964,9 +964,21 @@ async function renderApiManagement(){
    list.innerHTML=keys.map(key=>{
     const active=key.revoked_at===null;
     const keyScopes=Array.isArray(key.scopes)?key.scopes.join(", "):"";
-    return "<article class=\"card\"><h3>"+escapeHTML(key.name)+"</h3><p>"+escapeHTML(key.token_prefix)+"…</p><p>"+escapeHTML(keyScopes)+"</p><p>"+(active?"Active":"Revoked")+" · Last used: "+escapeHTML(key.last_used_at?new Date(key.last_used_at).toLocaleString():"Never")+"</p><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"secondary\" type=\"button\" data-api-usage=\""+escapeHTML(key.id)+"\">Usage</button>"+(active?"<button class=\"secondary\" type=\"button\" data-api-revoke=\""+escapeHTML(key.id)+"\">Revoke</button>":"")+"</div></article>";
+    return "<article class=\"card\"><h3>"+escapeHTML(key.name)+"</h3><p>"+escapeHTML(key.token_prefix)+"…</p><p>"+escapeHTML(keyScopes)+"</p><p>"+(active?"Active":"Revoked")+" · Last used: "+escapeHTML(key.last_used_at?new Date(key.last_used_at).toLocaleString():"Never")+"</p><div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-top:12px\"><button class=\"secondary\" type=\"button\" data-api-usage=\""+escapeHTML(key.id)+"\">Usage</button>"+(active?"<button class=\"secondary\" type=\"button\" data-api-rotate=\""+escapeHTML(key.id)+"\">Rotate</button><button class=\"secondary\" type=\"button\" data-api-revoke=\""+escapeHTML(key.id)+"\">Revoke</button>":"")+"</div></article>";
    }).join("");
    list.querySelectorAll("[data-api-usage]").forEach(button=>button.addEventListener("click",()=>loadUsage(button.dataset.apiUsage)));
+   list.querySelectorAll("[data-api-rotate]").forEach(button=>button.addEventListener("click",async()=>{
+    if(!window.confirm("Rotate this API key now? The old token will stop working immediately."))return;
+    button.disabled=true;secret.hidden=true;tokenField.value="";
+    message.textContent="Rotating API key atomically…";
+    try{
+     const result=await apiRequest(endpoint()+"/"+encodeURIComponent(button.dataset.apiRotate)+"/rotate",{method:"POST"});
+     if(typeof result.token!=="string"||!/^bb_live_[A-Za-z0-9_-]{43}$/.test(result.token))throw new Error("BalaBase did not return a valid replacement API key.");
+     tokenField.value=result.token;secret.hidden=false;
+     message.textContent="Key rotated. The previous token is revoked. Copy the replacement now; it cannot be retrieved later.";
+     await loadKeys();
+    }catch(error){message.textContent=readableError(error);button.disabled=false}
+   }));
    list.querySelectorAll("[data-api-revoke]").forEach(button=>button.addEventListener("click",async()=>{
     if(!window.confirm("Revoke this API key? Applications using it will lose access."))return;
     button.disabled=true;
