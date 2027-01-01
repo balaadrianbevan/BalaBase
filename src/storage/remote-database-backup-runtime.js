@@ -218,6 +218,8 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         enabled,
         remoteRequired,
         provider: remoteRequired ? providerName || "injected" : "local",
+        remoteEncryptionEnabled: remotePublisher?.encryptionKey !== null && remotePublisher !== null,
+        remoteEncryptionKeyId: remotePublisher?.encryptionKeyId ?? null,
         healthMaxAgeMs,
         additionalBackupHealthEnabled: typeof options.inspectAdditionalHealth === "function",
         scheduler: scheduler?.getStatus() ?? null
