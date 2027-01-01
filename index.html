@@ -281,6 +281,153 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .bb-live-label{letter-spacing:.08em;font-weight:750}
 .bb-eyebrow>span,.bb-live-label i,.bb-status-card i{display:none!important}
 @media(prefers-reduced-motion:reduce){button,.bb-service-card{transition:none!important}}
+
+/* Readability and natural scrolling: preserve the reference layout without text collisions. */
+html{
+ min-height:100%;
+ height:auto;
+ overflow-x:clip;
+ scroll-behavior:smooth;
+ -webkit-text-size-adjust:100%;
+}
+body{
+ min-width:320px;
+ min-height:100vh;
+ min-height:100svh;
+ overflow-x:clip;
+ overflow-y:auto;
+ overscroll-behavior-y:auto;
+ -webkit-overflow-scrolling:touch;
+ touch-action:pan-y pinch-zoom;
+}
+#dashboard{min-height:100vh;min-height:100svh}
+.layout{min-height:calc(100svh - 72px);align-items:stretch}
+.sidebar{
+ position:sticky;
+ top:72px;
+ align-self:flex-start;
+ height:calc(100svh - 72px);
+ min-height:0;
+ overflow-x:hidden;
+ overflow-y:auto;
+ overscroll-behavior:contain;
+ -webkit-overflow-scrolling:touch;
+ scrollbar-width:thin;
+}
+.main{min-width:0;width:100%;overflow:visible}
+#pageContent{min-width:0;width:100%}
+.bb-home-grid,.bb-home-main,.bb-home-rail,.bb-cosmic-hero,.bb-service-card,
+.bb-quick-panel,.bb-account-strip,.bb-navigator-card,.bb-assistant-card,
+.bb-status-card,.bb-quick-steps button{min-width:0}
+.bb-section-heading{flex-wrap:wrap;align-items:flex-start}
+.bb-section-heading>div{min-width:0;max-width:100%}
+.bb-section-heading h2,.bb-hero-copy h1,.bb-hero-welcome,
+.bb-service-title,.bb-service-description,.bb-service-foot,
+.bb-navigator-card h2,.bb-navigator-card p,.bb-assistant-card p,
+.bb-assistant-card button,.bb-quick-steps strong,.bb-quick-steps small,
+.bb-account-strip strong,.bb-account-strip>span,.bb-bottom-line span{
+ min-width:0;
+ max-width:100%;
+ overflow-wrap:anywhere;
+ word-break:normal;
+ hyphens:auto;
+}
+.bb-hero-copy h1{line-height:1.18;text-wrap:pretty}
+.bb-hero-welcome,.bb-service-description,.bb-navigator-card p,
+.bb-assistant-card>p,.bb-quick-steps small{line-height:1.6}
+.bb-service-card{height:100%;min-height:164px;white-space:normal;overflow-wrap:anywhere}
+.bb-service-foot{flex-wrap:wrap;line-height:1.45}
+.bb-service-foot b{flex:0 0 auto}
+.bb-quick-steps button{white-space:normal;line-height:1.45}
+.bb-quick-steps strong{line-height:1.35}
+.bb-assistant-card button{text-align:left;white-space:normal;line-height:1.45}
+.bb-live-label{max-width:100%;white-space:normal;line-height:1.4}
+.bb-bottom-line{flex-wrap:wrap;line-height:1.6}
+button,input,select,textarea{max-width:100%}
+@media(max-width:760px){
+ html{scroll-behavior:auto}
+ body{min-height:100svh;overflow-y:auto;overscroll-behavior-y:auto}
+ .topbar{position:sticky;top:0;z-index:20}
+ .layout{display:block;min-height:calc(100svh - 64px)}
+ .sidebar{
+  position:fixed;
+  top:64px;bottom:0;left:0;
+  height:auto;
+  max-height:calc(100svh - 64px);
+  overflow-x:hidden;overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+  touch-action:pan-y;
+  z-index:30;
+ }
+ .main{width:100%;min-height:calc(100svh - 64px);padding:18px 13px 28px;overflow:visible}
+ .bb-cosmic-hero{min-height:0;padding:24px 18px 22px}
+ .bb-hero-copy{max-width:100%;padding-right:0}
+ .bb-hero-copy h1{max-width:100%;font-size:clamp(21px,6vw,27px);line-height:1.22}
+ .bb-hero-caption{position:relative;right:auto;bottom:auto;max-width:100%;margin-top:17px;text-align:left;align-items:flex-start}
+ .bb-hero-caption strong,.bb-hero-caption span{font-size:12px;line-height:1.5}
+ .bb-home-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+ .bb-home-rail{grid-template-columns:minmax(0,1fr);gap:12px}
+ .bb-status-card{grid-column:auto}
+ .bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .bb-service-card{min-height:154px;padding:13px 11px}
+ .bb-service-title{font-size:clamp(11px,3.2vw,13px);line-height:1.35}
+ .bb-service-description{font-size:10px;line-height:1.55}
+ .bb-service-foot{font-size:9px;gap:6px}
+ .bb-quick-panel{padding:13px}
+ .bb-quick-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .bb-quick-steps button{min-height:132px;padding:11px}
+ .bb-quick-steps strong{font-size:11px}
+ .bb-quick-steps small{font-size:10px}
+ .bb-account-strip{align-items:flex-start;flex-direction:column}
+ .bb-account-strip>span{text-align:left}
+ .bb-bottom-line{gap:8px;align-items:flex-start}
+ .bb-starfield{animation:none}
+ .topbar,.sidebar,.bb-service-card,.bb-quick-panel,.bb-account-strip,
+ .bb-navigator-card,.bb-assistant-card,.bb-status-card,.card,.panel-message{
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+ }
+}
+@media(max-width:360px){
+ .main{padding-left:10px;padding-right:10px}
+ .bb-service-card{padding:11px 9px;min-height:148px}
+ .bb-service-icon{width:34px;height:34px}
+ .bb-quick-steps button{padding:9px}
+ .bb-section-heading{gap:8px}
+}
+@media(prefers-reduced-motion:reduce){
+ html{scroll-behavior:auto}
+ .bb-starfield{animation:none!important}
+}
+
+
+/* Tablet layouts: use the available width deliberately instead of compressing desktop columns. */
+@media (min-width:761px) and (max-width:1100px){
+ .sidebar{width:196px;padding:16px 10px}
+ .nav-button{gap:9px;padding:11px 9px;font-size:13px}
+ .main{padding:22px 20px}
+ .bb-cosmic-hero{min-height:220px;padding:26px}
+ .bb-hero-copy{max-width:68%}
+ .bb-hero-copy h1{font-size:clamp(25px,3.2vw,34px);line-height:1.2}
+ .bb-hero-caption{max-width:34%;right:22px}
+ .bb-home-grid{grid-template-columns:minmax(0,1fr);gap:15px}
+ .bb-home-rail{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+ .bb-status-card{grid-column:1/-1}
+ .bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+ .bb-service-card{min-height:158px;padding:15px}
+ .bb-quick-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .bb-quick-steps button{min-height:126px}
+ .bb-account-strip{gap:12px;flex-wrap:wrap}
+ .bb-bottom-line{gap:10px;flex-wrap:wrap}
+}
+@media (min-width:900px) and (max-width:1100px){
+ .bb-home-grid{grid-template-columns:minmax(0,1fr) 245px;gap:14px}
+ .bb-home-rail{grid-template-columns:minmax(0,1fr)}
+ .bb-status-card{grid-column:auto}
+ .bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
 </style>
 </head>
 <body>

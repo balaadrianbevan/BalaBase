@@ -58,3 +58,29 @@ test("dashboard applies shared typography, spacing, control and focus tokens",()
  assert.match(html,/button:focus-visible,input:focus-visible/);
  assert.match(html,/\.primary,\.secondary,\.menu-button,\.nav-button/);
 });
+
+test("dashboard prevents text collisions with constrained grid sizing and safe wrapping",()=>{
+ assert.match(html,/Readability and natural scrolling: preserve the reference layout/);
+ assert.match(html,/overflow-wrap:anywhere/);
+ assert.match(html,/\.bb-section-heading\{flex-wrap:wrap/);
+ assert.match(html,/\.bb-service-card\{height:100%;min-height:164px;white-space:normal/);
+ assert.match(html,/\.bb-hero-caption\{position:relative;right:auto;bottom:auto/);
+});
+test("mobile dashboard keeps one natural page scroll and touch-friendly navigation",()=>{
+ assert.match(html,/overflow-y:auto/);
+ assert.match(html,/-webkit-overflow-scrolling:touch/);
+ assert.match(html,/touch-action:pan-y/);
+ assert.match(html,/\.layout\{display:block;min-height:calc\(100svh - 64px\)\}/);
+ assert.match(html,/\.sidebar\{[\s\S]*?position:fixed/);
+ assert.match(html,/backdrop-filter:none/);
+});
+
+
+test("tablet dashboard has dedicated navigation, content, service and quick-start layouts",()=>{
+ assert.match(html,/@media \(min-width:761px\) and \(max-width:1100px\)/);
+ assert.match(html,/\.sidebar\{width:196px;padding:16px 10px\}/);
+ assert.match(html,/\.bb-home-grid\{grid-template-columns:minmax\(0,1fr\);gap:15px\}/);
+ assert.match(html,/\.bb-service-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:11px\}/);
+ assert.match(html,/\.bb-quick-steps\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}/);
+ assert.match(html,/@media \(min-width:900px\) and \(max-width:1100px\)/);
+});
