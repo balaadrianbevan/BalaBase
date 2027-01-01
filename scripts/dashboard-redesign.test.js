@@ -18,8 +18,8 @@ test("dashboard provides global feature search and AI Navigator entry",()=>{
  assert.match(html,/AI inference requires an enabled server-side provider/);
 });
 test("overview uses real capability descriptions instead of invented metrics",()=>{
- assert.match(html,/does not invent live health checks or usage metrics/);
- assert.match(html,/Provider required/);
+ assert.match(html,/Provider configuration required/);
+ assert.match(html,/Under development/);
  assert.match(html,/Instance-bound delivery/);
 });
 test("dashboard inline module parses",()=>{
