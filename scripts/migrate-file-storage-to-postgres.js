@@ -8,6 +8,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { Pool } from "pg";
 import { resolve } from "node:path";
+import { verifyLocalFileObjects } from "./file-storage-source-verifier.js";
 import {
   PostgresFileMetadataStore,
   PostgresFileStorageQuota
@@ -42,6 +43,8 @@ function sameNumber(a,b) { return Number(a) === Number(b); }
 function sameTime(a,b) { return new Date(a).getTime() === new Date(b).getTime(); }
 
 const metadataRows = readRows(metadataDb, "stored_files");
+const fileContentStoragePath = resolve(process.env.BALABASE_FILES_STORAGE_PATH || "./data/balabase-files");
+const fileContentVerification = await verifyLocalFileObjects({ metadataRows, storagePath: fileContentStoragePath });
 const quotaTables = [
   "project_file_quotas","project_file_usage","owner_file_quotas","file_upload_reservations"
 ];
@@ -102,7 +105,8 @@ try {
 
   const summary = {
     mode: apply ? "apply" : "dry-run",
-    source: {metadataDatabase:metadataPath,quotaDatabase:quotaPath},
+    source: {metadataDatabase:metadataPath,quotaDatabase:quotaPath,fileContentStorage:fileContentStoragePath},
+    verifiedFileObjects: {count:fileContentVerification.count,totalBytes:fileContentVerification.totalBytes,manifestSha256:fileContentVerification.manifestSha256},
     targetSchema:schemaName,
     rows: {
       stored_files:metadataRows.length,
