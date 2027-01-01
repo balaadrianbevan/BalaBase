@@ -30,7 +30,7 @@ test("model discovery requires the private service credential", async () => {
 test("chat completion calls the bound model and returns OpenAI-compatible output", async () => {
   const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "Explain a database index." }] })
+    body: JSON.stringify({ model: "balabase-free-chat", max_tokens: 9000, messages: [{ role: "user", content: "Explain a database index." }] })
   }), env);
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -54,6 +54,14 @@ test("rejects browser-origin calls, invalid messages, excessive input and stream
     }), env);
     assert.equal(response.status, 400);
   }
+});
+
+test("rejects oversized request bodies before parsing", async () => {
+  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "x".repeat(25000) }] })
+  }), env);
+  assert.equal(response.status, 400);
 });
 
 test("returns a sanitized response when the model binding fails", async () => {
