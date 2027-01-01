@@ -240,3 +240,13 @@ test("Monitoring displays measured realtime retention and trusted worker counter
  assert.match(html,/compute\?\.worker\?\.failed/);
  assert.match(html,/Trusted platform tasks only/);
 });
+
+
+test("Monitoring displays measured request volume, errors and latency aggregates", () => {
+ assert.match(html,/requestsTotal/);
+ assert.match(html,/serverErrorsTotal/);
+ assert.match(html,/clientErrorsTotal/);
+ assert.match(html,/averageDurationMs/);
+ assert.match(html,/maxDurationMs/);
+ assert.match(html,/No synthetic traffic or estimated capacity is shown/);
+});
