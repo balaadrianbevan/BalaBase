@@ -24,7 +24,9 @@ function normalizeRow(row) {
 }
 function validateSnapshot(snapshot, expectedSha256) {
   if(!snapshot||typeof snapshot!=="object"||snapshot.version!==1||
-    typeof snapshot.snapshotId!=="string"||!Array.isArray(snapshot.tables))
+    typeof snapshot.snapshotId!=="string"||!/^[a-f0-9-]{16,64}$/i.test(snapshot.snapshotId)||
+    !validSchema(snapshot.sourceSchema)||typeof snapshot.createdAt!=="string"||
+    !Number.isFinite(Date.parse(snapshot.createdAt))||!Array.isArray(snapshot.tables))
     throw new Error("PostgreSQL file storage snapshot is invalid.");
   const bytes=Buffer.from(JSON.stringify(snapshot));
   const actual=digest(bytes);
