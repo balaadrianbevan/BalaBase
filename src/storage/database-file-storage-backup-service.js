@@ -360,8 +360,14 @@ export class DatabaseFileStorageBackupService {
     }
     for (const file of manifest.files) {
       const key = `${prefix}/${file.storedName}`;
-      const head = await objectStorage.headObject({ key });
-      if (!head || head.size !== file.sizeBytes || head.checksumSha256 !== file.sha256) {
+      // Read and hash actual object bytes. S3-compatible HEAD responses do
+      // not consistently expose SHA-256 checksums or a common encoding.
+      const object = await objectStorage.getObject({ key });
+      if (!object?.body) {
+        return { valid: false, reason: `remote-file-missing:${file.storedName}` };
+      }
+      const bytes = Buffer.from(object.body);
+      if (bytes.length !== file.sizeBytes || sha256(bytes) !== file.sha256) {
         return { valid: false, reason: `remote-file-mismatch:${file.storedName}` };
       }
     }
