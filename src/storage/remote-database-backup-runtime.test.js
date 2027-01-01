@@ -172,3 +172,53 @@ test("backup runtime marks additional file-content health failures as critical",
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("remote backup runtime delegates connectivity checks to the object storage contract", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-remote-health-contract-"));
+  const databasePath = join(directory, "db.sqlite");
+  const db = new DatabaseSync(databasePath);
+  db.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY);");
+  db.close();
+  const adapter = { database: new DatabaseSync(databasePath) };
+  let connected = true;
+  let calls = 0;
+  const objectStorage = {
+    capabilities: { conditionalCreate: true, sha256Checksums: true },
+    async checkConnection() {
+      calls += 1;
+      return { connected };
+    },
+    async putFile() { throw new Error("not used"); },
+    async headObject() { return null; },
+    async deleteObject() { return { deleted: true }; },
+    async downloadToFile() { throw new Error("not used"); }
+  };
+  let runtime;
+  try {
+    runtime = await createRemoteDatabaseBackupRuntime({
+      env: {},
+      enabled: true,
+      remoteRequired: true,
+      objectStorage,
+      adapter,
+      databasePath,
+      backupDirectory: join(directory, "backups"),
+      manifestPath: join(directory, "manifest.json"),
+      runOnStart: false
+    });
+    assert.deepEqual(await runtime.checkConnection(), {
+      connected: true, remote: true, local: true
+    });
+    connected = false;
+    assert.deepEqual(await runtime.checkConnection(), {
+      connected: false, remote: true, local: true,
+      reason: "remote-provider-unavailable"
+    });
+    assert.equal(calls, 2);
+  } finally {
+    if (runtime) await runtime.close();
+    adapter.database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

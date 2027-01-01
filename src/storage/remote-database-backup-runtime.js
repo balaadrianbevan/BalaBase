@@ -184,14 +184,18 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
       if (!enabled) return { connected: false, reason: "disabled" };
       if (!remoteRequired) return { connected: true, remote: false, local: true };
       try {
-        await objectStorage.client.send(new ListObjectsV2Command({
-          Bucket: objectStorage.bucket,
-          Prefix: objectStorage.prefix,
-          MaxKeys: 1
-        }));
-        return { connected: true, remote: true, local: true };
+        if (typeof objectStorage.checkConnection !== "function") {
+          return { connected: false, remote: true, local: true, reason: "provider-health-check-unavailable" };
+        }
+        const result = await objectStorage.checkConnection();
+        return {
+          connected: result?.connected === true,
+          remote: true,
+          local: true,
+          ...(result?.connected === true ? {} : { reason: "remote-provider-unavailable" })
+        };
       } catch {
-        return { connected: false, remote: true, local: true };
+        return { connected: false, remote: true, local: true, reason: "remote-provider-unavailable" };
       }
     },
     async close() {
