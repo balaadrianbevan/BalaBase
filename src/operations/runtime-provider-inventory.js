@@ -6,6 +6,17 @@
 function providerName(instance) {
   return instance?.constructor?.name || "unavailable";
 }
+function safeSnapshot(instance, method) {
+  try {
+    const value = instance?.[method]?.();
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+function safeCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
 
 export function buildRuntimeProviderInventory(services = {}) {
   const {
@@ -31,6 +42,9 @@ export function buildRuntimeProviderInventory(services = {}) {
 
   const aiProviders = aiProviderRegistry?.list?.() || [];
   const metrics = requestMetrics?.snapshot?.() || {};
+  const realtimeBrokerStats = safeSnapshot(realtimeBroker, "getStats");
+  const realtimeStoreStats = safeSnapshot(realtimeEventStore, "getStats");
+  const workerStatus = safeSnapshot(functionJobWorker, "getStatus");
   const userStore = authenticationSystem?.userStore;
   const sessionStore = authenticationSystem?.sessionStore;
 
@@ -72,7 +86,14 @@ export function buildRuntimeProviderInventory(services = {}) {
       broker: providerName(realtimeBroker),
       eventStore: providerName(realtimeEventStore),
       transport: "server-sent-events",
-      multiInstance: false
+      multiInstance: false,
+      durableReplayEnabled: realtimeBrokerStats.durableReplayEnabled === true,
+      publishedEvents: safeCount(realtimeBrokerStats.publishedEvents),
+      deliveredEvents: safeCount(realtimeBrokerStats.deliveredEvents),
+      failedDeliveries: safeCount(realtimeBrokerStats.failedDeliveries),
+      activeSubscribers: safeCount(realtimeBrokerStats.subscribers),
+      retainedEvents: safeCount(realtimeStoreStats.retainedEvents),
+      retentionLimit: safeCount(realtimeStoreStats.retentionLimit)
     },
     ai: {
       providerCount: aiProviders.length,
@@ -90,9 +111,18 @@ export function buildRuntimeProviderInventory(services = {}) {
     },
     compute: {
       jobQueue: providerName(functionJobQueue),
-      worker: typeof functionJobWorker?.getStatus === "function"
-        ? functionJobWorker.getStatus()
-        : { running: false, registeredFunctions: [] },
+      worker: {
+        running: workerStatus.running === true,
+        registeredFunctions: Array.isArray(workerStatus.registeredFunctions)
+          ? workerStatus.registeredFunctions.filter(name =>
+              typeof name === "string" && /^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(name)
+            ).slice(0, 100)
+          : [],
+        claimed: safeCount(workerStatus.claimed),
+        succeeded: safeCount(workerStatus.succeeded),
+        retried: safeCount(workerStatus.retried),
+        failed: safeCount(workerStatus.failed)
+      },
       executesUserCode: false
     }
   };
