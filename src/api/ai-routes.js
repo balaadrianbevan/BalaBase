@@ -113,9 +113,12 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         sendJSON(response, 401, { success: false, error: "Invalid authentication cookie.", code: "UNAUTHENTICATED" });
         return;
       }
-      if ((sessionCookiePresent && (!origin || !trustedOrigins.includes(origin))) ||
-          (!sessionCookiePresent && origin !== undefined &&
-          (!origin || !trustedOrigins.includes(origin)))) {
+      // Read-only usage requests may omit Origin on same-origin browser GETs.
+      // Unsafe cookie-authenticated requests must always provide an explicitly trusted Origin.
+      // Any Origin that is present is checked for both session and API-key authentication.
+      const unsafeSessionRequest = sessionCookiePresent && request.method !== "GET" && request.method !== "HEAD";
+      if ((unsafeSessionRequest && (!origin || !trustedOrigins.includes(origin))) ||
+          (origin !== undefined && (!origin || !trustedOrigins.includes(origin)))) {
         sendJSON(response, 403, { success: false, error: "Request origin is not allowed.", code: "ORIGIN_NOT_ALLOWED" });
         return;
       }
