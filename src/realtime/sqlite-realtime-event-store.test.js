@@ -92,6 +92,41 @@ test("enforces bounded retention and rejects expired replay cursors", () => {
   }
 });
 
+test("validates direct append input and enforces persisted payload byte limits", () => {
+  const directory = mkdtempSync(join(tmpdir(), "balabase-realtime-validation-"));
+  const store = new SQLiteRealtimeEventStore({
+    databasePath: join(directory, "events.sqlite"),
+    maxPayloadBytes: 32
+  });
+  const valid = {
+    id: "11111111-1111-4111-8111-111111111111",
+    projectId: "p1", topic: "updates", type: "changed",
+    payload: { ok: true }, createdAt: 1
+  };
+  try {
+    for (const patch of [
+      { id: "not-a-uuid" },
+      { projectId: " " },
+      { projectId: "p".repeat(129) },
+      { topic: "../private" },
+      { type: "not an event type" }
+    ]) {
+      assert.throws(() => store.append({ ...valid, ...patch }), { code: "INVALID_EVENT" });
+    }
+    assert.throws(
+      () => store.append({ ...valid, payload: "x".repeat(33) }),
+      { code: "EVENT_TOO_LARGE" }
+    );
+    assert.equal(store.getStats().retainedEvents, 0,
+      "invalid events must be rejected before persistence");
+    assert.equal(store.append(valid), true);
+    assert.equal(store.getStats().retainedEvents, 1);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("rejects unsafe retention limits", () => {
   assert.throws(
     () => new SQLiteRealtimeEventStore({ databasePath: "/tmp/not-created.sqlite", retentionLimit: 99 }),
