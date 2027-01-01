@@ -97,6 +97,9 @@ export class BalaBaseClient {
     });
 
     this.storage = Object.freeze({
+      getQuota: projectId => this.request(
+        `/api/storage/projects/${encode(projectId, "Project ID")}/quota`
+      ),
       listFiles: projectId => this.request(
         `/api/storage/projects/${encode(projectId, "Project ID")}/files`
       ),
