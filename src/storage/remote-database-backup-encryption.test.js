@@ -148,3 +148,34 @@ test("authenticated restore rejects a different key even when the key identifier
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("encrypted restore rejects modified ciphertext before invoking restore", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-tampered-backup-"));
+  const backupPath = join(directory, "backup.sqlite");
+  const plaintext = Buffer.from("authenticated payload integrity fixture");
+  await writeFile(backupPath, plaintext, { mode: "0600" });
+  const storage = memoryStorage();
+  let restoreCalled = false;
+  const verifyBackup = async path => {
+    const bytes = await readFile(path);
+    return { valid: bytes.equals(plaintext), sha256: hash(bytes), sizeBytes: bytes.length };
+  };
+  const service = new RemoteDatabaseBackupService({
+    objectStorage: storage, encryptionKey: randomBytes(32).toString("base64"),
+    encryptionKeyId: "tamper-test", verifyBackup,
+    restoreService: { async restoreDatabase() { restoreCalled = true; throw new Error("restore must not run"); } }
+  });
+  try {
+    const receipt = await service.publishBackup({ backupPath, backupId: "tampered", expectedSHA256: hash(plaintext) });
+    const artifact = storage.objects.get(receipt.objectKey);
+    artifact[artifact.length - 1] ^= 0x01;
+    await assert.rejects(() => service.restoreBackup({
+      objectKey: receipt.objectKey, remoteReceipt: receipt,
+      destinationPath: join(directory, "never-restored.sqlite"),
+      expectedSHA256: receipt.sha256, confirmOfflineRestore: true
+    }), { code: "REMOTE_CIPHERTEXT_VERIFICATION_FAILED" });
+    assert.equal(restoreCalled, false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
