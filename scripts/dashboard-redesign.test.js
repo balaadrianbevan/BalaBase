@@ -147,7 +147,7 @@ test("BalaAI dashboard provides a new-chat control and sends role-aware multi-tu
  assert.match(html,/id="balaAiNewChat"/);
  assert.match(html,/function startNewChat\(/);
  assert.match(html,/messagesForRequest=\[\{role:"system",content:instruction\}/);
- assert.match(html,/conversation\.slice\(-10\)\.map\(item=>\(\{role:item\.role,content:item\.text\.slice\(0,1500\)\}\)\)/);
+ assert.match(html,/conversation\.slice\(-6\)\.map\(item=>\(\{role:item\.role,content:item\.text\.slice\(0,1000\)\}\)\)/);
  assert.match(html,/body:\{provider:"openai-compatible",messages:messagesForRequest\}/);
  assert.match(html,/send\.textContent="Thinking…"/);
  assert.match(html,/Project changed\. This conversation was cleared/);
