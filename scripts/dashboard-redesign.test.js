@@ -143,6 +143,15 @@ test("BalaAI Navigator sends project-authorized chat through the existing BalaBa
  assert.match(html,/Built-in BalaBase guidance provided/);
  assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
 });
+test("BalaAI dashboard provides a new-chat control and sends role-aware multi-turn messages",()=>{
+ assert.match(html,/id="balaAiNewChat"/);
+ assert.match(html,/function startNewChat\(/);
+ assert.match(html,/messagesForRequest=\[\{role:"system",content:instruction\}/);
+ assert.match(html,/conversation\.slice\(-10\)\.map\(item=>\(\{role:item\.role,content:item\.text\.slice\(0,1500\)\}\)\)/);
+ assert.match(html,/body:\{provider:"openai-compatible",messages:messagesForRequest\}/);
+ assert.match(html,/send\.textContent="Thinking…"/);
+ assert.match(html,/Project changed\. This conversation was cleared/);
+});
 test("engineering hubs disclose when dashboard controls are not exposed",()=>{
  assert.match(html,/does not initiate a restore or modify production data/);
  assert.match(html,/full visual function editor and execution console are not yet exposed/);
