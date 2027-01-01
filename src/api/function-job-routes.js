@@ -81,7 +81,7 @@ export function createFunctionJobRoutes({
   availableFunctions = null
 } = {}) {
   if (!queue || typeof queue.enqueue !== "function" ||
-      typeof queue.listProject !== "function" ||
+      typeof queue.listProject !== "function" || typeof queue.get !== "function" ||
       !securityContextAuthenticator ||
       typeof securityContextAuthenticator.authenticateSession !== "function" ||
       !projectAuthorization || typeof projectAuthorization.requireAccess !== "function") {
