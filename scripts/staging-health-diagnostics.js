@@ -22,6 +22,23 @@ export function validateDiagnosticsTarget(value) {
 export function summarizeReadiness(payload) {
   const readiness = payload?.readiness;
   const source = Array.isArray(readiness?.services) ? readiness.services : [];
+  const worker = payload?.runtime?.compute?.worker;
+  const registeredFunctions = Array.isArray(worker?.registeredFunctions)
+    ? worker.registeredFunctions.filter(name =>
+        typeof name === "string" && /^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(name)
+      ).slice(0, 100)
+    : [];
+  const workerCounter = key => Number.isSafeInteger(worker?.[key]) && worker[key] >= 0
+    ? worker[key]
+    : null;
+  const computeWorker = Object.freeze({
+    running: typeof worker?.running === "boolean" ? worker.running : null,
+    registeredFunctions,
+    claimed: workerCounter("claimed"),
+    succeeded: workerCounter("succeeded"),
+    retried: workerCounter("retried"),
+    failed: workerCounter("failed")
+  });
   const services = source.map(service => ({
     name: typeof service?.name === "string" ? service.name.slice(0, 64) : "unknown",
     critical: service?.critical === true,
@@ -47,6 +64,7 @@ export function summarizeReadiness(payload) {
     unhealthyCriticalServices: services
       .filter(item => item.critical && !item.healthy)
       .map(item => item.name),
+    computeWorker,
     services
   });
 }
