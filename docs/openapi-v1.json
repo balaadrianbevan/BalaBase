@@ -1110,6 +1110,52 @@
         },
         "x-required-scope": "functions:read"
       }
+    },
+    "/projects/{projectId}/api-keys/{keyId}/rotate": {
+      "post": {
+        "summary": "Atomically rotate an active project API key",
+        "description": "Creates a replacement with the same scopes and expiry, revokes the old key in the same transaction, and returns the replacement token once.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Replacement key created; token is shown once"
+          },
+          "403": {
+            "description": "Project owner required"
+          },
+          "404": {
+            "description": "Active key not found"
+          },
+          "409": {
+            "description": "Key already revoked or expired"
+          },
+          "503": {
+            "description": "Atomic rotation unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
