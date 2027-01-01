@@ -137,7 +137,7 @@ test("BalaAI Navigator sends project-authorized chat through the existing BalaBa
  assert.match(html,/api\/ai\/projects/);
  assert.match(html,/provider:"openai-compatible"/);
  assert.match(html,/project whose permissions and AI quota should apply/);
- assert.match(html,/never claim you inspected or changed the user's live project/);
+ assert.match(html,/Never claim you inspected or changed the user's live project/);
  assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
  assert.match(html,/function localBalaAiGuidance\(question\)/);
  assert.match(html,/Built-in BalaBase guidance provided/);
