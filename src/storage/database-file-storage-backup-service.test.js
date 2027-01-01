@@ -383,3 +383,32 @@ test("rejects remote file manifests with non-string or invalid creation timestam
     rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+
+test("verifies remote snapshots from downloaded bytes rather than provider-specific HEAD checksum fields", async () => {
+  const f = fixture();
+  const objectStorage = remoteStorage();
+  try {
+    const snapshot = await f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.databaseBackupSha256,
+      snapshotId: randomUUID()
+    });
+    const uploaded = await f.service.uploadSnapshot({
+      objectStorage, directoryPath: snapshot.directoryPath
+    });
+    objectStorage.headObject = async () => ({
+      exists: true,
+      key: "provider-specific-head",
+      etag: '"opaque-etag-only"'
+    });
+    const verified = await f.service.verifyRemoteSnapshot({
+      objectStorage, snapshotId: snapshot.snapshotId,
+      databaseBackupSha256: f.databaseBackupSha256
+    });
+    assert.equal(verified.valid, true);
+    assert.equal(uploaded.verified, true);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});

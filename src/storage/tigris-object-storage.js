@@ -98,6 +98,16 @@ function toStorageError(error) {
       ? rawProviderCode
       : null;
 
+  if (status === 412 || providerCode === "PreconditionFailed") {
+    const diagnostic = new TigrisObjectStorageError(
+      "Tigris object already exists and conditional creation was refused.",
+      "OBJECT_ALREADY_EXISTS",
+      status
+    );
+    diagnostic.providerCode = providerCode;
+    return diagnostic;
+  }
+
   if (status !== null) {
     const authorizationFailure = status === 401 || status === 403;
     const message = authorizationFailure
@@ -215,8 +225,16 @@ export class TigrisObjectStorage {
     }
   }
 
-  async putObject({ key, body, contentType = "application/octet-stream" }) {
+  async putObject({
+    key,
+    body,
+    contentType = "application/octet-stream",
+    ifAbsent = false
+  }) {
     const safeKey = validateObjectKey(key);
+    if (typeof ifAbsent !== "boolean") {
+      throw new TypeError("ifAbsent must be boolean.");
+    }
     if (
       !(
         Buffer.isBuffer(body) ||
@@ -234,7 +252,8 @@ export class TigrisObjectStorage {
       Bucket: this.bucket,
       Key: safeKey,
       Body: bytes,
-      ContentType: contentType
+      ContentType: contentType,
+      ...(ifAbsent ? { IfNoneMatch: "*" } : {})
     }));
 
     return {

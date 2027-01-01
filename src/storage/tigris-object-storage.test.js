@@ -295,3 +295,57 @@ test("closes the S3 client once and rejects later operations", async () => {
   );
   assert.equal(mock.calls.length, 0);
 });
+
+
+test("uses conditional S3 create-only writes when ifAbsent is requested", async () => {
+  const mock = mockClient(command => {
+    assert.equal(command.constructor.name, "PutObjectCommand");
+    assert.equal(command.input.IfNoneMatch, "*");
+    return {};
+  });
+  const storage = new TigrisObjectStorage({ ...config, client: mock.client });
+  const result = await storage.putObject({
+    key: "file-snapshots/snapshot-a/file.bin",
+    body: Buffer.from("immutable payload"),
+    ifAbsent: true
+  });
+  assert.equal(result.success, true);
+  assert.equal(mock.calls.length, 1);
+});
+
+test("maps conditional create collisions to OBJECT_ALREADY_EXISTS without leaking provider errors", async () => {
+  const mock = mockClient(() => {
+    const error = new Error("private provider response");
+    error.name = "PreconditionFailed";
+    error.Code = "PreconditionFailed";
+    error.$metadata = { httpStatusCode: 412 };
+    throw error;
+  });
+  const storage = new TigrisObjectStorage({ ...config, client: mock.client });
+  await assert.rejects(
+    storage.putObject({
+      key: "file-snapshots/snapshot-a/file.bin",
+      body: Buffer.from("immutable payload"),
+      ifAbsent: true
+    }),
+    error =>
+      error instanceof TigrisObjectStorageError &&
+      error.code === "OBJECT_ALREADY_EXISTS" &&
+      error.status === 412 &&
+      !error.message.includes("private provider response")
+  );
+});
+
+test("rejects non-boolean conditional create options before making a request", async () => {
+  const mock = mockClient(() => ({}));
+  const storage = new TigrisObjectStorage({ ...config, client: mock.client });
+  await assert.rejects(
+    storage.putObject({
+      key: "database/test.sqlite",
+      body: "payload",
+      ifAbsent: "true"
+    }),
+    /ifAbsent must be boolean/
+  );
+  assert.equal(mock.calls.length, 0);
+});
