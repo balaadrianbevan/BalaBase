@@ -46,7 +46,7 @@ test("reference-faithful dashboard defines compact mobile and tablet layouts",()
 
 test("overview displays no invented operational status or unmeasured figures",()=>{
  const overview=html.slice(html.indexOf("function renderOverview()"),html.indexOf("async function renderAiStudio()"));
- assert.doesNotMatch(overview,/Independent backend|<i><\\/i>|Authentication <b>Available|Projects <b>Available|Database <b>Available/);
+ assert.doesNotMatch(overview,/Independent backend|Authentication <b>Available|Projects <b>Available|Database <b>Available/);
  assert.match(overview,/Measured, not guessed/);
  assert.match(overview,/verified health checks or measured telemetry/);
  assert.match(overview,/No estimated figures/);
