@@ -109,3 +109,34 @@ test("reports unavailable realtime and worker metrics safely", () => {
   assert.equal(inventory.compute.worker.running, false);
   assert.deepEqual(inventory.compute.worker.registeredFunctions, []);
 });
+
+
+test("reports bounded request totals and latency without exposing raw metric labels", () => {
+  const inventory = buildRuntimeProviderInventory({
+    requestMetrics: {
+      snapshot: () => ({
+        collectedAt: "2027-01-01T12:00:00.000Z",
+        droppedSeries: 2,
+        series: [
+          { requests: 10, errors: 2, totalDurationMs: 250, maxDurationMs: 90, status: { "4xx": 1 } },
+          { requests: 5, errors: 1, totalDurationMs: 250, maxDurationMs: 120, status: { "4xx": 3 } }
+        ]
+      })
+    }
+  });
+  assert.equal(inventory.observability.requestsTotal, 15);
+  assert.equal(inventory.observability.clientErrorsTotal, 4);
+  assert.equal(inventory.observability.serverErrorsTotal, 3);
+  assert.equal(inventory.observability.averageDurationMs, 33.33);
+  assert.equal(inventory.observability.maxDurationMs, 120);
+  assert.equal(inventory.observability.collectedAt, "2027-01-01T12:00:00.000Z");
+  assert.equal(JSON.stringify(inventory.observability).includes("rawPath"), false);
+});
+
+test("keeps aggregate request metrics unavailable when the snapshot is malformed", () => {
+  const inventory = buildRuntimeProviderInventory({
+    requestMetrics: { snapshot: () => ({ series: null, droppedSeries: 0 }) }
+  });
+  assert.equal(inventory.observability.requestsTotal, null);
+  assert.equal(inventory.observability.averageDurationMs, null);
+});
