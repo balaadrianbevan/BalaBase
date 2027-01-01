@@ -297,3 +297,39 @@ test("persists the committed-write watermark found inside the backup snapshot", 
   assert.equal(verification.committedWriteWatermark.sequence, 23);
   assert.equal(verification.hashMatches, true);
 });
+
+test("persists encrypted remote receipt fields without storing key material", async () => {
+  const manifest = createManifest();
+  const entry = await manifest.recordBackup({ backupPath: createValidBackup() });
+  const receipt = {
+    success: true,
+    objectKey: "balabase/database-backups/encrypted.sqlite.enc",
+    sha256: entry.sha256,
+    sizeBytes: entry.sizeBytes,
+    encryption: { format: "balabase-encrypted-backup", version: 1, algorithm: "aes-256-gcm", keyId: "rotation-2027-01" },
+    ciphertextSha256: "b".repeat(64),
+    ciphertextSizeBytes: entry.sizeBytes + 128,
+    verifiedAt: "2027-01-01T00:00:00.000Z"
+  };
+  manifest.recordRemoteBackup(entry.id, receipt);
+  const saved = createManifest().listBackups()[0].remoteBackup;
+  assert.deepEqual(saved.encryption, receipt.encryption);
+  assert.equal(saved.ciphertextSha256, receipt.ciphertextSha256);
+  assert.equal(saved.ciphertextSizeBytes, receipt.ciphertextSizeBytes);
+  assert.equal(JSON.stringify(saved).includes("secret"), false);
+});
+
+test("rejects malformed encrypted remote receipt metadata", async () => {
+  const manifest = createManifest();
+  const entry = await manifest.recordBackup({ backupPath: createValidBackup() });
+  assert.throws(() => manifest.recordRemoteBackup(entry.id, {
+    success: true,
+    objectKey: "balabase/database-backups/encrypted.sqlite.enc",
+    sha256: entry.sha256,
+    sizeBytes: entry.sizeBytes,
+    encryption: { format: "unknown", version: 1, algorithm: "aes-256-gcm", keyId: "k1" },
+    ciphertextSha256: "b".repeat(64),
+    ciphertextSizeBytes: entry.sizeBytes + 128,
+    verifiedAt: "2027-01-01T00:00:00.000Z"
+  }), /Encrypted remote backup receipt is invalid/);
+});
