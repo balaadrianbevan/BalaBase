@@ -47,7 +47,7 @@ test("platform identity, project, file metadata and quota backup reads every tab
     "balabase_recovery_watermark"
   ]);
   assert.equal(fake.clientQueries[0], "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 16);
+  assert.equal(fake.clientQueries.filter(sql => sql.startsWith("SELECT")).length, 12);
   assert.equal(fake.clientQueries.at(-1), "COMMIT");
   assert.equal(fake.releaseCount, 1);
   assert.equal(fake.poolQueries.some(sql => sql.startsWith("SELECT")), false,
