@@ -402,6 +402,31 @@ test("remote retention consumes complete paginated Tigris listings before deleti
   }
 });
 
+test("remote retention validates every listed object before deleting any expired snapshot", async () => {
+  const f = fixture();
+  const storage = remoteStorage();
+  const deleted = [];
+  const originalDelete = storage.deleteObject.bind(storage);
+  storage.deleteObject = async input => {
+    deleted.push(input.key);
+    return originalDelete(input);
+  };
+  storage.listAllObjects = async () => [
+    { key: `file-snapshots/${randomUUID()}/stored-file.bin` },
+    null
+  ];
+  try {
+    await assert.rejects(
+      f.service.pruneRemoteSnapshots({ objectStorage: storage, retainedSnapshotIds: [] }),
+      /invalid object key/
+    );
+    assert.deepEqual(deleted, [],
+      "retention must reject a malformed listing before deleting any object");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
 test("rejects remote file manifests with non-string or invalid creation timestamps", async () => {
   const f = fixture();
   const objectStorage = remoteStorage();
