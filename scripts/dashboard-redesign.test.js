@@ -84,3 +84,14 @@ test("tablet dashboard has dedicated navigation, content, service and quick-star
  assert.match(html,/\.bb-quick-steps\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}/);
  assert.match(html,/@media \(min-width:900px\) and \(max-width:1100px\)/);
 });
+
+
+test("reference console dashboard has branded hero, assistant rail, compact service cards and typography settings",()=>{
+ assert.match(html,/bb-reference-hero/);
+ assert.match(html,/bb-reference-grid/);
+ assert.match(html,/BalaAI Assistant/);
+ assert.match(html,/bb-reference-bottom/);
+ assert.match(html,/fontSizeSetting/);
+ assert.match(html,/balabase-font-size/);
+ assert.match(html,/--bb-font-scale/);
+});
