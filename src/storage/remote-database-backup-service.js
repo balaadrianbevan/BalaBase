@@ -131,7 +131,7 @@ export class RemoteDatabaseBackupService {
         sha256: verification.sha256.toLowerCase(), uploadChecksumSha256: uploaded.checksumSha256.toLowerCase(),
         ...(encrypted ? {
           encryption: Object.freeze({ format: "balabase-encrypted-backup", version: 1, algorithm: "aes-256-gcm", keyId: this.encryptionKeyId }),
-          ciphertextSizeBytes, ciphertextSha256
+          ciphertextSizeBytes, ciphertextSha256: ciphertextSHA256
         } : {}),
         verifiedAt: now.toISOString()
       });
