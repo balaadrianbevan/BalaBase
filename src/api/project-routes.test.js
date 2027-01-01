@@ -467,6 +467,14 @@ await test("Reject unknown project endpoints", async () => {
 });
 
 
+await test("Reject encoded backslash and control characters in project identifiers", async () => {
+  for (const identifier of ["%5Cproject-1", "%00project-1", "%7Fproject-1"]) {
+    const response = await send(handler, createRequest(`/api/projects/${identifier}/api-keys`));
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_IDENTIFIER");
+  }
+});
+
 await test("List project API keys for the authenticated owner", async () => {
   const response = await send(handler, createRequest("/api/projects/project-1/api-keys"));
   assert.equal(response.statusCode, 200);

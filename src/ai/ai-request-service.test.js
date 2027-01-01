@@ -115,6 +115,23 @@ test("rejects an already-aborted request before consuming quota", async () => {
   assert.equal(pending.consumed.length, 0);
 });
 
+test("does not consume quota when cancellation occurs during authorization", async () => {
+  const client = new AbortController();
+  const pending = fixture({
+    authorize: async () => {
+      client.abort();
+      return { authorized: true, userId: "user-1" };
+    }
+  });
+  await assert.rejects(
+    pending.service.generate({
+      projectId: "p1", provider: "local", prompt: "hello", signal: client.signal
+    }),
+    { code: "AI_REQUEST_CANCELLED", status: 499 }
+  );
+  assert.equal(pending.consumed.length, 0);
+});
+
 test("rejects invalid cancellation signals", async () => {
   const pending = fixture();
   await assert.rejects(pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello", signal: {} }), { code: "INVALID_AI_SIGNAL" });

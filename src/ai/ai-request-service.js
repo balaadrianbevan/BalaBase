@@ -114,6 +114,13 @@ export class BalaBaseAiRequestService {
       throw new AiRequestError("The requested AI provider is unavailable.", "AI_PROVIDER_UNAVAILABLE", 503);
     }
 
+    // Authorization and provider lookup may be asynchronous. Recheck the
+    // caller's signal immediately before consuming the request allowance so
+    // a cancellation during those steps does not spend project quota.
+    if (signal?.aborted) {
+      throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
+    }
+
     const requestId = randomUUID();
     let quota;
     try {

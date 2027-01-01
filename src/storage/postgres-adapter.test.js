@@ -194,6 +194,18 @@ test("7. rejects reserved record fields", async () => {
   await adapter.close();
 });
 
+test("7a. rejects record objects whose toJSON returns undefined", async () => {
+  const fake = createFakePool();
+  const adapter = new PostgresStorageAdapter({ pool: fake.pool });
+  const invalid = { value: "not persisted" };
+  invalid.toJSON = () => undefined;
+  assert.throws(
+    () => adapter.validateData(invalid),
+    error => error.code === "INVALID_RECORD_DATA"
+  );
+  await adapter.close();
+});
+
 test("8. executes database operations on the active transaction client", async () => {
   const fake = createFakePool();
   const adapter = new PostgresStorageAdapter({ pool: fake.pool });
