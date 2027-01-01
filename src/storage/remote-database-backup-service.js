@@ -181,10 +181,21 @@ export class RemoteDatabaseBackupService {
     const downloadedPath = join(temporaryDirectory, encrypted ? "remote-backup.enc" : "remote-backup.sqlite");
     const localBackupPath = encrypted ? join(temporaryDirectory, "decrypted-backup.sqlite") : downloadedPath;
     try {
-      const downloaded = await this.objectStorage.downloadToFile({
-        key, destinationPath: downloadedPath,
-        expectedChecksum: encrypted ? validSha(remoteReceipt.ciphertextSha256) : expected
-      });
+      let downloaded;
+      try {
+        downloaded = await this.objectStorage.downloadToFile({
+          key, destinationPath: downloadedPath,
+          expectedChecksum: encrypted ? validSha(remoteReceipt.ciphertextSha256) : expected
+        });
+      } catch (error) {
+        if (encrypted) {
+          throw new RemoteDatabaseBackupError(
+            "Encrypted remote artifact failed checksum verification during download.",
+            "REMOTE_CIPHERTEXT_VERIFICATION_FAILED"
+          );
+        }
+        throw error;
+      }
       if (encrypted) {
         const ciphertext = await readFile(downloadedPath);
         if (ciphertext.length !== remoteReceipt.ciphertextSizeBytes || sha256(ciphertext) !== validSha(remoteReceipt.ciphertextSha256)) {
