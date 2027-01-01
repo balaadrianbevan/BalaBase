@@ -102,7 +102,29 @@ export function buildRuntimeProviderInventory(services = {}) {
     observability: {
       metricsAvailable: Array.isArray(metrics.series),
       seriesCount: Array.isArray(metrics.series) ? metrics.series.length : 0,
-      droppedSeries: Number.isSafeInteger(metrics.droppedSeries) ? metrics.droppedSeries : null
+      droppedSeries: Number.isSafeInteger(metrics.droppedSeries) ? metrics.droppedSeries : null,
+      collectedAt: typeof metrics.collectedAt === "string" ? metrics.collectedAt : null,
+      requestsTotal: Array.isArray(metrics.series)
+        ? metrics.series.reduce((total, entry) => total + (safeCount(entry?.requests) ?? 0), 0)
+        : null,
+      clientErrorsTotal: Array.isArray(metrics.series)
+        ? metrics.series.reduce((total, entry) => total + (safeCount(entry?.status?.["4xx"]) ?? 0), 0)
+        : null,
+      serverErrorsTotal: Array.isArray(metrics.series)
+        ? metrics.series.reduce((total, entry) => total + (safeCount(entry?.errors) ?? 0), 0)
+        : null,
+      averageDurationMs: Array.isArray(metrics.series)
+        ? (() => {
+            const count = metrics.series.reduce((total, entry) => total + (safeCount(entry?.requests) ?? 0), 0);
+            const duration = metrics.series.reduce((total, entry) =>
+              total + (Number.isFinite(entry?.totalDurationMs) && entry.totalDurationMs >= 0 ? entry.totalDurationMs : 0), 0);
+            return count ? Math.round((duration / count) * 100) / 100 : 0;
+          })()
+        : null,
+      maxDurationMs: Array.isArray(metrics.series)
+        ? metrics.series.reduce((maximum, entry) =>
+            Math.max(maximum, Number.isFinite(entry?.maxDurationMs) && entry.maxDurationMs >= 0 ? entry.maxDurationMs : 0), 0)
+        : null
     },
     security: {
       projectAuthorization: Boolean(authenticationSystem?.projectAuthorization),
