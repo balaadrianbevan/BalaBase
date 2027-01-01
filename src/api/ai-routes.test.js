@@ -53,6 +53,27 @@ test("rejects missing sessions and cross-origin requests", async () => {
   assert.equal(crossOrigin.statusCode, 403);
 });
 
+test("accepts only explicitly configured AI browser origins from the allowlist", async () => {
+  const allowlisted = createAiRoutes({
+    allowedOrigins: ["https://console.example", "https://balabase-staging.onrender.com"],
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate() { return { text: "Allowed origin response" }; } }
+  });
+  const accepted = response();
+  await allowlisted(request("/api/ai/projects/project-1/generate", {
+    origin: "https://balabase-staging.onrender.com",
+    body: { provider: "test", prompt: "hello" }
+  }), accepted);
+  assert.equal(accepted.statusCode, 200);
+  const rejected = response();
+  await allowlisted(request("/api/ai/projects/project-1/generate", {
+    origin: "https://untrusted.example",
+    body: { provider: "test", prompt: "hello" }
+  }), rejected);
+  assert.equal(rejected.statusCode, 403);
+  assert.equal(JSON.parse(rejected.body).code, "ORIGIN_NOT_ALLOWED");
+});
+
 test("rejects wrong methods, unknown fields and malformed project paths", async () => {
   const wrongMethod = response();
   await handler(request("/api/ai/projects/project-1/generate", { method: "GET" }), wrongMethod);

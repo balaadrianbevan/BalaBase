@@ -582,6 +582,8 @@ const aiHandler = createAiRoutes({
   service: aiRequestService,
   securityContextAuthenticator,
   allowedOrigin: ALLOWED_ORIGIN,
+  allowedOrigins: (process.env.BALABASE_AI_ALLOWED_ORIGINS || ALLOWED_ORIGIN || "")
+    .split(",").map(value => value.trim()).filter(Boolean),
   projectAuthorization,
   usageStore: aiQuotaStore,
   apiKeys: authenticationSystem.apiKeys
