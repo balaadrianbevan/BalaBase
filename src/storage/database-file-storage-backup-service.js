@@ -347,7 +347,7 @@ export class DatabaseFileStorageBackupService {
   async verifyRemoteSnapshot(options = {}) {
     const objectStorage = options.objectStorage;
     const snapshotId = safeSnapshotId(options.snapshotId);
-    if (!objectStorage || typeof objectStorage.getObject !== "function" || typeof objectStorage.headObject !== "function") {
+    if (!objectStorage || typeof objectStorage.getObject !== "function") {
       throw new TypeError("A remote object-storage provider is required.");
     }
     const prefix = `${this.remotePrefix}/${snapshotId}`;
