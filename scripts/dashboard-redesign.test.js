@@ -15,7 +15,7 @@ test("dashboard provides global feature search and AI Navigator entry",()=>{
  assert.match(html,/data-page="ai-guide"/);
  assert.match(html,/function renderAiNavigator\(\)/);
  assert.match(html,/navigatorSearch/);
- assert.match(html,/AI inference requires an enabled server-side provider/);
+ assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
 });
 test("overview uses real capability descriptions instead of invented metrics",()=>{
  assert.match(html,/Provider configuration required/);
@@ -115,11 +115,43 @@ test("overview restores guided developer quick start and real signed-in account 
  assert.match(html,/Configure identity/);
  assert.match(html,/Connect with APIs/);
  assert.match(html,/Platform workspaces/);
- assert.match(html,/8 platform areas/);
+ assert.match(html,/13\+ platform workspaces/);
  assert.match(html,/aria-label="Your account overview"/);
  assert.match(html,/user\.email\|\|user\.phone/);
  assert.match(html,/user\.id\|\|user\.userId/);
  assert.match(html,/formatDate\(user\.createdAt\|\|user\.created_at\)/);
  assert.match(html,/bb-quickstart/);
  assert.match(html,/bb-account-overview/);
+});
+
+test("technology command centre exposes all ten platform engineering phases",()=>{
+ for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","BalaAI Navigator","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
+ assert.match(html,/PHASE 10 · SECURITY & GOVERNANCE/);
+ assert.match(html,/Ten platform engineering phases/);
+ assert.match(html,/13\+ platform workspaces/);
+});
+test("BalaAI Navigator sends project-authorized chat through the existing BalaBase AI API",()=>{
+ assert.match(html,/function renderAiNavigator\(\)/);
+ assert.match(html,/id="balaAiProject"/);
+ assert.match(html,/id="balaAiChatForm"/);
+ assert.match(html,/api\/ai\/projects/);
+ assert.match(html,/provider:"openai-compatible"/);
+ assert.match(html,/project whose permissions and AI quota should apply/);
+ assert.match(html,/Never claim you inspected or changed the user's live project/);
+ assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
+ assert.match(html,/function localBalaAiGuidance\(question\)/);
+ assert.match(html,/Built-in BalaBase guidance provided/);
+ assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
+});
+test("engineering hubs disclose when dashboard controls are not exposed",()=>{
+ assert.match(html,/does not initiate a restore or modify production data/);
+ assert.match(html,/full visual function editor and execution console are not yet exposed/);
+ assert.match(html,/does not fabricate live charts/);
+ assert.match(html,/data-hub-open/);
+});
+
+test("BalaAI chat context stays within bounded prompt limits and the expanded sidebar can scroll",()=>{
+ assert.match(html,/conversation\.slice\(-4\)/);
+ assert.match(html,/item\.text\.slice\(0,1500\)/);
+ assert.match(html,/max-height:calc\(100vh - 76px\);overflow-y:auto/);
 });
