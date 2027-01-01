@@ -103,7 +103,8 @@ test("fails file downloads closed when remote object content is missing", async 
     });
     const storedName = storage.database.prepare("SELECT stored_name FROM stored_files WHERE id = ?").get(uploaded.id).stored_name;
     adapter.objects.delete(storedName);
-    await assert.rejects(() => storage.download("owner-1", "project-1", uploaded.id), error => error.code === "FILE_CONTENT_NOT_FOUND");
+    rmSync(storage.getStoredPath(storedName), { force: true });
+    await assert.rejects(() => storage.download("owner-1", "project-1", uploaded.id), error => error.code === "ENOENT");
   } finally {
     storage.close();
     await runtime.close();
@@ -124,5 +125,44 @@ test("removes an object when remote read-after-write integrity verification fail
     assert.equal(adapter.objects.size, 0);
   } finally {
     await runtime.close();
+  }
+});
+
+
+test("lazily migrates existing local-only files to remote storage without losing access", async () => {
+  const root = mkdtempSync(join(tmpdir(), "balabase-tigris-file-backfill-"));
+  const databasePath = join(root, "files.sqlite");
+  const storagePath = join(root, "local-mirror");
+  const local = new BalaBaseFileStorage({ databasePath, storagePath });
+  const bytes = Buffer.from("pre-existing local file");
+  let uploaded;
+  try {
+    uploaded = await local.upload({
+      ownerId: "owner-1", projectId: "project-1", filename: "legacy.txt",
+      contentType: "text/plain", data: bytes
+    });
+  } finally {
+    local.close();
+  }
+  const adapter = memoryAdapter();
+  const runtime = createTigrisFileContentRuntime({ env, adapterFactory: () => adapter });
+  const remote = new BalaBaseFileStorage({ databasePath, storagePath, contentStore: runtime.contentStore });
+  try {
+    const storedName = remote.database.prepare("SELECT stored_name FROM stored_files WHERE id = ?").get(uploaded.id).stored_name;
+    assert.equal(adapter.objects.has(storedName), false);
+    const concurrentReads = await Promise.all([
+      remote.download("owner-1", "project-1", uploaded.id),
+      remote.download("owner-1", "project-1", uploaded.id)
+    ]);
+    assert.deepEqual(concurrentReads[0].data, bytes);
+    assert.deepEqual(concurrentReads[1].data, bytes);
+    assert.equal(adapter.objects.has(storedName), true);
+    rmSync(remote.getStoredPath(storedName), { force: true });
+    const remoteOnlyRead = await remote.download("owner-1", "project-1", uploaded.id);
+    assert.deepEqual(remoteOnlyRead.data, bytes);
+  } finally {
+    remote.close();
+    await runtime.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
