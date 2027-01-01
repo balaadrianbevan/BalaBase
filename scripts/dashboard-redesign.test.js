@@ -161,3 +161,16 @@ test("dashboard typography is readable and respects the saved font-size preferen
  assert.match(html,/document\.documentElement\.style\.setProperty\("--bb-font-scale",String\(Number\(getFontSizePreference\(\)\)\/100\)\)/);
  assert.match(html,/Extra large/);
 });
+
+
+test("API Playground uses authenticated project-scoped database endpoints and renders safe responses",()=>{
+ assert.match(html,/async function renderApiPlayground\(\)/);
+ assert.match(html,/data-page="api-playground"/);
+ assert.match(html,/api-playground/);
+ for(const action of ["collections","createCollection","records","createRecord","readRecord","updateRecord","deleteRecord"])assert.ok(html.includes('value="'+action+'"'),action);
+ assert.match(html,/apiRequest\(item\.path\(\),\{method:item\.method/);
+ assert.match(html,/responseBox\.textContent=JSON\.stringify\(result,null,2\)/);
+ assert.match(html,/window\.confirm\("Delete this record from the selected project\?/);
+ assert.match(html,/arbitrary URLs cannot be submitted/);
+ assert.match(html,/function refreshPath\(\)/);
+});
