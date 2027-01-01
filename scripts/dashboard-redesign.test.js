@@ -27,3 +27,16 @@ test("dashboard inline module parses",()=>{
  assert.ok(match);
  assert.doesNotThrow(()=>new vm.Script(match[1]));
 });
+test("reference-faithful home screen includes the cosmic hero, eight service cards and guidance rail",()=>{
+ assert.match(html,/bb-cosmic-hero/);
+ assert.match(html,/HALAL ABBA ALUAH YAHUAH ALAHIYM/);
+ assert.match(html,/BalaAI Navigator/);
+ assert.match(html,/bb-service-grid/);
+ assert.match(html,/bb-assistant-note/);
+ assert.match(html,/FOR THE GLORY OF YAHUAH/);
+});
+test("reference-faithful dashboard defines compact mobile and tablet layouts",()=>{
+ assert.match(html,/@media\(max-width:760px\)/);
+ assert.match(html,/@media\(max-width:390px\)/);
+ assert.match(html,/grid-template-columns:1fr/);
+});
