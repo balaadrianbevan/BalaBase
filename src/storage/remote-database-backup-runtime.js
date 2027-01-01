@@ -99,10 +99,17 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
     backupDirectory,
     remoteStorage: objectStorage
   });
+  const encryptionKey = env.BALABASE_BACKUP_ENCRYPTION_KEY ?? null;
+  const encryptionKeyId = encryptionKey === null ? null : (env.BALABASE_BACKUP_ENCRYPTION_KEY_ID ?? "v1");
+  if (encryptionKey !== null && typeof encryptionKeyId !== "string") {
+    throw new Error("BALABASE_BACKUP_ENCRYPTION_KEY_ID must be a string when backup encryption is enabled.");
+  }
   const remotePublisher = remoteRequired
     ? new RemoteDatabaseBackupService({
         objectStorage,
-        keyPrefix: options.backupKeyPrefix
+        keyPrefix: options.backupKeyPrefix,
+        encryptionKey,
+        encryptionKeyId
       })
     : null;
   // Health freshness follows the configured schedule. A fixed 48-hour
@@ -211,6 +218,8 @@ export async function createRemoteDatabaseBackupRuntime(options = {}) {
         enabled,
         remoteRequired,
         provider: remoteRequired ? providerName || "injected" : "local",
+        remoteEncryptionEnabled: remotePublisher?.encryptionKey !== null && remotePublisher !== null,
+        remoteEncryptionKeyId: remotePublisher?.encryptionKeyId ?? null,
         healthMaxAgeMs,
         additionalBackupHealthEnabled: typeof options.inspectAdditionalHealth === "function",
         scheduler: scheduler?.getStatus() ?? null
