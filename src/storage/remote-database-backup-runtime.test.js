@@ -191,6 +191,7 @@ test("remote backup runtime delegates connectivity checks to the object storage 
     },
     async putFile() { throw new Error("not used"); },
     async headObject() { return null; },
+    async deleteObject() { return { deleted: true }; },
     async downloadToFile() { throw new Error("not used"); }
   };
   let runtime;
