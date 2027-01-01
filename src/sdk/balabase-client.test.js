@@ -315,3 +315,50 @@ await assert.rejects(
 );
 assert.equal(realtimeRequests.length, requestsBeforeInvalidCursor);
 console.log("BalaBase realtime resume cursor tests passed.");
+
+
+const reconnectRequests = [];
+const reconnectEvents = [];
+const reconnectNotices = [];
+let reconnectFetchCount = 0;
+const reconnectClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: async (url, options) => {
+    reconnectRequests.push({ url, options });
+    reconnectFetchCount++;
+    const frames = reconnectFetchCount === 1
+      ? ": connected\\n\\nid: 22222222-2222-4222-8222-222222222222\\nevent: update\\ndata: {\\"value\\":1}\\n\\n"
+      : ": reconnected\\n\\n";
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(frames));
+        controller.close();
+      }
+    });
+    return new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } });
+  }
+});
+const reconnectHandle = await reconnectClient.realtime.subscribeWithReconnect("p1", "updates", {
+  initialDelayMs: 100,
+  maxDelayMs: 100,
+  maxAttempts: 1,
+  onEvent: event => reconnectEvents.push(event),
+  onReconnect: event => reconnectNotices.push(event)
+});
+await assert.rejects(
+  () => reconnectHandle.done,
+  error => error.code === "REALTIME_RECONNECT_EXHAUSTED"
+);
+assert.equal(reconnectRequests.length, 2);
+assert.equal(reconnectRequests[1].options.headers.get("last-event-id"), "22222222-2222-4222-8222-222222222222");
+assert.equal(reconnectEvents.length, 1);
+assert.equal(reconnectNotices.length, 1);
+assert.equal(reconnectNotices[0].lastEventId, "22222222-2222-4222-8222-222222222222");
+console.log("BalaBase realtime automatic reconnect and resume tests passed.");
+
+await assert.rejects(
+  () => reconnectClient.realtime.subscribeWithReconnect("p1", "updates", { maxAttempts: 51 }),
+  TypeError
+);
+console.log("BalaBase realtime reconnect bounds tests passed.");
