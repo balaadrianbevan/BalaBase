@@ -46,27 +46,59 @@ function validateApiKey(value) {
 async function readBoundedJson(response) {
   const declaredLength = Number(response.headers?.get?.("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel?.().catch?.(() => {});
     throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
   }
-  let body;
-  if (response.body && typeof response.body[Symbol.asyncIterator] === "function") {
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      const buffer = Buffer.from(chunk);
-      size += buffer.byteLength;
-      if (size > MAX_RESPONSE_BYTES) {
-        throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
-      }
-      chunks.push(buffer);
-    }
-    body = Buffer.concat(chunks, size).toString("utf8");
-  } else {
-    body = await response.text();
-    if (Buffer.byteLength(body, "utf8") > MAX_RESPONSE_BYTES) {
+
+  const chunks = [];
+  let size = 0;
+  const append = chunk => {
+    const buffer = Buffer.from(chunk);
+    size += buffer.byteLength;
+    if (size > MAX_RESPONSE_BYTES) {
       throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
     }
+    chunks.push(buffer);
+  };
+
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        try {
+          append(value);
+        } catch (error) {
+          await reader.cancel().catch(() => {});
+          throw error;
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  } else if (response.body && typeof response.body[Symbol.asyncIterator] === "function") {
+    const iterator = response.body[Symbol.asyncIterator]();
+    try {
+      while (true) {
+        const { done, value } = await iterator.next();
+        if (done) break;
+        try {
+          append(value);
+        } catch (error) {
+          await iterator.return?.().catch?.(() => {});
+          throw error;
+        }
+      }
+    } finally {
+      // Iterator cleanup is performed on overflow above; normal completion is already closed.
+    }
+  } else {
+    const body = await response.text();
+    append(Buffer.from(body, "utf8"));
   }
+
+  const body = Buffer.concat(chunks, size).toString("utf8");
   try { return JSON.parse(body); } catch {
     throw new OpenAiCompatibleProviderError("AI provider returned an invalid response.", "INVALID_AI_PROVIDER_RESPONSE", 502);
   }
