@@ -112,6 +112,76 @@ body{background:radial-gradient(ellipse at 78% -10%,#123b68 0,transparent 34%),v
 @media(max-width:760px){.topbar{height:68px;padding:0 12px}.bb-brand{min-width:0;gap:8px}.bb-brand-mark{width:35px;height:35px;font-size:22px}.bb-brand-name{font-size:20px}.bb-brand-name small{font-size:10px}.topbar-tools{gap:6px}.global-search{width:auto;min-width:0;flex:1;padding:8px 10px}.global-search input{font-size:11px}.global-search span:last-child{display:none}.menu-button{padding:8px 9px;font-size:11px}.sidebar{top:68px;width:min(300px,88vw)}.main{padding:16px 12px}.bb-cosmic-hero{min-height:260px;padding:22px 18px}.bb-hero-copy{max-width:100%}.bb-hero-copy h1{font-size:23px;max-width:330px}.bb-hero-welcome{font-size:14px}.bb-planet{width:260px;height:260px;right:-115px;top:-85px;opacity:.45}.bb-gateway{width:76px;height:118px;right:7%;bottom:0;opacity:.65;transform:scale(.78);transform-origin:bottom right}.bb-hero-caption{right:14px;bottom:12px;max-width:140px}.bb-hero-caption strong{font-size:11px}.bb-hero-caption span{font-size:9px}.bb-hero-actions{max-width:260px}.bb-hero-actions button{font-size:11px;padding:10px 12px}.bb-home-grid{grid-template-columns:1fr;gap:13px;margin-top:17px}.bb-home-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-status-card{grid-column:1/-1}.bb-section-heading h2{font-size:17px}.bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.bb-service-card{min-height:158px;padding:13px 11px}.bb-service-icon{width:37px;height:37px;font-size:21px}.bb-service-title{font-size:12px}.bb-service-description{font-size:10px}.bb-service-foot{font-size:8px}.bb-quick-panel{padding:13px}.bb-quick-steps{gap:7px}.bb-quick-steps button{padding:10px}.bb-quick-steps strong{font-size:10px}.bb-quick-steps small{font-size:9px}.bb-account-strip{align-items:flex-start;flex-direction:column}.bb-account-strip>span{text-align:left}.bb-bottom-line{font-size:8px;letter-spacing:.2px;flex-wrap:wrap}.bb-bottom-line strong{width:100%;order:3}}
 @media(max-width:390px){.global-search{max-width:130px}.bb-brand-name{font-size:18px}.bb-hero-copy h1{font-size:20px}.bb-hero-actions{gap:6px}.bb-hero-actions button{font-size:10px}.bb-home-rail{grid-template-columns:1fr}.bb-status-card{grid-column:auto}.bb-service-card{min-height:150px}}
 
+
+/* Enterprise Cloud Console refinement — gold retained as a restrained brand accent. */
+:root{
+ --bg:#080f1b;--panel:#0e1928;--panel2:#142235;--blue:#267fc1;--blue2:#70b7e8;
+ --gold:#d6ad58;--bb-gold:#d6ad58;--bb-blue:#70b7e8;--bb-navy:#080f1b;
+ --text:#edf2f8;--muted:#91a0b4;--border:#26364a;--bb-line:#26364a;
+}
+body{background:#080f1b;letter-spacing:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.topbar{height:72px;padding:0 28px;background:#0a1422;border-bottom:1px solid #26364a;box-shadow:0 8px 28px #0003}
+.bb-brand{gap:11px}.bb-brand-mark{width:39px;height:39px;border-radius:10px;border-color:#9d7b3c;color:#e3c47e;text-shadow:none;box-shadow:inset 0 0 0 1px #d6ad5818}
+.bb-brand-name{font-size:22px;letter-spacing:-.035em}.bb-brand-name small{font-family:inherit;font-style:normal;font-size:10px;letter-spacing:1.1px;text-transform:uppercase;color:#c5a45f}
+.global-search{max-width:390px;border-radius:9px;background:#0d1a2a;border-color:#2a3b50;box-shadow:none}
+.menu-button{border-radius:9px;background:#142235;border-color:#34465c}
+.layout{min-height:calc(100vh - 72px)}
+.sidebar{width:244px;padding:22px 13px;background:#0a1421;border-right:1px solid #26364a}
+.side-label{color:#718198;font-size:9px;letter-spacing:1.55px;font-weight:800}
+.nav-button{border-radius:8px;color:#aebbd0;font-size:12px;padding:11px 12px;transition:background .16s,border-color .16s}
+.nav-button:hover{transform:none;background:#142235;border-color:#263e58}
+.nav-button.active{background:#15263a;border-color:#344d69;box-shadow:inset 2px 0 #d6ad58;color:#f4f6fa}
+.main{max-width:1740px;padding:30px clamp(16px,3vw,42px)}
+.bb-cosmic-hero{min-height:220px;border:1px solid #34475d;border-radius:14px;padding:30px 34px;background:linear-gradient(112deg,#101f32 0%,#0d1929 70%,#101e30 100%);box-shadow:0 14px 36px #0003}
+.bb-hero-art{background:radial-gradient(ellipse at 85% 20%,#d6ad5812,transparent 38%);opacity:1}
+.bb-starfield,.bb-planet,.bb-gateway{display:none}
+.bb-hero-copy{max-width:720px}
+.bb-eyebrow{color:#c7a65f;letter-spacing:1.5px}
+.bb-hero-copy h1{font-size:clamp(25px,3vw,36px);color:#f1f4f8;text-shadow:none;letter-spacing:-.045em}
+.bb-hero-welcome{font-size:15px;color:#aebbd0}
+.bb-motto-pill{margin-top:15px;padding:7px 13px;border:1px solid #806b43;border-radius:7px;color:#dfc17c;background:#171d27;font-family:inherit;font-style:normal;font-size:11px;letter-spacing:.5px;box-shadow:none}
+.bb-hero-actions{margin-top:17px}
+.bb-hero-caption{right:30px;bottom:27px}.bb-hero-caption strong{font-size:12px;color:#d9e1eb}.bb-hero-caption span{color:#c4a45e;font-size:10px}
+.bb-home-grid{grid-template-columns:minmax(0,1fr) 270px;gap:16px}
+.bb-section-heading h2{font-size:17px;color:#edf2f8}
+.bb-live-label{border-radius:7px;background:#101f30;border-color:#31465e;color:#aabbd0}
+.bb-service-grid{gap:11px}
+.bb-service-card{min-height:158px;padding:16px 14px;border:1px solid #2a3e55;border-radius:11px;background:#101d2d;box-shadow:none;transition:border-color .16s,background .16s}
+.bb-service-card:hover{transform:translateY(-2px);border-color:#9b804c;background:#142338;box-shadow:0 8px 20px #0003}
+.bb-service-icon{width:38px;height:38px;border-radius:9px;background:#182d43;color:#83b9dc;box-shadow:none;font-size:21px}
+.bb-service-card.green,.bb-service-card.purple,.bb-service-card.gold,.bb-service-card.cyan{border-color:#2a3e55;background:#101d2d}
+.bb-service-card.green .bb-service-icon,.bb-service-card.purple .bb-service-icon,.bb-service-card.gold .bb-service-icon,.bb-service-card.cyan .bb-service-icon{background:#202b39;color:#d4b66f}
+.bb-service-title{font-size:13px;color:#edf2f8}.bb-service-description{color:#9aaabe;font-size:10px}
+.bb-service-foot{color:#8193a9}.bb-service-foot b{font-size:13px;color:#d2b36c}
+.bb-quick-panel,.bb-account-strip,.bb-navigator-card,.bb-assistant-card,.bb-status-card{border:1px solid #2a3d53;border-radius:11px;background:#0f1c2c;box-shadow:none}
+.bb-quick-panel{padding:17px}.bb-quick-steps button{border:1px solid #2a3d53;border-radius:9px;background:#111f30}
+.bb-quick-steps button>b,.bb-step-icon{color:#d5b56d}.bb-step-icon{background:#202b39}
+.bb-account-strip{padding:13px 16px}.bb-status-card>div{border-color:#26384d}
+.bb-bottom-line{border-color:#293a4e;color:#8596aa}.bb-bottom-line strong{color:#d5b56d}
+.primary{background:#246fa7;box-shadow:none;border-radius:8px}.primary:hover{background:#2d83bf}
+.secondary{background:#142235;border-color:#35485e;border-radius:8px}.secondary:hover{border-color:#b18e4e;background:#192a3e}
+#loginScreen{background:radial-gradient(ellipse at 50% 15%,#182a3d 0,transparent 48%),#080f1b}
+.login-card{background:#0e1a29;border:1px solid #34465a;border-radius:14px;box-shadow:0 22px 60px #0007}
+.door-frame{stroke:#d6ad58}.open-door{stroke:#d6ad58}.door-opening{fill:#19283a}
+.brand{letter-spacing:.2px}.motto{color:#c5a45f}
+.footer,.bottom-footer{color:#8998ab}
+@media(max-width:1100px){.bb-home-grid{grid-template-columns:1fr 245px}}
+@media(max-width:760px){
+ .topbar{height:64px;padding:0 12px}.layout{min-height:calc(100vh - 64px)}
+ .sidebar{top:64px;width:min(290px,88vw);background:#0a1421}
+ .main{padding:17px 13px}
+ .bb-cosmic-hero{min-height:205px;padding:22px 18px}
+ .bb-hero-copy h1{font-size:23px;max-width:100%}
+ .bb-hero-caption{right:14px;bottom:12px;max-width:125px}
+ .bb-hero-actions{max-width:100%}
+ .bb-home-grid{grid-template-columns:1fr}
+ .bb-home-rail{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bb-service-card{min-height:150px;padding:13px 11px}
+}
+@media(max-width:390px){.bb-home-rail{grid-template-columns:1fr}.bb-status-card{grid-column:auto}.global-search{max-width:130px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
 </style>
 </head>
 <body>
