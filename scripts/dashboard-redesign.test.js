@@ -149,3 +149,9 @@ test("engineering hubs disclose when dashboard controls are not exposed",()=>{
  assert.match(html,/does not fabricate live charts/);
  assert.match(html,/data-hub-open/);
 });
+
+test("BalaAI chat context stays within bounded prompt limits and the expanded sidebar can scroll",()=>{
+ assert.match(html,/conversation\.slice\(-4\)/);
+ assert.match(html,/item\.text\.slice\(0,1500\)/);
+ assert.match(html,/max-height:calc\(100vh - 76px\);overflow-y:auto/);
+});
