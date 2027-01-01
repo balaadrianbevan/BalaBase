@@ -23,6 +23,9 @@ export function buildRuntimeProviderInventory(services = {}) {
     authenticationSystem,
     authenticationRateLimitRuntime,
     databaseRuntime,
+    databaseStatus,
+    fileStorageStatus,
+    fileQuotaStatus,
     rawFileStorage,
     fileStorageQuota,
     databaseBackupRuntime,
@@ -42,6 +45,8 @@ export function buildRuntimeProviderInventory(services = {}) {
 
   const aiProviders = aiProviderRegistry?.list?.() || [];
   const metrics = requestMetrics?.snapshot?.() || {};
+  const transactionStats = safeSnapshot(databaseRuntime?.database, "getWriteTransactionStats");
+  const backupRuntimeStatus = safeSnapshot(databaseBackupRuntime, "getStatus");
   const realtimeBrokerStats = safeSnapshot(realtimeBroker, "getStats");
   const realtimeStoreStats = safeSnapshot(realtimeEventStore, "getStats");
   const workerStatus = safeSnapshot(functionJobWorker, "getStatus");
@@ -63,20 +68,41 @@ export function buildRuntimeProviderInventory(services = {}) {
     },
     database: {
       providerType: databaseRuntime?.providerType || "unknown",
-      providerId: databaseRuntime?.providerId || "unknown"
+      providerId: databaseRuntime?.providerId || "unknown",
+      connected: databaseStatus?.connected === true,
+      transactions: {
+        managerAvailable: transactionStats.available === true,
+        pending: safeCount(transactionStats.pending),
+        started: safeCount(transactionStats.started),
+        committed: safeCount(transactionStats.committed),
+        rolledBack: safeCount(transactionStats.rolledBack),
+        failed: safeCount(transactionStats.failed),
+        busyRetries: safeCount(transactionStats.busyRetries),
+        rollbackFailed: safeCount(transactionStats.rollbackFailed)
+      }
     },
     fileStorage: {
       metadataAndContent: providerName(rawFileStorage),
       contentStore: rawFileStorage?.contentStore?.providerName || (rawFileStorage?.contentStore ? providerName(rawFileStorage.contentStore) : "local-filesystem"),
       contentStorageMode: rawFileStorage?.contentStore ? "remote-object-storage" : "local-filesystem",
-      quotaStore: providerName(fileStorageQuota)
+      quotaStore: providerName(fileStorageQuota),
+      connected: fileStorageStatus?.connected === true,
+      quotaConnected: fileQuotaStatus?.connected === true
     },
     recovery: {
       backupEnabled: databaseBackupRuntime?.policy?.enabled === true,
       backupConnected: databaseBackupStatus?.connected === true,
       backupHealth: databaseBackupHealth?.status || "unknown",
       persistentStorageConfigured: persistentStorageAssessment?.configured === true,
-      persistentStorageRequired: persistentStorageAssessment?.required === true
+      persistentStorageRequired: persistentStorageAssessment?.required === true,
+      backupScope: typeof backupRuntimeStatus.scope === "string" ? backupRuntimeStatus.scope : null,
+      scheduledCount: safeCount(backupRuntimeStatus.scheduledCount),
+      runningCount: safeCount(backupRuntimeStatus.runningCount),
+      lastSuccessAt: typeof backupRuntimeStatus.lastSuccessAt === "string" ? backupRuntimeStatus.lastSuccessAt : null,
+      remoteStorageVerified: backupRuntimeStatus.remoteStorageVerified === true,
+      fileContentsIncluded: backupRuntimeStatus.fileContentsIncluded === true,
+      fileSnapshotCount: safeCount(backupRuntimeStatus.fileSnapshot?.fileCount),
+      fileSnapshotBytes: safeCount(backupRuntimeStatus.fileSnapshot?.totalBytes)
     },
     hosting: {
       provider: hostingProvider,
