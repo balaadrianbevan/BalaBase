@@ -453,8 +453,15 @@ export class DatabaseFileStorageBackupService {
     }
     if (!Array.isArray(options.retainedSnapshotIds)) throw new TypeError("retainedSnapshotIds must be an array.");
     const retained = new Set(options.retainedSnapshotIds.map(safeSnapshotId));
-    const objects = await objectStorage.listObjects({ prefix: this.remotePrefix, limit: 10000 });
-    if (!Array.isArray(objects) || objects.length >= 10000) throw new Error("Remote file snapshot listing is incomplete; retention refused to delete objects.");
+    // Tigris and other paginated S3 providers expose listAllObjects so
+    // retention can prove the listing is complete before deleting anything.
+    // Keep compatibility with the original array-returning test/provider contract.
+    const objects = typeof objectStorage.listAllObjects === "function"
+      ? await objectStorage.listAllObjects({ prefix: this.remotePrefix, maxObjects: 10000 })
+      : await objectStorage.listObjects({ prefix: this.remotePrefix, limit: 10000 });
+    if (!Array.isArray(objects) || objects.length >= 10000) {
+      throw new Error("Remote file snapshot listing is incomplete; retention refused to delete objects.");
+    }
     const removed = [];
     for (const object of objects) {
       const suffix = object.key.slice(this.remotePrefix.length + 1);
