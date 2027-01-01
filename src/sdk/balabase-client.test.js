@@ -259,3 +259,23 @@ assert.throws(() => functionClient.functions.enqueue("p1", { functionName: "../u
 assert.throws(() => functionClient.functions.enqueue("p1", { functionName: "valid.run", maxAttempts: 11 }), TypeError);
 assert.throws(() => functionClient.functions.listJobs("p1", { limit: 101 }), TypeError);
 console.log("BalaBase function-job SDK tests passed.");
+
+
+test("storage SDK reads sanitized project quota through the scoped storage API", async () => {
+  const requests = [];
+  const client = new BalaBaseClient({
+    baseUrl: "https://api.balabase.example",
+    apiKey: "bb_live_test-quota",
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      return new Response(JSON.stringify({ success: true, quota: { usedBytes: 5, maxBytes: 100 } }), {
+        status: 200, headers: { "content-type": "application/json" }
+      });
+    }
+  });
+  const result = await client.storage.getQuota("project/one");
+  assert.equal(requests[0].url, "https://api.balabase.example/api/storage/projects/project%2Fone/quota");
+  assert.equal(requests[0].options.method, "GET");
+  assert.equal(requests[0].options.headers.get("authorization"), "Bearer bb_live_test-quota");
+  assert.equal(result.quota.usedBytes, 5);
+});
