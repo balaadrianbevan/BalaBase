@@ -40,6 +40,15 @@ const result = await client.database.batch("PROJECT_ID", [
 ], { timeoutMs: 10000, signal });
 ```
 
+## Project storage quota API
+
+- `GET /api/storage/projects/{projectId}/quota` — returns used/reserved bytes and files, configured limits and remaining capacity. Requires `storage:read` or an authorized session with project read permission. Owner and project identifiers are not included in the response.
+
+```js
+const quota = await client.storage.getQuota("PROJECT_ID");
+console.log(quota.quota.usedBytes, quota.quota.maxBytes);
+```
+
 ## Function jobs API
 
 - `POST /api/functions/projects/{projectId}/jobs` — enqueue a bounded job record; requires `functions:invoke` or an authorized editor session.
