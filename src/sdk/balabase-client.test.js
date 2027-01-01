@@ -328,8 +328,8 @@ const reconnectClient = new BalaBaseClient({
     reconnectRequests.push({ url, options });
     reconnectFetchCount++;
     const frames = reconnectFetchCount === 1
-      ? ": connected\\n\\nid: 22222222-2222-4222-8222-222222222222\\nevent: update\\ndata: {\\"value\\":1}\\n\\n"
-      : ": reconnected\\n\\n";
+      ? ": connected\n\nid: 22222222-2222-4222-8222-222222222222\nevent: update\ndata: {\"value\":1}\n\n"
+      : ": reconnected\n\n";
     const stream = new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(frames));
