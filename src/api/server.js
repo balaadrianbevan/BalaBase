@@ -760,6 +760,7 @@ const functionJobHandler = createFunctionJobRoutes({
   securityContextAuthenticator,
   projectAuthorization,
   allowedOrigin: ALLOWED_ORIGIN,
+  apiKeys: authenticationSystem.apiKeys,
   availableFunctions: Object.keys(platformFunctionHandlers)
 });
 
