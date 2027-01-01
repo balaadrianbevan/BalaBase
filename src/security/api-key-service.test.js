@@ -97,32 +97,25 @@ try {
   ]) {
     assert.ok(redacted.some(row => row.route === expected), `expected redacted telemetry route: ${expected}`);
   }
-  console.log("API key service tests passed.");
-} finally {
-  store.close();
-  projects.close();
-  rmSync(dir, { recursive: true, force: true });
-}
 
-
-test("rotates a project key atomically, preserving scopes and expiry", async () => {
-  const created = await service.create({
+  // Atomic key rotation: replacement retains least-privilege scopes and expiry.
+  const rotationCreated = await service.create({
     securityContext: context, projectId: project.id, name: "rotation target",
     scopes: ["database:read", "realtime:subscribe"]
   });
-  const before = store.getById(created.key.id, project.id);
+  const rotationBefore = store.getById(rotationCreated.key.id, project.id);
   const rotated = await service.rotate({
-    securityContext: context, projectId: project.id, keyId: created.key.id
+    securityContext: context, projectId: project.id, keyId: rotationCreated.key.id
   });
-  assert.notEqual(rotated.key.id, created.key.id);
+  assert.notEqual(rotated.key.id, rotationCreated.key.id);
   assert.deepEqual(rotated.key.scopes, ["database:read", "realtime:subscribe"]);
-  assert.equal(rotated.key.expiresAt, before.expires_at);
-  assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:read" }), null);
+  assert.equal(rotated.key.expiresAt, rotationBefore.expires_at);
+  assert.equal(service.verify(rotationCreated.token, { projectId: project.id, requiredScope: "database:read" }), null);
   assert.deepEqual(service.verify(rotated.token, { projectId: project.id, requiredScope: "database:read" }).scopes, ["database:read", "realtime:subscribe"]);
-  assert.ok(store.getById(created.key.id, project.id).revoked_at);
+  assert.ok(store.getById(rotationCreated.key.id, project.id).revoked_at);
   assert.equal(store.getById(rotated.key.id, project.id).token_hash.includes(rotated.token), false);
   await assert.rejects(
-    () => service.rotate({ securityContext: context, projectId: project.id, keyId: created.key.id }),
+    () => service.rotate({ securityContext: context, projectId: project.id, keyId: rotationCreated.key.id }),
     error => error.code === "API_KEY_NOT_FOUND"
   );
   role = "member";
@@ -131,4 +124,11 @@ test("rotates a project key atomically, preserving scopes and expiry", async () 
     error => error.code === "OWNER_REQUIRED"
   );
   role = "owner";
-});
+
+  console.log("API key service tests passed.");
+} finally {
+  store.close();
+  projects.close();
+  rmSync(dir, { recursive: true, force: true });
+}
+
