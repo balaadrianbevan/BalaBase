@@ -55,3 +55,18 @@ test("authenticated staging E2E verifies storage quota accounting, API-key scope
   assert.match(source, /apiKeyToken = null/);
   assert.match(source, /BalaAI daily usage/);
 });
+
+
+test("authenticated staging E2E executes only registered function jobs and verifies scoped results", () => {
+  for (const task of ["platform.health-check", "platform.project-storage-report", "platform.ai-provider-status"]) {
+    assert.ok(source.includes(task), `Missing staging function task coverage: ${task}`);
+  }
+  assert.match(source, /waitForFunctionJob/);
+  assert.match(source, /FUNCTION_NOT_REGISTERED/);
+  assert.match(source, /functions:invoke/);
+  assert.match(source, /functions:read/);
+  assert.match(source, /Reject function invocation using storage:read-only API key/);
+  assert.match(source, /Worker storage report did not match authoritative quota bytes/);
+  assert.match(source, /Function API key usage reporting/);
+  assert.match(source, /function API key cleanup/);
+});
