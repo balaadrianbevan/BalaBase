@@ -45,7 +45,7 @@ export class BalaBaseAiRequestService {
     }
   }
 
-  async generate({ securityContext, apiKeyToken = null, projectId, provider, prompt, model = null, signal = null } = {}) {
+  async generate({ securityContext, apiKeyToken = null, projectId, provider, prompt, messages = null, model = null, signal = null } = {}) {
     if (signal !== null && (!signal || typeof signal.aborted !== "boolean" ||
         typeof signal.addEventListener !== "function" || typeof signal.removeEventListener !== "function")) {
       throw new AiRequestError("AI cancellation signal is invalid.", "INVALID_AI_SIGNAL");
@@ -59,10 +59,25 @@ export class BalaBaseAiRequestService {
     if (typeof provider !== "string" || !PROVIDER_NAME.test(provider)) {
       throw new AiRequestError("AI provider name is invalid.", "INVALID_PROVIDER");
     }
-    if (typeof prompt !== "string" || !prompt.trim() ||
-        prompt.length > this.limits.maxInputChars) {
-      throw new AiRequestError("Prompt is empty or exceeds the configured input limit.", "INVALID_PROMPT", 413);
+    let conversation;
+    if (messages !== null) {
+      if (!Array.isArray(messages) || messages.length < 1 || messages.length > 12 ||
+          messages.some(message => !message || typeof message !== "object" ||
+            !["system", "user", "assistant"].includes(message.role) ||
+            typeof message.content !== "string" || !message.content.trim())) {
+        throw new AiRequestError("AI conversation messages are invalid.", "INVALID_AI_MESSAGES");
+      }
+      conversation = messages.map(message => Object.freeze({ role: message.role, content: message.content }));
+    } else if (typeof prompt === "string" && prompt.trim()) {
+      conversation = [Object.freeze({ role: "user", content: prompt })];
+    } else {
+      throw new AiRequestError("Prompt or conversation messages are required.", "INVALID_PROMPT");
     }
+    const inputChars = conversation.reduce((total, message) => total + message.content.length, 0);
+    if (inputChars > this.limits.maxInputChars) {
+      throw new AiRequestError("AI conversation exceeds the configured input limit.", "INVALID_AI_MESSAGES", 413);
+    }
+    const normalizedPrompt = conversation.filter(message => message.role === "user").at(-1)?.content || conversation.at(-1).content;
     if (model !== null && (typeof model !== "string" || !/^[a-zA-Z0-9._:-]{1,100}$/.test(model))) {
       throw new AiRequestError("AI model identifier is invalid.", "INVALID_MODEL");
     }
@@ -128,7 +143,7 @@ export class BalaBaseAiRequestService {
         requestId,
         projectId: projectId.trim(),
         userId,
-        inputChars: prompt.length,
+        inputChars,
         maxRequestsPerDay: this.limits.maxRequestsPerDay
       });
     } catch {
@@ -170,7 +185,8 @@ export class BalaBaseAiRequestService {
         requestId,
         projectId: projectId.trim(),
         userId,
-        prompt,
+        prompt: normalizedPrompt,
+        messages: conversation,
         model,
         maxOutputChars: this.limits.maxOutputChars,
         signal: controller.signal
@@ -212,7 +228,7 @@ export class BalaBaseAiRequestService {
         provider,
         model: typeof result.model === "string" ? result.model : model,
         text: result.text,
-        usage: Object.freeze({ inputChars: prompt.length, outputChars: result.text.length })
+        usage: Object.freeze({ inputChars, outputChars: result.text.length })
       });
     } catch (error) {
       if (signal?.aborted) {
