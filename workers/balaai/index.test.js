@@ -8,6 +8,7 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const secret = "test-only-shared-secret-with-more-than-32-characters";
 const env = { BALABASE_SHARED_SECRET: secret, AI: { async run(model, input) {
   assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
+  assert.ok(input.max_tokens <= 2048);
   return { response: "A model-generated test answer." };
 }}};
 const auth = { authorization: "Bearer " + secret };
@@ -47,7 +48,6 @@ test("rejects browser-origin calls, invalid messages, excessive input and stream
     { model: "balabase-free-chat", messages: [{ role: "system", content: "x".repeat(12001) }] },
     { model: "balabase-free-chat", messages: [{ role: "tool", content: "invalid role" }] },
     { model: "balabase-free-chat", messages: [{ role: "user", content: "hello" }], stream: true },
-    { model: "balabase-free-chat", messages: [{ role: "user", content: "hello" }], max_tokens: 99999 }
   ]) {
     const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
       method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body)
