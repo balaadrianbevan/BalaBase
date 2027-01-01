@@ -69,6 +69,9 @@ export class BalaBaseAiRequestService {
       }
       conversation = messages.map(message => Object.freeze({ role: message.role, content: message.content }));
     } else if (typeof prompt === "string" && prompt.trim()) {
+      if (prompt.length > this.limits.maxInputChars) {
+        throw new AiRequestError("Prompt is empty or exceeds the configured input limit.", "INVALID_PROMPT", 413);
+      }
       conversation = [Object.freeze({ role: "user", content: prompt })];
     } else {
       throw new AiRequestError("Prompt or conversation messages are required.", "INVALID_PROMPT");
