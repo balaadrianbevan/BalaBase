@@ -279,3 +279,29 @@ assert.equal(quotaRequests[0].options.method, "GET");
 assert.equal(quotaRequests[0].options.headers.get("authorization"), "Bearer bb_live_" + "A".repeat(43));
 assert.equal(quotaResult.quota.usedBytes, 5);
 console.log("BalaBase storage quota SDK tests passed.");
+
+
+const inspectedJobs = [];
+let pollingCall = 0;
+const pollingClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: async (url, options) => {
+    inspectedJobs.push({ url, options });
+    pollingCall++;
+    const job = pollingCall === 1
+      ? { id: "job-1", status: "running" }
+      : { id: "job-1", status: "succeeded", result: { healthy: true } };
+    return new Response(JSON.stringify({ success: true, job }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  }
+});
+const terminalJob = await pollingClient.functions.waitForJob("project/one", "job/one", {
+  intervalMs: 100, timeoutMs: 1000
+});
+assert.equal(terminalJob.status, "succeeded");
+assert.equal(inspectedJobs.length, 2);
+assert.equal(inspectedJobs[0].url, "https://api.balabase.example/api/functions/projects/project%2Fone/jobs/job%2Fone");
+assert.equal(inspectedJobs[1].options.method, "GET");
+console.log("BalaBase job inspection and polling tests passed.");
