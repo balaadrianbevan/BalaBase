@@ -72,7 +72,9 @@ function validateId(value, label) {
     typeof value !== "string" ||
     value.trim() === "" ||
     value.length > 128 ||
-    value.includes("/")
+    value.includes("/") ||
+    value.includes("\\") ||
+    /[\\u0000-\\u001F\\u007F]/.test(value)
   ) {
     throw new ProjectRouteError(
       `Invalid ${label}.`,
