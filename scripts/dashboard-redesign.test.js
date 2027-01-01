@@ -180,7 +180,7 @@ test("Functions workspace submits and inspects authenticated project-scoped queu
  assert.match(html,/async function renderFunctions\(\)/);
  assert.match(html,/api\/functions\/projects\//);
  assert.match(html,/functionName,payload:data,maxAttempts:Number\(attempts\.value\)/);
- assert.match(html,/Customer code was not executed/);
+ assert.match(html,/trusted worker queue/);
  assert.match(html,/Sandboxed workers, CPU\/memory\/time limits, secrets isolation/);
 });
 test("Monitoring workspace displays live health and readiness without invented telemetry",()=>{
