@@ -34,6 +34,18 @@ test("unregisters a provider after it has been enabled or disabled", () => {
   assert.equal(unregister(), false);
 });
 
+test("stale unregister callback cannot remove a later registration of the same adapter", () => {
+  const registry = new AiProviderRegistry();
+  const adapter = { generate() {}, checkHealth() {} };
+  const unregisterOld = registry.register("reused-provider", adapter);
+  assert.equal(unregisterOld(), true);
+  const unregisterNew = registry.register("reused-provider", adapter, { enabled: true });
+  assert.equal(unregisterOld(), false);
+  assert.equal(registry.get("reused-provider"), adapter);
+  assert.equal(unregisterNew(), true);
+  assert.equal(registry.list().length, 0);
+});
+
 test("rejects unknown provider registration options", () => {
   const registry = new AiProviderRegistry();
   const adapter = { generate() {}, checkHealth() {} };
