@@ -139,6 +139,9 @@ test("BalaAI Navigator sends project-authorized chat through the existing BalaBa
  assert.match(html,/project's permissions and AI usage allowance/);
  assert.match(html,/never claim you inspected or changed the user's live project/);
  assert.match(html,/server must have an enabled, securely configured AI provider/);
+ assert.match(html,/function localBalaAiGuidance\(question\)/);
+ assert.match(html,/Built-in BalaBase guidance provided/);
+ assert.match(html,/model-generated answers need an enabled server-side AI provider/);
 });
 test("engineering hubs disclose when dashboard controls are not exposed",()=>{
  assert.match(html,/does not initiate a restore or modify production data/);
