@@ -221,7 +221,7 @@ test("Analytics workspace reads real project API keys, file metadata, storage qu
 
 
 test("Functions workspace exposes only trusted tasks and renders inspectable job results",()=>{
- const section=html.slice(html.indexOf("async function renderFunctions()"),html.indexOf("async function render"));
+ const section=html.slice(html.indexOf("async function renderFunctions()"),html.indexOf("\\nasync function ",html.indexOf("async function renderFunctions()")+30));
  assert.match(section,/platform\.health-check/);
  assert.match(section,/platform\.project-storage-report/);
  assert.match(section,/platform\.ai-provider-status/);
