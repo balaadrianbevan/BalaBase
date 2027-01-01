@@ -56,7 +56,6 @@ test("reports selected providers and capability boundaries across platform phase
   assert.equal(inventory.observability.seriesCount, 1);
   assert.equal(inventory.security.externalAuditAnchorEnabled, false);
   assert.equal(inventory.compute.executesUserCode, false);
-  assert.equal(inventory.compute.worker.running, false);
   assert.equal(inventory.compute.worker.running, true);
   assert.deepEqual(inventory.compute.worker.registeredFunctions, ["platform.health-check"]);
 });
@@ -70,6 +69,7 @@ test("fails safely when optional subsystems are unavailable", () => {
   assert.equal(inventory.ai.enabledProviderCount, 0);
   assert.equal(inventory.observability.metricsAvailable, false);
   assert.equal(inventory.compute.executesUserCode, false);
+  assert.equal(inventory.compute.worker.running, false);
 });
 
 
