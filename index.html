@@ -726,6 +726,7 @@ async function renderProjects(){
 
 
 
+let realtimeSource=null;
 function selectedProjectOptions(projects){return projects.length?'<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join(""):'<option value="">No projects available</option>'}
 async function loadProjectOptions(select){const result=await apiRequest("/api/projects");const projects=Array.isArray(result.projects)?result.projects:[];select.innerHTML=selectedProjectOptions(projects);return projects}
 async function renderDatabase(){
