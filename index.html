@@ -401,6 +401,33 @@ button,input,select,textarea{max-width:100%}
  .bb-starfield{animation:none!important}
 }
 
+
+/* Tablet layouts: use the available width deliberately instead of compressing desktop columns. */
+@media (min-width:761px) and (max-width:1100px){
+ .sidebar{width:196px;padding:16px 10px}
+ .nav-button{gap:9px;padding:11px 9px;font-size:13px}
+ .main{padding:22px 20px}
+ .bb-cosmic-hero{min-height:220px;padding:26px}
+ .bb-hero-copy{max-width:68%}
+ .bb-hero-copy h1{font-size:clamp(25px,3.2vw,34px);line-height:1.2}
+ .bb-hero-caption{max-width:34%;right:22px}
+ .bb-home-grid{grid-template-columns:minmax(0,1fr);gap:15px}
+ .bb-home-rail{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+ .bb-status-card{grid-column:1/-1}
+ .bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+ .bb-service-card{min-height:158px;padding:15px}
+ .bb-quick-steps{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .bb-quick-steps button{min-height:126px}
+ .bb-account-strip{gap:12px;flex-wrap:wrap}
+ .bb-bottom-line{gap:10px;flex-wrap:wrap}
+}
+@media (min-width:900px) and (max-width:1100px){
+ .bb-home-grid{grid-template-columns:minmax(0,1fr) 245px;gap:14px}
+ .bb-home-rail{grid-template-columns:minmax(0,1fr)}
+ .bb-status-card{grid-column:auto}
+ .bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
 </style>
 </head>
 <body>
