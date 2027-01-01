@@ -128,7 +128,10 @@ export class SQLiteAiConversationStore {
   }
 
   update({ id, projectId, userId, title, messages } = {}) {
-    const existing = this.get({ id, projectId, userId });
+    const conversation = required(id, "conversation ID");
+    const project = required(projectId, "project ID");
+    const user = required(userId, "user ID");
+    const existing = this.get({ id: conversation, projectId: project, userId: user });
     if (!existing) return null;
     const nextTitle = title === undefined ? existing.title : title;
     const nextMessages = messages === undefined ? existing.messages : normalizeMessages(messages);
@@ -138,9 +141,9 @@ export class SQLiteAiConversationStore {
     const timestamp = this.now();
     this.db.prepare(`UPDATE ai_conversations SET title=?,messages_json=?,updated_at=?
       WHERE id=? AND project_id=? AND user_id=?`).run(
-      nextTitle.trim(), JSON.stringify(nextMessages), timestamp, id, projectId, userId
+      nextTitle.trim(), JSON.stringify(nextMessages), timestamp, conversation, project, user
     );
-    return this.get({ id, projectId, userId });
+    return this.get({ id: conversation, projectId: project, userId: user });
   }
 
   delete({ id, projectId, userId } = {}) {
