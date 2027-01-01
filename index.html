@@ -739,6 +739,38 @@ body{font-size:calc(16px * var(--bb-font-scale,1))}
  border-color:#3975a8;
 }
 
+
+/* BalaAI Chat workspace */
+.bb-chat-workspace{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:calc(100vh - 170px);border:1px solid #294766;border-radius:18px;overflow:hidden;background:#081629;box-shadow:0 18px 50px #0004}
+.bb-chat-history{display:flex;flex-direction:column;gap:12px;padding:16px;background:#071321;border-right:1px solid #25405d;min-width:0}
+.bb-chat-history-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.bb-chat-history-top strong{font-size:20px}.bb-chat-history-top button{min-width:0;padding:9px;font-size:12px}
+.bb-chat-search-label,.bb-chat-settings label{font-size:11px;color:#9ab2ce}
+.bb-chat-history input,.bb-chat-settings input,.bb-chat-settings select{width:100%;min-width:0;padding:10px;border:1px solid #2d4a68;border-radius:9px;background:#0b1b2d;color:#f2f7ff}
+.bb-chat-history-label{font-size:10px;letter-spacing:1.4px;color:#7894b2;font-weight:800;margin-top:7px}
+.bb-chat-list{display:grid;gap:5px;overflow:auto;max-height:48vh}
+.bb-chat-history-row{display:flex;gap:4px;align-items:center;border:1px solid transparent;border-radius:9px}.bb-chat-history-row.active{background:#12345a;border-color:#285783}
+.bb-chat-history-open,.bb-chat-history-more{border:0;background:transparent;color:#d7e7f9;padding:10px;text-align:left;font-size:12px;min-width:0}.bb-chat-history-open{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bb-chat-history-more{font-size:18px}
+.bb-chat-empty-history,.bb-chat-history-note{font-size:11px;color:#8199b4;line-height:1.6}.bb-chat-history-note{margin-top:auto;border-top:1px solid #203a55;padding-top:12px}
+.bb-chat-main{display:flex;flex-direction:column;min-width:0;min-height:650px;padding:20px clamp(14px,3vw,34px)}
+.bb-chat-toolbar{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;border-bottom:1px solid #213b56;padding-bottom:16px}
+.bb-chat-kicker{font-size:10px;letter-spacing:1.7px;color:#65bfff;font-weight:800}.bb-chat-toolbar h1{font-size:26px;margin:6px 0}.bb-chat-toolbar p{font-size:12px;color:#9db2ca;margin:0}
+.bb-chat-settings{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;width:min(370px,48%)}.bb-chat-settings label{grid-column:span 2}.bb-chat-settings input,.bb-chat-settings select{grid-column:span 2}
+.bb-chat-messages{flex:1;display:flex;flex-direction:column;gap:18px;overflow-y:auto;min-height:320px;max-height:calc(100vh - 390px);padding:24px 3px}
+.bb-chat-welcome{margin:auto;max-width:650px;text-align:center;padding:25px 10px}.bb-chat-welcome-orb{display:grid;place-items:center;width:58px;height:58px;border-radius:20px;margin:0 auto 18px;background:radial-gradient(circle at 30% 25%,#9deaff,#1764ac 68%,#0b1a34);box-shadow:0 0 35px #168bff55;font-size:30px}
+.bb-chat-welcome h2{font-size:clamp(23px,3vw,32px);margin:0 0 10px}.bb-chat-welcome p{color:#9bb0c9;font-size:13px;line-height:1.7}
+.bb-chat-suggestions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:22px}.bb-chat-suggestions button{padding:13px;border:1px solid #2b4e70;border-radius:12px;background:#0c2036;color:#dcecff;text-align:left;font-size:12px}
+.bb-chat-message{display:flex;gap:12px;max-width:900px;width:100%;margin:0 auto}.bb-chat-avatar{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:11px;background:#143e67;color:#9bdcff;font-weight:800}.bb-chat-message.user .bb-chat-avatar{background:#26364c;color:#dce9fa}
+.bb-chat-message-body{min-width:0;flex:1}.bb-chat-message-label{font-size:11px;font-weight:800;color:#9ecfff;margin:2px 0 7px}.bb-chat-message.user .bb-chat-message-label{color:#d4dfef}
+.bb-chat-message-content{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.8;color:#edf4ff}
+.bb-chat-message-actions{display:flex;gap:12px;align-items:center;margin-top:9px}.bb-chat-message-actions button{border:0;background:transparent;color:#8fb6d8;font-size:11px;padding:4px}.bb-chat-message-actions span{font-size:10px;color:#7895b2}
+.bb-chat-status{min-height:18px;font-size:11px;color:#91aac4;margin:0 auto 8px;width:100%;max-width:900px}
+.bb-chat-composer{width:100%;max-width:900px;margin:0 auto;border:1px solid #345575;border-radius:16px;background:#0b1c30;padding:10px;box-shadow:0 8px 28px #0003}
+.bb-chat-composer textarea{display:block;width:100%;resize:vertical;min-height:56px;max-height:180px;padding:10px;border:0;outline:0;background:transparent;color:#f4f8ff;font:inherit;font-size:14px;line-height:1.6}
+.bb-chat-composer-bottom{display:flex;justify-content:space-between;align-items:center;gap:12px}.bb-chat-composer-bottom span{font-size:10px;color:#819ab5}.bb-chat-composer-bottom button{margin:0;min-width:95px}
+.bb-chat-disclaimer{text-align:center;font-size:10px;color:#718ba8;padding:11px 4px 0}
+@media(max-width:850px){.bb-chat-workspace{grid-template-columns:210px minmax(0,1fr)}.bb-chat-toolbar{flex-direction:column}.bb-chat-settings{width:100%;grid-template-columns:1fr 1fr}.bb-chat-messages{max-height:52vh}}
+@media(max-width:650px){.bb-chat-workspace{grid-template-columns:1fr;min-height:calc(100vh - 140px)}.bb-chat-history{border-right:0;border-bottom:1px solid #25405d;padding:11px}.bb-chat-history-top{gap:10px}.bb-chat-history-note{display:none}.bb-chat-list{display:flex;max-height:105px;overflow-x:auto;overflow-y:hidden}.bb-chat-history-row{min-width:145px;flex:0 0 auto}.bb-chat-history-label{margin-top:0}.bb-chat-main{min-height:580px;padding:14px 11px}.bb-chat-toolbar h1{font-size:23px}.bb-chat-messages{min-height:300px;max-height:48vh;padding:16px 2px}.bb-chat-suggestions{grid-template-columns:1fr}.bb-chat-message-content{font-size:13px}.bb-chat-composer-bottom span{font-size:9px}}
+
 </style>
 </head>
 <body>
@@ -762,7 +794,7 @@ body{font-size:calc(16px * var(--bb-font-scale,1))}
 </div></div>
 <div id="dashboard" class="hidden"><header class="topbar"><div class="top-brand bb-brand"><span class="bb-brand-mark" aria-hidden="true">◈</span><span class="bb-brand-name">BalaBase<small>Build With Wisdom</small></span></div><div class="topbar-tools"><label class="global-search" aria-label="Search BalaBase"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" placeholder="Search BalaBase… (e.g. create project, view docs)" autocomplete="off"><span aria-hidden="true">Ctrl + K</span></label><button class="bb-notification" type="button" aria-label="Notifications">♧</button><button class="bb-profile" type="button" id="profileButton"><span class="bb-avatar">●</span><span><b id="profileName">Account</b><small>Account menu</small></span><span>⌄</span></button><button class="menu-button" id="menuButton" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false">☰</button></div></header>
 <div class="layout"><aside class="sidebar" id="sidebar">
-<div class="side-label">COMMAND CENTRE</div><button class="nav-button active" data-page="overview">⌂ Platform Overview</button><button class="nav-button" data-page="projects">▦ Projects & Apps</button><div class="side-label">BACKEND INFRASTRUCTURE</div><button class="nav-button" data-page="users">⬡ Authentication</button><button class="nav-button" data-page="database">▤ Database Engine</button><button class="nav-button" data-page="storage">▱ Object & File Storage</button><button class="nav-button" data-page="recovery">⟲ Backup & Recovery</button><button class="nav-button" data-page="apis">⌘ APIs & Credentials</button><button class="nav-button" data-page="api-playground">⌘ API Playground</button><div class="side-label">AI & DEVELOPER PLATFORM</div><button class="nav-button" data-page="ai-guide">✧ BalaAI Navigator</button><button class="nav-button" data-page="ai">◈ BalaAI Studio</button><button class="nav-button" data-page="functions">⌘ Functions & Jobs</button><button class="nav-button" data-page="sdk">⌁ SDKs & Documentation</button><div class="side-label">CLOUD OPERATIONS</div><button class="nav-button" data-page="hosting">☁ Hosting & Deployments</button><button class="nav-button" data-page="realtime">◉ Realtime & Events</button><button class="nav-button" data-page="analytics">▥ Analytics</button><button class="nav-button" data-page="observability">◉ Monitoring & Logs</button><div class="side-label">SECURITY & GOVERNANCE</div><button class="nav-button" data-page="security">⬡ Security Centre</button><button class="nav-button" data-page="settings">⚙ Settings</button><div class="bb-sidebar-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div><button class="nav-button" id="signOutButton">⇥ Sign Out</button>
+<div class="side-label">COMMAND CENTRE</div><button class="nav-button active" data-page="overview">⌂ Platform Overview</button><button class="nav-button" data-page="projects">▦ Projects & Apps</button><div class="side-label">BACKEND INFRASTRUCTURE</div><button class="nav-button" data-page="users">⬡ Authentication</button><button class="nav-button" data-page="database">▤ Database Engine</button><button class="nav-button" data-page="storage">▱ Object & File Storage</button><button class="nav-button" data-page="recovery">⟲ Backup & Recovery</button><button class="nav-button" data-page="apis">⌘ APIs & Credentials</button><button class="nav-button" data-page="api-playground">⌘ API Playground</button><div class="side-label">AI & DEVELOPER PLATFORM</div><button class="nav-button" data-page="ai-guide">✧ BalaAI Navigator</button><button class="nav-button" data-page="ai">◈ BalaAI Chat</button><button class="nav-button" data-page="functions">⌘ Functions & Jobs</button><button class="nav-button" data-page="sdk">⌁ SDKs & Documentation</button><div class="side-label">CLOUD OPERATIONS</div><button class="nav-button" data-page="hosting">☁ Hosting & Deployments</button><button class="nav-button" data-page="realtime">◉ Realtime & Events</button><button class="nav-button" data-page="analytics">▥ Analytics</button><button class="nav-button" data-page="observability">◉ Monitoring & Logs</button><div class="side-label">SECURITY & GOVERNANCE</div><button class="nav-button" data-page="security">⬡ Security Centre</button><button class="nav-button" data-page="settings">⚙ Settings</button><div class="bb-sidebar-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div><button class="nav-button" id="signOutButton">⇥ Sign Out</button>
 </aside><button id="sidebarBackdrop" type="button" aria-label="Close navigation menu" tabindex="-1"></button><main class="main"><div id="pageContent"></div><div class="bottom-footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div></main></div></div>
 <script type="module">
 const apiUrl = path => path;
@@ -868,95 +900,57 @@ function renderOverview(){
 }
 
 async function renderAiStudio(){
+  const owner=String(currentUser?.id||currentUser?.userId||currentUser?.email||"account").replace(/[^a-zA-Z0-9_-]/g,"_");
+  const storageKey="balabase-ai-chats:"+owner;
+  let chats=[],activeChatId=null,projects=[],busy=false;
+  const makeId=()=>globalThis.crypto?.randomUUID?.()||("chat-"+Date.now()+"-"+Math.random().toString(36).slice(2,9));
+  const stamp=()=>new Date().toISOString();
+  const safeRead=()=>{try{const parsed=JSON.parse(localStorage.getItem(storageKey)||"[]");return Array.isArray(parsed)?parsed.filter(item=>item&&typeof item.id==="string"&&Array.isArray(item.messages)):[]}catch{return []}};
+  chats=safeRead().sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
+  const active=()=>chats.find(chat=>chat.id===activeChatId)||null;
   pageContent.innerHTML=`
-    <h1 class="welcome">BalaBase AI Studio</h1>
-    <div class="subtext">Build AI-powered features using your BalaBase projects.</div>
-    <section class="panel-message" style="text-align:left;max-width:900px;margin:20px auto">
-      <h2>Generate with an AI model</h2>
-      <p>Choose a project you can access, enter a prompt and send it through BalaBase's authenticated AI API.</p>
-      <p style="font-size:13px;color:var(--muted,#9aa8ba)">The server operator must configure and enable an OpenAI-compatible provider. Provider credentials stay on the server and must never be entered here.</p>
-      <form id="aiStudioForm" style="display:grid;gap:12px;text-align:left">
-        <label for="aiProject">Project</label>
-        <select id="aiProject" required style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
-          <option value="">Loading your projects…</option>
-        </select>
-        <label for="aiModel">Model (optional)</label>
-        <input id="aiModel" maxlength="100" placeholder="Use the server's default model" autocomplete="off">
-        <label for="aiPrompt">Prompt</label>
-        <textarea id="aiPrompt" rows="7" maxlength="12000" required placeholder="Describe what you want your AI model to do…" style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit;resize:vertical"></textarea>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <button class="primary" id="aiGenerateButton" type="submit" disabled>Generate response</button>
-          <span id="aiUsage" aria-live="polite"></span>
-        </div>
-      </form>
-      <section id="aiUsagePanel" hidden style="margin-top:18px;padding:14px;border:1px solid var(--border);border-radius:8px">
-        <h3>Today's project usage</h3>
-        <div id="aiUsageSummary" role="status" aria-live="polite">Select a project to inspect usage.</div>
-      </section>
-      <div id="aiStudioMessage" role="status" aria-live="polite" style="margin-top:14px"></div>
-      <section id="aiResultPanel" hidden style="margin-top:18px">
-        <h3>AI response</h3>
-        <pre id="aiResultText" style="white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:8px;background:#101827"></pre>
-        <div id="aiResultMeta" style="font-size:12px;color:var(--muted,#9aa8ba)"></div>
-      </section>
+   <div class="bb-chat-workspace">
+    <aside class="bb-chat-history" aria-label="Chat history">
+     <div class="bb-chat-history-top"><strong> BalaAI </strong><button class="secondary" id="bbNewChat" type="button">＋ New chat</button></div>
+     <label class="bb-chat-search-label" for="bbChatSearch">Search conversations</label>
+     <input id="bbChatSearch" type="search" placeholder="Search chats…" maxlength="100">
+     <div class="bb-chat-history-label">RECENT</div>
+     <div id="bbChatList" class="bb-chat-list" aria-live="polite"></div>
+     <div class="bb-chat-history-note">Your chat history is saved in this browser on this device. It is not synced to other devices.</div>
+    </aside>
+    <section class="bb-chat-main">
+     <header class="bb-chat-toolbar">
+      <div><div class="bb-chat-kicker">BALABASE INTELLIGENCE</div><h1>BalaAI Chat</h1><p>Ask, explore, write code and work through ideas with BalaAI.</p></div>
+      <div class="bb-chat-settings"><label for="bbChatProject">Project</label><select id="bbChatProject"><option value="">Loading projects…</option></select><label for="bbChatModel">Model</label><input id="bbChatModel" maxlength="100" placeholder="Server default model"></div>
+     </header>
+     <div id="bbChatMessages" class="bb-chat-messages" aria-live="polite" aria-label="Conversation">
+      <div class="bb-chat-welcome"><div class="bb-chat-welcome-orb">✧</div><h2>What can I help you with?</h2><p>Start a conversation. BalaAI will use your selected project's permissions and daily usage allowance.</p><div class="bb-chat-suggestions"><button type="button" data-chat-prompt="Help me plan and build an application with BalaBase, step by step.">Build an application</button><button type="button" data-chat-prompt="Explain this code and help me improve it: ">Explain code</button><button type="button" data-chat-prompt="Help me design a reliable database schema and transaction workflow.">Design a database</button><button type="button" data-chat-prompt="Help me debug this issue. Ask me for the relevant error and code if needed.">Debug an issue</button></div></div>
+     </div>
+     <div id="bbChatStatus" class="bb-chat-status" role="status" aria-live="polite">Choose a project to start a secure AI conversation.</div>
+     <form id="bbChatForm" class="bb-chat-composer">
+      <textarea id="bbChatInput" rows="1" maxlength="3000" placeholder="Message BalaAI…" aria-label="Message BalaAI" required></textarea>
+      <div class="bb-chat-composer-bottom"><span>Enter to send · Shift + Enter for a new line</span><button class="primary" id="bbChatSend" type="submit" disabled>Send ↑</button></div>
+     </form>
+     <div class="bb-chat-disclaimer">BalaAI responses may be inaccurate. Review generated code and test changes before using them. Provider credentials remain server-side.</div>
     </section>
-  `;
-  const usagePanel=document.getElementById("aiUsagePanel");
-  const usageSummary=document.getElementById("aiUsageSummary");
-  async function loadAiUsage(projectId){
-    if(!projectId){usagePanel.hidden=true;return}
-    usagePanel.hidden=false;
-    usageSummary.textContent="Loading daily AI usage…";
-    try{
-      const result=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/usage");
-      const usage=result.usage||{};
-      usageSummary.textContent=(usage.requests??0)+" / "+(usage.dailyLimit??0)+" requests used · "+(usage.remaining??0)+" remaining · Input "+(usage.inputChars??0)+" chars · Output "+(usage.outputChars??0)+" chars";
-    }catch(error){usageSummary.textContent=readableError(error)}
-  }
-  const projectSelect=document.getElementById("aiProject");
-  const form=document.getElementById("aiStudioForm");
-  const generateButton=document.getElementById("aiGenerateButton");
-  const message=document.getElementById("aiStudioMessage");
-  const resultPanel=document.getElementById("aiResultPanel");
-  try{
-    const response=await apiRequest("/api/projects");
-    const projects=Array.isArray(response.projects)?response.projects:[];
-    projectSelect.innerHTML=projects.length
-      ? '<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("")
-      : '<option value="">No projects found</option>';
-    generateButton.disabled=projects.length===0;
-    projectSelect.addEventListener("change",()=>loadAiUsage(projectSelect.value));
-    if(!projects.length)message.textContent="No projects are available to this account yet. Create a project using the BalaBase Projects API, then return here.";
-  }catch(error){
-    projectSelect.innerHTML='<option value="">Projects could not be loaded</option>';
-    message.textContent=readableError(error);
-  }
-  form.addEventListener("submit",async event=>{
-    event.preventDefault();
-    const projectId=projectSelect.value;
-    const prompt=document.getElementById("aiPrompt").value.trim();
-    const model=document.getElementById("aiModel").value.trim();
-    if(!projectId){message.textContent="Select a project first.";return}
-    if(!prompt){message.textContent="Enter a prompt first.";return}
-    generateButton.disabled=true;
-    message.textContent="Sending your request securely through BalaBase…";
-    resultPanel.hidden=true;
-    try{
-      const body={provider:"openai-compatible",prompt};
-      if(model)body.model=model;
-      const response=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/generate",{method:"POST",body});
-      const result=response.result||{};
-      document.getElementById("aiResultText").textContent=result.text||"The provider returned an empty response.";
-      document.getElementById("aiResultMeta").textContent=[result.provider||"AI provider",result.model||"Default model",result.usage?("Input "+result.usage.inputChars+" chars · Output "+result.usage.outputChars+" chars"):null].filter(Boolean).join(" · ");
-      resultPanel.hidden=false;
-      message.textContent="AI response received from BalaBase.";
-      await loadAiUsage(projectId);
-    }catch(error){
-      message.textContent=readableError(error);
-    }finally{
-      generateButton.disabled=!projectSelect.value;
-    }
-  });
+   </div>`;
+  const list=document.getElementById("bbChatList"),messages=document.getElementById("bbChatMessages"),status=document.getElementById("bbChatStatus"),projectSelect=document.getElementById("bbChatProject"),modelInput=document.getElementById("bbChatModel"),input=document.getElementById("bbChatInput"),send=document.getElementById("bbChatSend"),form=document.getElementById("bbChatForm");
+  function persist(){try{localStorage.setItem(storageKey,JSON.stringify(chats.slice(0,60)))}catch{status.textContent="Browser storage is full. This conversation remains available until you leave this page."}}
+  function renderList(){const query=(document.getElementById("bbChatSearch").value||"").toLowerCase();const filtered=chats.filter(chat=>(chat.title||"New chat").toLowerCase().includes(query));list.innerHTML=filtered.length?"":"<div class='bb-chat-empty-history'>Your conversations will appear here.</div>";for(const chat of filtered){const row=document.createElement("div");row.className="bb-chat-history-row"+(chat.id===activeChatId?" active":"");const open=document.createElement("button");open.type="button";open.className="bb-chat-history-open";open.textContent=chat.title||"New chat";open.addEventListener("click",()=>{activeChatId=chat.id;projectSelect.value=chat.projectId||"";send.disabled=!projectSelect.value||busy;renderList();renderMessages()});const more=document.createElement("button");more.type="button";more.className="bb-chat-history-more";more.textContent="···";more.setAttribute("aria-label","Conversation actions");more.addEventListener("click",()=>{const action=window.prompt("Type rename or delete for this conversation.");if(action==="rename"){const title=window.prompt("Conversation name:",chat.title||"New chat");if(title&&title.trim()){chat.title=title.trim().slice(0,80);chat.updatedAt=stamp();persist();renderList()}}else if(action==="delete"&&window.confirm("Delete this conversation from this browser?")){chats=chats.filter(item=>item.id!==chat.id);if(activeChatId===chat.id)activeChatId=null;persist();renderList();renderMessages()}});row.append(open,more);list.appendChild(row)}}
+  function appendMessage(role,text,meta={}){const wrap=document.createElement("article");wrap.className="bb-chat-message "+role;const avatar=document.createElement("div");avatar.className="bb-chat-avatar";avatar.textContent=role==="user"?"Y":"✧";const body=document.createElement("div");body.className="bb-chat-message-body";const label=document.createElement("div");label.className="bb-chat-message-label";label.textContent=role==="user"?"You":"BalaAI";const content=document.createElement("div");content.className="bb-chat-message-content";content.textContent=text;body.append(label,content);if(role==="assistant"){const actions=document.createElement("div");actions.className="bb-chat-message-actions";const copy=document.createElement("button");copy.type="button";copy.textContent="Copy";copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text);copy.textContent="Copied"}catch{copy.textContent="Copy unavailable"}});actions.append(copy);if(meta.model){const model=document.createElement("span");model.textContent=meta.model;actions.append(model)}body.append(actions)}wrap.append(avatar,body);messages.appendChild(wrap)}
+  function renderMessages(){messages.replaceChildren();const chat=active();if(!chat||!chat.messages.length){const welcome=document.createElement("div");welcome.className="bb-chat-welcome";welcome.innerHTML='<div class="bb-chat-welcome-orb">✧</div><h2>What can I help you with?</h2><p>Ask a question, explore an idea, write code or work through a problem.</p><div class="bb-chat-suggestions"><button type="button" data-chat-prompt="Help me plan and build an application with BalaBase, step by step.">Build an application</button><button type="button" data-chat-prompt="Explain this code and help me improve it: ">Explain code</button><button type="button" data-chat-prompt="Help me design a reliable database schema and transaction workflow.">Design a database</button><button type="button" data-chat-prompt="Help me debug this issue. Ask me for the relevant error and code if needed.">Debug an issue</button></div>';messages.appendChild(welcome);welcome.querySelectorAll("[data-chat-prompt]").forEach(button=>button.addEventListener("click",()=>{input.value=button.dataset.chatPrompt;input.focus()}));return}for(const item of chat.messages)appendMessage(item.role,item.text,{model:item.model});messages.scrollTop=messages.scrollHeight}
+  function newChat(){const chat={id:makeId(),title:"New chat",projectId:projectSelect.value||"",updatedAt:stamp(),messages:[]};chats.unshift(chat);activeChatId=chat.id;persist();renderList();renderMessages();input.focus()}
+  document.getElementById("bbNewChat").addEventListener("click",newChat);
+  document.getElementById("bbChatSearch").addEventListener("input",renderList);
+  projectSelect.addEventListener("change",()=>{const chat=active();if(chat&&chat.messages.length&&chat.projectId!==projectSelect.value){status.textContent="This conversation belongs to its original project. Start a new chat to use a different project.";projectSelect.value=chat.projectId;return}if(chat)chat.projectId=projectSelect.value;send.disabled=!projectSelect.value||busy;persist();});
+  async function loadProjects(){try{const response=await apiRequest("/api/projects");projects=Array.isArray(response.projects)?response.projects:[];projectSelect.innerHTML=projects.length?'<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join(""):'<option value="">Create a project first</option>';send.disabled=!projects.length;status.textContent=projects.length?"Choose a project to start a project-authorized AI conversation.":"No project is available yet. Create one in Projects before using BalaAI."}catch(error){projectSelect.innerHTML='<option value="">Projects unavailable</option>';status.textContent=readableError(error);send.disabled=true}}
+  await loadProjects();
+  if(chats.length){activeChatId=chats[0].id;projectSelect.value=active()?.projectId||"";renderList();renderMessages()}else{renderList();renderMessages()}
+  document.querySelectorAll("[data-chat-prompt]").forEach(button=>button.addEventListener("click",()=>{input.value=button.dataset.chatPrompt;input.focus()}));
+  function requestMessages(chat){const instruction="You are BalaAI, the AI assistant inside the BalaBase developer platform. Be accurate, clearly distinguish implemented platform capabilities from planned ones, and never claim to inspect or change live systems unless tools actually did so. Keep security and project data protected.";const history=chat.messages.slice(-10).map(item=>({role:item.role,content:item.text}));const result=[{role:"system",content:instruction},...history];while(result.length>1&&result.reduce((sum,item)=>sum+item.content.length,0)>11500)result.splice(1,1);return result}
+  form.addEventListener("submit",async event=>{event.preventDefault();if(busy)return;const projectId=projectSelect.value,prompt=input.value.trim();if(!projectId){status.textContent="Select a project first.";return}if(!prompt)return;let chat=active();if(!chat||chat.projectId&&chat.projectId!==projectId){newChat();chat=active()}chat.projectId=projectId;chat.messages.push({role:"user",text:prompt,createdAt:stamp()});if(chat.title==="New chat")chat.title=prompt.slice(0,55);chat.updatedAt=stamp();input.value="";appendMessage("user",prompt);const thinking=document.createElement("article");thinking.className="bb-chat-message assistant";thinking.textContent="BalaAI is thinking…";messages.appendChild(thinking);messages.scrollTop=messages.scrollHeight;busy=true;send.disabled=true;status.textContent="Sending a secure, project-authorized request…";try{const body={provider:"openai-compatible",messages:requestMessages(chat)};const model=modelInput.value.trim();if(model)body.model=model;const response=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/generate",{method:"POST",body});const result=response.result||{};const answer=String(result.text||"The provider returned an empty response.");chat.messages.push({role:"assistant",text:answer,model:result.model||"",createdAt:stamp()});chat.updatedAt=stamp();persist();thinking.remove();appendMessage("assistant",answer,{model:result.model});status.textContent="Response received · "+(result.provider||"AI provider")+" · "+(result.model||"default model");renderList()}catch(error){thinking.remove();status.textContent=readableError(error);if(error.requestId)status.textContent+=" · Request ID: "+error.requestId;persist()}finally{busy=false;send.disabled=!projectSelect.value;input.focus()}});
+  input.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();form.requestSubmit()}});
+  renderList();
 }
 
 async function renderProjects(){

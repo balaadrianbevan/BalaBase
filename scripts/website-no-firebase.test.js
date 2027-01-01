@@ -18,5 +18,15 @@ test("website uses BalaBase-owned authentication endpoints", () => {
 });
 
 test("website does not persist bearer or session credentials in browser storage", () => {
-  assert.doesNotMatch(html, /localStorage|sessionStorage/);
+  // Non-sensitive UI state (such as local BalaAI chat history) may use browser
+  // storage. Authentication remains cookie-based and must never store tokens,
+  // passwords, session IDs, or credential objects there.
+  assert.doesNotMatch(
+    html,
+    /(?:localStorage|sessionStorage)\.setItem\(\s*["'](?:accessToken|refreshToken|authToken|token|password|session|sessionId|credentials)["']/i
+  );
+  assert.doesNotMatch(
+    html,
+    /(?:localStorage|sessionStorage)\s*\[[^\]]*(?:token|password|session|credential)[^\]]*\]\s*=/i
+  );
 });
