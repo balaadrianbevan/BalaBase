@@ -22,6 +22,31 @@ const DEFAULT_REQUIRED_TABLES = Object.freeze({
   "migration-audit": ["database_shard_migration_recovery_audit"]
 });
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+function readRecoveryWatermark(database) {
+  const exists = database.prepare(
+    "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?"
+  ).get("balabase_recovery_watermark");
+  if (!exists) return null;
+
+  const row = database.prepare(
+    "SELECT singleton_id, committed_sequence, last_transaction_id, committed_at " +
+    "FROM balabase_recovery_watermark WHERE singleton_id = 1"
+  ).get();
+  const sequence = Number(row?.committed_sequence);
+  if (!row || row.singleton_id !== 1 || !Number.isSafeInteger(sequence) || sequence < 0 ||
+      (sequence === 0 && (row.last_transaction_id !== null || row.committed_at !== null)) ||
+      (sequence > 0 && (typeof row.last_transaction_id !== "string" ||
+        !row.last_transaction_id || !Number.isFinite(Date.parse(row.committed_at))))) {
+    throw new Error("SQLite backup target has an invalid committed-write recovery watermark.");
+  }
+  return {
+    version: 1,
+    sequence,
+    lastTransactionId: row.last_transaction_id,
+    committedAt: row.committed_at
+  };
+}
+
 export const REQUIRED_POSTGRES_PLATFORM_SNAPSHOT_TABLES = POSTGRES_PLATFORM_SNAPSHOT_TABLES;
 
 export function validatePostgresPlatformSnapshot(snapshotResult) {
@@ -58,7 +83,9 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
   const targets = [];
   for (const [id, result] of Object.entries(results)) {
     const runtime = runtimes.get(id);
+    const definition = targetDefinitions.get(id);
     const status = runtime.getStatus();
+    const recoveryWatermark = readRecoveryWatermark(definition?.adapter?.database);
     const remote = result?.backup?.remoteObject;
     if (result?.success !== true || !result.manifestEntry ||
         !remote || remote.key !== "database/" + id + "/" + remote.key.split("/").at(-1) ||
@@ -71,7 +98,8 @@ async function publishBackupSet({ results, runtimes, targetDefinitions, objectSt
       key: remote.key,
       sha256: remote.sha256,
       manifestId: result.manifestEntry.id,
-      createdAt: result.manifestEntry.createdAt
+      createdAt: result.manifestEntry.createdAt,
+      ...(recoveryWatermark ? { recoveryWatermark } : {})
     });
   }
 
@@ -239,7 +267,11 @@ export function createDatabaseBackupSuite(options = {}) {
     }
 
     const requiredTables = target.requiredTables ?? DEFAULT_REQUIRED_TABLES[target.id] ?? [];
-    targetDefinitions.set(target.id, Object.freeze({ id: target.id, requiredTables: Object.freeze([...requiredTables]) }));
+    targetDefinitions.set(target.id, Object.freeze({
+      id: target.id,
+      adapter: target.adapter,
+      requiredTables: Object.freeze([...requiredTables])
+    }));
     const runtime = createDatabaseBackupRuntime({
       adapter: target.adapter,
       sourcePath: target.sourcePath,
