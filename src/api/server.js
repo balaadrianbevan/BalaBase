@@ -104,6 +104,7 @@ import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.j
 import { createFunctionJobRoutes } from "./function-job-routes.js";
 import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
+import { createTigrisFileContentRuntime } from "../storage/tigris-file-content-runtime.js";
 import { assessPersistentStorageConfiguration } from "../operations/persistent-storage-policy.js";
 import { createRemoteRestoreServerIntegration } from "./remote-restore-server-integration.js";
 
@@ -416,10 +417,12 @@ const database = databaseRuntime.database;
 
 // FILE STORAGE
 
+const fileContentRuntime = createTigrisFileContentRuntime({ env: process.env });
 const rawFileStorage =
   new BalaBaseFileStorage({
     databasePath: FILES_DATABASE_PATH,
-    storagePath: FILES_STORAGE_PATH
+    storagePath: FILES_STORAGE_PATH,
+    contentStore: fileContentRuntime.contentStore
   });
 
 // FILE STORAGE QUOTAS
@@ -1420,6 +1423,11 @@ async function shutdown(signal) {
       ],
 
       [
+        "Remote file content storage",
+        () => fileContentRuntime.close()
+      ],
+
+      [
         "File storage quotas",
         () => fileStorageQuota.close()
       ],
@@ -1513,7 +1521,7 @@ server.listen(PORT, HOST, () => {
   );
 
   console.log(
-    "File storage: Independent filesystem + SQLite"
+    `File storage: ${fileContentRuntime.provider} + SQLite metadata`
   );
 
   console.log(
