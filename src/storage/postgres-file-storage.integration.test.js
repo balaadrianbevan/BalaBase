@@ -5,7 +5,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -166,7 +166,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
       }
     };
     const backupService=new PostgresFileStorageBackupService({
-      pool:backupPool,schemaName,
+      pool:backupPool,schemaName,encryptionKey:randomBytes(32).toString("base64"),
       objectStorage:{
         async putObject({key,body}) { this.key=key;this.bytes=Buffer.from(body);return {etag:"test-etag"}; },
         async getObject({key}) { assert.equal(key,this.key);return {body:this.bytes,sha256:requireDigest(this.bytes)}; }
@@ -174,7 +174,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     });
     const snapshot=await backupService.createSnapshot();
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,5);
+    assert.equal(snapshot.snapshot.tables.length,16);
     assert.equal(snapshotTransactionStatements[0],
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     assert.equal(snapshotTransactionStatements.at(-1),"COMMIT");
