@@ -38,6 +38,9 @@ let cookie = null;
 let projectId = null;
 let collectionId = null;
 let fileId = null;
+let apiKeyId = null;
+let apiKeyToken = null;
+let quotaBaseline = null;
 let failure = null;
 
 function assert(condition, message) {
@@ -45,14 +48,15 @@ function assert(condition, message) {
 }
 
 async function request(path, options = {}) {
+  const { omitSessionCookie = false, ...fetchOptions } = options;
   const headers = {
     Origin: origin,
-    ...(options.headers || {})
+    ...(fetchOptions.headers || {})
   };
-  if (cookie) headers.Cookie = cookie;
+  if (cookie && !omitSessionCookie) headers.Cookie = cookie;
 
   const response = await fetch(`${baseUrl}${path}`, {
-    ...options,
+    ...fetchOptions,
     headers
   });
 
@@ -138,6 +142,49 @@ try {
   expectStatus(projectList, 200, "Project listing");
   assert(projectList.body?.projects?.some(item => item.id === projectId), "New project was not returned in the authenticated project list.");
 
+  const createdApiKey = await jsonRequest(
+    `/api/projects/${encodeURIComponent(projectId)}/api-keys`,
+    "POST",
+    { name: `e2e-storage-read-${runId}`, scopes: ["storage:read"] }
+  );
+  expectStatus(createdApiKey, 201, "Scoped API key creation");
+  apiKeyId = requireId(createdApiKey.body.key, "Scoped API key creation");
+  apiKeyToken = createdApiKey.body.token;
+  assert(/^bb_live_[A-Za-z0-9_-]{43}$/.test(apiKeyToken || ""), "API key creation did not return a valid one-time token.");
+
+  const aiUsage = await request(`/api/ai/projects/${encodeURIComponent(projectId)}/usage`);
+  expectStatus(aiUsage, 200, "Project BalaAI usage");
+  assert(Number.isSafeInteger(aiUsage.body?.usage?.requests) && Number.isSafeInteger(aiUsage.body?.usage?.dailyLimit), "BalaAI usage response did not include valid daily counters.");
+
+  const quotaPath = `/api/storage/projects/${encodeURIComponent(projectId)}/quota`;
+  const quotaBefore = await request(quotaPath);
+  expectStatus(quotaBefore, 200, "Initial project storage quota");
+  assert(Number.isSafeInteger(quotaBefore.body?.quota?.usedBytes) && Number.isSafeInteger(quotaBefore.body?.quota?.usedFiles), "Initial storage quota response did not include valid usage counters.");
+  assert(!("ownerId" in quotaBefore.body.quota) && !("projectId" in quotaBefore.body.quota), "Storage quota response exposed internal owner or project identifiers.");
+  quotaBaseline = { usedBytes: quotaBefore.body.quota.usedBytes, usedFiles: quotaBefore.body.quota.usedFiles };
+
+  const apiKeyQuota = await request(quotaPath, {
+    omitSessionCookie: true,
+    headers: { Authorization: `Bearer ${apiKeyToken}` }
+  });
+  expectStatus(apiKeyQuota, 200, "Storage quota read using storage:read API key");
+
+  const forbiddenApiKeyWrite = await request(`/api/storage/projects/${encodeURIComponent(projectId)}/files`, {
+    method: "POST",
+    omitSessionCookie: true,
+    headers: {
+      Authorization: `Bearer ${apiKeyToken}`,
+      "Content-Type": "text/plain",
+      "X-File-Name": `forbidden-${runId}.txt`
+    },
+    body: Buffer.from("This request must be rejected by the storage:read scope.")
+  });
+  expectStatus(forbiddenApiKeyWrite, 401, "Reject file upload using storage:read-only API key");
+
+  const keyUsage = await request(`/api/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(apiKeyId)}/usage?limit=50`);
+  expectStatus(keyUsage, 200, "Scoped API key usage reporting");
+  assert(keyUsage.body?.usage?.some(item => item.method === "GET" && item.route.endsWith("/quota")), "API key quota read was not recorded in usage analytics.");
+
   const collectionPath = `/api/database/projects/${encodeURIComponent(projectId)}/collections`;
   const createdCollection = await jsonRequest(collectionPath, "POST", {
     name: collectionName,
@@ -169,6 +216,11 @@ try {
   assert(upload.body?.success === true, "File upload did not succeed.");
   fileId = requireId(upload.body.file, "File upload");
 
+  const quotaAfterUpload = await request(quotaPath);
+  expectStatus(quotaAfterUpload, 200, "Storage quota after upload");
+  assert(quotaAfterUpload.body.quota.usedFiles === quotaBaseline.usedFiles + 1, "Storage quota file count did not increase after upload.");
+  assert(quotaAfterUpload.body.quota.usedBytes === quotaBaseline.usedBytes + fileContent.length, "Storage quota byte count did not increase by the uploaded file size.");
+
   const fileList = await request(`/api/storage/projects/${encodeURIComponent(projectId)}/files`);
   expectStatus(fileList, 200, "File listing");
   assert(fileList.body?.files?.some(item => item.id === fileId), "Uploaded file was not found in the project listing.");
@@ -180,7 +232,9 @@ try {
   console.log("PASS: authenticated login and current-user identity");
   console.log("PASS: project create and list");
   console.log("PASS: database collection and record create/list");
-  console.log("PASS: file upload, list, and exact content download");
+  console.log("PASS: file upload, list, exact content download, and quota accounting");
+  console.log("PASS: project API-key scope enforcement and usage analytics");
+  console.log("PASS: BalaAI daily usage reporting");
 } catch (error) {
   failure = error;
 } finally {
@@ -190,7 +244,20 @@ try {
     try {
       const result = await request(`/api/storage/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`, { method: "DELETE" });
       expectStatus(result, 200, "File cleanup");
-    } catch (error) { cleanupErrors.push(`file cleanup: ${error.message}`); }
+      if (quotaBaseline) {
+        const quotaAfterCleanup = await request(`/api/storage/projects/${encodeURIComponent(projectId)}/quota`);
+        expectStatus(quotaAfterCleanup, 200, "Storage quota after file cleanup");
+        assert(quotaAfterCleanup.body.quota.usedBytes === quotaBaseline.usedBytes && quotaAfterCleanup.body.quota.usedFiles === quotaBaseline.usedFiles, "Storage quota did not return to its pre-test baseline after file cleanup.");
+        console.log("PASS: storage quota returned to its pre-test baseline after cleanup");
+      }
+    } catch (error) { cleanupErrors.push(`file cleanup/quota verification: ${error.message}`); }
+  }
+  if (cookie && apiKeyId && projectId) {
+    try {
+      const result = await request(`/api/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(apiKeyId)}`, { method: "DELETE" });
+      expectStatus(result, 200, "API key cleanup");
+      apiKeyToken = null;
+    } catch (error) { cleanupErrors.push(`API key cleanup: ${error.message}`); }
   }
   if (cookie && collectionId && projectId) {
     try {
