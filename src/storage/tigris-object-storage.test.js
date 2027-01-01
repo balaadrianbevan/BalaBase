@@ -209,8 +209,18 @@ test("rejects unsafe keys, invalid prefixes, and non-HTTPS endpoints", async () 
     storage.putObject({ key: "../private", body: "x" }),
     /relative path/
   );
+  for (const prefix of [
+    "../private/", "/absolute/", "database/../private/", "database//",
+    "database/./private/", "database%2fprivate/", "database\\\\private/",
+    "database/\u0000private/"
+  ]) {
+    await assert.rejects(
+      storage.listObjects({ prefix }),
+      /prefix is invalid/
+    );
+  }
   await assert.rejects(
-    storage.listObjects({ prefix: "../private/" }),
+    storage.listObjects({ prefix: "/" }),
     /prefix is invalid/
   );
   assert.equal(mock.calls.length, 0);

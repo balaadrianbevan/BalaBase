@@ -39,13 +39,15 @@ function validateObjectKey(key) {
 }
 
 function validatePrefix(prefix) {
-  if (
-    typeof prefix !== "string" ||
-    (prefix && (
-      prefix.startsWith("/") ||
-      prefix.split("/").some(part => part === "..")
-    ))
-  ) {
+  if (typeof prefix !== "string" || prefix.length > 1024 ||
+      prefix.includes("\\") || /[%\u0000-\u001f\u007f]/.test(prefix)) {
+    throw new TypeError("Object prefix is invalid.");
+  }
+  if (prefix === "") return prefix;
+  const normalized = prefix.endsWith("/") ? prefix.slice(0, -1) : prefix;
+  if (!normalized || normalized.split("/").some(part =>
+    !part || part === "." || part === ".."
+  )) {
     throw new TypeError("Object prefix is invalid.");
   }
   return prefix;
