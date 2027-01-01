@@ -222,3 +222,33 @@ test("remote backup runtime delegates connectivity checks to the object storage 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("remote backup encryption is opt-in, validated at startup and reported without exposing the key", async () => {
+  const objectStorage = {
+    capabilities: { conditionalCreate: true, sha256Checksums: true },
+    async putFile() { throw new Error("not used"); },
+    async headObject() { return null; },
+    async deleteObject() { return { deleted: true }; },
+    async downloadToFile() { throw new Error("not used"); }
+  };
+  await assert.rejects(() => createRemoteDatabaseBackupRuntime({
+    env: { BALABASE_BACKUP_ENCRYPTION_KEY: "not-a-valid-key" },
+    enabled: false, remoteRequired: true, objectStorage
+  }), /canonical base64-encoded 32-byte key/);
+  const key = Buffer.alloc(32, 7).toString("base64");
+  const runtime = await createRemoteDatabaseBackupRuntime({
+    env: {
+      BALABASE_BACKUP_ENCRYPTION_KEY: key,
+      BALABASE_BACKUP_ENCRYPTION_KEY_ID: "test-key-2027"
+    },
+    enabled: false, remoteRequired: true, objectStorage
+  });
+  try {
+    const status = runtime.getStatus();
+    assert.equal(status.remoteEncryptionEnabled, true);
+    assert.equal(status.remoteEncryptionKeyId, "test-key-2027");
+    assert.equal(JSON.stringify(status).includes(key), false);
+  } finally {
+    await runtime.close();
+  }
+});
