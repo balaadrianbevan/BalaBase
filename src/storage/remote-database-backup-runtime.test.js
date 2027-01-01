@@ -139,3 +139,36 @@ test("backup runtime executes file-content backup, retention and additional heal
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("backup runtime marks additional file-content health failures as critical", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-backup-additional-health-"));
+  const databasePath = join(directory, "db.sqlite");
+  const db = new DatabaseSync(databasePath);
+  db.exec("CREATE TABLE database_collections (id TEXT PRIMARY KEY); CREATE TABLE database_records (id TEXT PRIMARY KEY);");
+  db.close();
+  const adapter = { database: new DatabaseSync(databasePath) };
+  let runtime;
+  try {
+    runtime = await createRemoteDatabaseBackupRuntime({
+      env: {},
+      enabled: true,
+      remoteRequired: false,
+      adapter,
+      databasePath,
+      backupDirectory: join(directory, "backups"),
+      manifestPath: join(directory, "manifest.json"),
+      inspectAdditionalHealth: async () => ({
+        status: "critical",
+        reason: "file-content-snapshot-not-verified"
+      })
+    });
+    await runtime.scheduler.waitForIdle();
+    const health = await runtime.inspectBackupHealth();
+    assert.equal(health.additional.status, "critical");
+    assert.equal(health.status, "critical");
+  } finally {
+    if (runtime) await runtime.close();
+    adapter.database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
