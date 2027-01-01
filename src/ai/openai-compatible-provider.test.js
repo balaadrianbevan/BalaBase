@@ -200,3 +200,47 @@ test("preserves upstream HTTP status as safe diagnostic metadata", async () => {
     error => error.code === "AI_PROVIDER_HTTP_ERROR" && error.status === 503 && error.upstreamStatus === 401
   );
 });
+
+test("bounds Fetch Web ReadableStream responses while preserving split UTF-8", async () => {
+  const payload = JSON.stringify({ choices: [{ message: { content: "answer 😀" } }] });
+  const bytes = new TextEncoder().encode(payload);
+  const split = payload.indexOf("😀") >= 0 ? new TextEncoder().encode(payload.slice(0, payload.indexOf("😀"))).length + 2 : 1;
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes.slice(0, split));
+          controller.enqueue(bytes.slice(split));
+          controller.close();
+        }
+      })
+    })
+  });
+  const result = await provider.generate({ prompt: "hello", maxOutputChars: 50 });
+  assert.equal(result.text, "answer 😀");
+});
+
+test("cancels an oversized Fetch Web ReadableStream before buffering the full response", async () => {
+  let cancelled = false;
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      body: new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new Uint8Array(600 * 1024));
+        },
+        cancel() { cancelled = true; }
+      })
+    })
+  });
+  await assert.rejects(
+    provider.generate({ prompt: "hello", maxOutputChars: 20 }),
+    { code: "AI_PROVIDER_RESPONSE_TOO_LARGE" }
+  );
+  assert.equal(cancelled, true);
+});
