@@ -124,6 +124,38 @@ export class SQLiteApiKeyStore {
     return this.revokeStatement.run(now, id, projectId).changes === 1;
   }
 
+  rotate({ oldKeyId, projectId, record, now = Date.now() } = {}) {
+    const { id, projectId: recordProjectId, name, tokenPrefix, tokenHash, scopes, createdAt, expiresAt = null } = record || {};
+    if (![oldKeyId, projectId, id, recordProjectId, name, tokenPrefix, tokenHash].every(v => typeof v === "string" && v.trim()) ||
+        recordProjectId !== projectId || oldKeyId === id ||
+        !/^[A-Za-z0-9_-]{8,32}$/.test(tokenPrefix) || !/^[a-f0-9]{64}$/i.test(tokenHash) ||
+        !Array.isArray(scopes) || scopes.length < 1 || scopes.length > 20 ||
+        scopes.some(scope => typeof scope !== "string") ||
+        !Number.isSafeInteger(createdAt) || createdAt !== now ||
+        !(expiresAt === null || (Number.isSafeInteger(expiresAt) && expiresAt > createdAt))) {
+      throw new ApiKeyStoreError("Invalid API key rotation record.", "INVALID_API_KEY_RECORD");
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const revoked = this.db.prepare(`
+        UPDATE project_api_keys SET revoked_at = ?
+        WHERE id = ? AND project_id = ? AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?)
+      `).run(now, oldKeyId, projectId, now);
+      if (revoked.changes !== 1) {
+        this.db.exec("ROLLBACK");
+        return null;
+      }
+      this.insert.run(id, projectId, name, tokenPrefix, tokenHash, JSON.stringify(scopes), createdAt, expiresAt);
+      this.db.exec("COMMIT");
+      return this.getById(id, projectId);
+    } catch (error) {
+      try { this.db.exec("ROLLBACK"); } catch {}
+      throw error;
+    }
+  }
+
+
   recordUsage({ id, keyId, projectId, method, route, createdAt = Date.now() }) {
     if (![id, keyId, projectId, method, route].every(value => typeof value === "string" && value.trim()) ||
         !Number.isSafeInteger(createdAt) ||
