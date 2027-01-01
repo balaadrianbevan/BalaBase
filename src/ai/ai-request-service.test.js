@@ -177,3 +177,21 @@ test("fails closed when API-key project ownership cannot be resolved", async () 
   );
   assert.equal(pending.consumed.length, 0);
 });
+
+test("attaches a correlation ID and upstream status to provider failures without exposing provider messages", async () => {
+  const pending = fixture({
+    generate: async () => {
+      const error = new Error("sensitive upstream response");
+      error.code = "AI_PROVIDER_HTTP_ERROR";
+      error.status = 503;
+      error.upstreamStatus = 401;
+      throw error;
+    }
+  });
+  await assert.rejects(
+    pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello" }),
+    error => error.code === "AI_PROVIDER_HTTP_ERROR" &&
+      error.status === 503 && error.upstreamStatus === 401 &&
+      typeof error.requestId === "string" && !error.message.includes("sensitive")
+  );
+});
