@@ -278,3 +278,17 @@ test("API Management and other workspaces use consistent dark form-control surfa
  assert.match(html,/::placeholder/);
  assert.match(html,/accent-color:var\(--blue2\)/);
 });
+
+test("File Storage file picker uses a dark branded native upload button",()=>{
+ assert.match(html,/#dashboard input\[type="file"\]/);
+ assert.match(html,/::file-selector-button/);
+ assert.match(html,/::-webkit-file-upload-button/);
+ assert.match(html,/background:#123b61/);
+});
+test("API permission checkboxes and radio controls use accessible dark selected and focus states",()=>{
+ assert.match(html,/appearance:none/);
+ assert.match(html,/input\[type="checkbox"\]:checked::after/);
+ assert.match(html,/input\[type="radio"\]:checked::after/);
+ assert.match(html,/input\[type="checkbox"\]:focus-visible/);
+ assert.match(html,/#apiKeyScopes label/);
+});
