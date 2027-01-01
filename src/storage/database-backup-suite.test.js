@@ -284,14 +284,14 @@ test("platform snapshot validator rejects missing and unexpected row fields", ()
     };
   };
   const missing = makeResult();
-  missing.snapshot.tables.find(table => table.name === "users").rows.push({ id: "u1" });
+  missing.snapshot.tables.find(table => table.name === "stored_files").rows.push({ id: "file-1" });
   missing.bytes = Buffer.from(JSON.stringify(missing.snapshot));
   missing.sha256 = createHash("sha256").update(missing.bytes).digest("hex");
   missing.sizeBytes = missing.bytes.length;
   assert.throws(() => validatePostgresPlatformSnapshot(missing), /row columns are incomplete/i);
 
   const extra = makeResult();
-  extra.snapshot.tables.find(table => table.name === "users").rows.push({
+  extra.snapshot.tables.find(table => table.name === "stored_files").rows.push({
     id: "u1", email: "a@example.invalid", normalized_email: "a@example.invalid",
     password_hash: "hash", status: "active", email_verified_at: null,
     created_at: "2026-12-29T00:00:00.000Z", updated_at: "2026-12-29T00:00:00.000Z",
