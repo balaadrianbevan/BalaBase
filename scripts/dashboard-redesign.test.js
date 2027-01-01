@@ -196,12 +196,12 @@ test("API Playground supports real atomic database transactions with deletion co
  assert.match(html,/value="transaction"/);
  assert.match(html,/\/api\/database\/projects\/.*\/transactions/);
  assert.match(html,/This atomic transaction includes record deletions/);
- assert.match(html,/between 1 and 50 database operations/);
+ assert.match(html,/1–50 operations/);
 });
 test("Backup and Recovery workspace reads real backup targets and restore readiness without mutating production",()=>{
  assert.match(html,/async function renderRecovery\(\)/);
  assert.match(html,/fetch\(apiUrl\("\/health"\)/);
- for(const field of ["databaseBackups","remoteRestore","persistence","fileContentBackupStatus"])assert.ok(html.includes(field),field);
+ for(const field of ["databaseBackups","remoteRestore","persistence","fileTarget?.additional"])assert.ok(html.includes(field),field);
  assert.match(html,/No restore, rollback, cutover or production data mutation is initiated here/);
  assert.match(html,/measured isolated restore drill/);
 });
