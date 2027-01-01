@@ -35,7 +35,9 @@ function validateSnapshot(snapshot, expectedSha256) {
     if(!table||!Array.isArray(table.rows)||!Array.isArray(table.columns)||
       table.columns.length!==columns.length||
       table.columns.some((column,index)=>column!==columns[index])||
-      table.rows.some(row=>!row||typeof row!=="object"||
+      table.rows.some(row=>!row||typeof row!=="object"||Array.isArray(row)||
+        Object.keys(row).length!==columns.length||
+        columns.some(column=>!Object.prototype.hasOwnProperty.call(row,column))||
         Object.keys(row).some(key=>!columns.includes(key))))
       throw new Error("PostgreSQL file storage snapshot table is invalid: "+name);
   }

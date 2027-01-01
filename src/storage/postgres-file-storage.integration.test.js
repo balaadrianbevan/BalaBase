@@ -199,6 +199,22 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
         ["snapshot-owner"]
       )).rows[0];
       assert.equal(restoredFile.original_name,"snapshot.txt");
+      const incompleteSnapshot=structuredClone(snapshot.snapshot);
+      const incompleteStoredFiles=incompleteSnapshot.tables.find(table=>table.name==="stored_files");
+      delete incompleteStoredFiles.rows[0].created_at;
+      const incompleteDigest=requireDigest(Buffer.from(JSON.stringify(incompleteSnapshot)));
+      const incompleteTargetSchema=`balabase_incomplete_restore_${randomUUID().replaceAll("-","")}`;
+      await assert.rejects(()=>backupService.restoreSnapshot({
+        snapshot:incompleteSnapshot,expectedSha256:incompleteDigest,
+        targetSchemaName:incompleteTargetSchema
+      }),/table is invalid/);
+      const incompleteSchema=(await pool.query(
+        "SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname=$1) AS present",
+        [incompleteTargetSchema]
+      )).rows[0].present;
+      assert.equal(incompleteSchema,false,
+        "incomplete snapshot rows must be rejected before creating a restore schema");
+
       const brokenSnapshot=structuredClone(snapshot.snapshot);
       const storedFilesTable=brokenSnapshot.tables.find(table=>table.name==="stored_files");
       storedFilesTable.rows.push(structuredClone(storedFilesTable.rows[0]));
