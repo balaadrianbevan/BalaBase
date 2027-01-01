@@ -155,3 +155,9 @@ test("BalaAI chat context stays within bounded prompt limits and the expanded si
  assert.match(html,/item\.text\.slice\(0,1500\)/);
  assert.match(html,/max-height:calc\(100vh - 76px\);overflow-y:auto/);
 });
+
+test("dashboard typography is readable and respects the saved font-size preference",()=>{
+ for(const rule of ["font-size:calc(15px * var(--bb-font-scale,1))","font-size:calc(14px * var(--bb-font-scale,1))","font-size:calc(13px * var(--bb-font-scale,1))","min-height:48px","font-size:15px"])assert.ok(html.includes(rule),rule);
+ assert.match(html,/document\.documentElement\.style\.setProperty\("--bb-font-scale",String\(Number\(getFontSizePreference\(\)\)\/100\)\)/);
+ assert.match(html,/Extra large/);
+});
