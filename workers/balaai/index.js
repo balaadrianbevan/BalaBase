@@ -103,10 +103,11 @@ export async function handleRequest(request, env) {
       !validMessages(body.messages)) {
     return json(400, { error: { message: "Invalid or unsupported chat-completion request.", type: "invalid_request_error" } });
   }
-  const maxTokens = body.max_tokens === undefined ? 1024 : body.max_tokens;
-  if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_OUTPUT_TOKENS) {
+  const requestedMaxTokens = body.max_tokens === undefined ? 1024 : body.max_tokens;
+  if (!Number.isSafeInteger(requestedMaxTokens) || requestedMaxTokens < 1) {
     return json(400, { error: { message: "Requested output limit is invalid.", type: "invalid_request_error" } });
   }
+  const maxTokens = Math.min(requestedMaxTokens, MAX_OUTPUT_TOKENS);
 
   try {
     const result = await env.AI.run(CLOUDFLARE_MODEL, {
