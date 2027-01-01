@@ -213,7 +213,7 @@ test("Monitoring exposes the configured remote file content provider separately 
 
 test("Analytics workspace reads real project API keys, file metadata, storage quota and AI usage",()=>{
  assert.match(html,/async function renderAnalytics\(\)/);
- for(const endpoint of ["/api/projects/","/api/storage/projects/","/quota","/api/ai/projects/","/usage\\?limit=200"])assert.ok(html.includes(endpoint),endpoint);
+ for(const endpoint of ["/api/projects/","/api/storage/projects/","/quota","/api/ai/projects/","/usage?limit=200"])assert.ok(html.includes(endpoint),endpoint);
  assert.match(html,/No synthetic traffic or estimated capacity is shown/);
  assert.match(html,/quota ledger/);
  assert.match(html,/recorded daily request and character counters/);
