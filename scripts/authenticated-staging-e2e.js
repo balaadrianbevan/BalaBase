@@ -40,6 +40,8 @@ let collectionId = null;
 let fileId = null;
 let apiKeyId = null;
 let apiKeyToken = null;
+let functionApiKeyId = null;
+let functionApiKeyToken = null;
 let quotaBaseline = null;
 let failure = null;
 
@@ -89,6 +91,27 @@ async function jsonRequest(path, method, payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
+}
+
+async function waitForFunctionJob(jobId, token, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastStatus = "unknown";
+  while (Date.now() < deadline) {
+    const result = await request(
+      `/api/functions/projects/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}`,
+      { omitSessionCookie: true, headers: { Authorization: `Bearer ${token}` } }
+    );
+    expectStatus(result, 200, "Function job inspection");
+    const job = result.body?.job;
+    assert(job && job.id === jobId, "Function job inspection returned a different job.");
+    lastStatus = job.status;
+    if (job.status === "succeeded") return job;
+    if (job.status === "failed") {
+      throw new Error(`Function job ${jobId} failed with ${job.errorCode || "unknown error"}.`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  throw new Error(`Function job ${jobId} did not complete within ${timeoutMs} ms (last status: ${lastStatus}).`);
 }
 
 try {
@@ -152,9 +175,50 @@ try {
   apiKeyToken = createdApiKey.body.token;
   assert(/^bb_live_[A-Za-z0-9_-]{43}$/.test(apiKeyToken || ""), "API key creation did not return a valid one-time token.");
 
+  const createdFunctionApiKey = await jsonRequest(
+    `/api/projects/${encodeURIComponent(projectId)}/api-keys`,
+    "POST",
+    { name: `e2e-function-worker-${runId}`, scopes: ["functions:invoke", "functions:read"] }
+  );
+  expectStatus(createdFunctionApiKey, 201, "Function worker API key creation");
+  functionApiKeyId = requireId(createdFunctionApiKey.body.key, "Function worker API key creation");
+  functionApiKeyToken = createdFunctionApiKey.body.token;
+  assert(/^bb_live_[A-Za-z0-9_-]{43}$/.test(functionApiKeyToken || ""), "Function API key creation did not return a valid one-time token.");
+
+  const forbiddenFunctionInvoke = await request(
+    `/api/functions/projects/${encodeURIComponent(projectId)}/jobs`,
+    {
+      method: "POST",
+      omitSessionCookie: true,
+      headers: { Authorization: `Bearer ${apiKeyToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ functionName: "platform.health-check", payload: {}, maxAttempts: 1 })
+    }
+  );
+  expectStatus(forbiddenFunctionInvoke, 401, "Reject function invocation using storage:read-only API key");
+
+  const unregisteredFunction = await jsonRequest(
+    `/api/functions/projects/${encodeURIComponent(projectId)}/jobs`,
+    "POST",
+    { functionName: "customer.uploaded-script", payload: {}, maxAttempts: 1 }
+  );
+  expectStatus(unregisteredFunction, 400, "Reject unregistered customer code");
+  assert(unregisteredFunction.body?.code === "FUNCTION_NOT_REGISTERED", "Unregistered function rejection did not use the expected code.");
+
   const aiUsage = await request(`/api/ai/projects/${encodeURIComponent(projectId)}/usage`);
   expectStatus(aiUsage, 200, "Project BalaAI usage");
   assert(Number.isSafeInteger(aiUsage.body?.usage?.requests) && Number.isSafeInteger(aiUsage.body?.usage?.dailyLimit), "BalaAI usage response did not include valid daily counters.");
+
+  const functionJobsPath = `/api/functions/projects/${encodeURIComponent(projectId)}/jobs`;
+  const healthTaskQueued = await request(functionJobsPath, {
+    method: "POST",
+    omitSessionCookie: true,
+    headers: { Authorization: `Bearer ${functionApiKeyToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ functionName: "platform.health-check", payload: {}, maxAttempts: 2 })
+  });
+  expectStatus(healthTaskQueued, 202, "Queue platform health-check task");
+  const healthTask = await waitForFunctionJob(requireId(healthTaskQueued.body.job, "Health-check job"), functionApiKeyToken);
+  assert(healthTask.result?.status === "healthy", "Platform health-check task did not report healthy service dependencies.");
+  assert(Array.isArray(healthTask.result?.checks) && healthTask.result.checks.length >= 6, "Platform health-check task omitted dependency checks.");
 
   const quotaPath = `/api/storage/projects/${encodeURIComponent(projectId)}/quota`;
   const quotaBefore = await request(quotaPath);
@@ -229,12 +293,39 @@ try {
   expectStatus(download, 200, "File download");
   assert(download.text === fileContent.toString(), "Downloaded file content did not match the uploaded content.");
 
+  const storageTaskQueued = await request(functionJobsPath, {
+    method: "POST",
+    omitSessionCookie: true,
+    headers: { Authorization: `Bearer ${functionApiKeyToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ functionName: "platform.project-storage-report", payload: {}, maxAttempts: 2 })
+  });
+  expectStatus(storageTaskQueued, 202, "Queue project storage report");
+  const storageTask = await waitForFunctionJob(requireId(storageTaskQueued.body.job, "Storage report job"), functionApiKeyToken);
+  assert(storageTask.result?.usedBytes === quotaAfterUpload.body.quota.usedBytes, "Worker storage report did not match authoritative quota bytes.");
+  assert(storageTask.result?.usedFiles === quotaAfterUpload.body.quota.usedFiles, "Worker storage report did not match authoritative quota file count.");
+  assert(!("ownerId" in storageTask.result), "Worker storage report exposed the project owner identifier.");
+
+  const aiStatusQueued = await request(functionJobsPath, {
+    method: "POST",
+    omitSessionCookie: true,
+    headers: { Authorization: `Bearer ${functionApiKeyToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ functionName: "platform.ai-provider-status", payload: {}, maxAttempts: 2 })
+  });
+  expectStatus(aiStatusQueued, 202, "Queue BalaAI provider status task");
+  const aiStatusTask = await waitForFunctionJob(requireId(aiStatusQueued.body.job, "AI provider status job"), functionApiKeyToken);
+  assert(Number.isSafeInteger(aiStatusTask.result?.registeredProviders) && Array.isArray(aiStatusTask.result?.providers), "BalaAI provider task returned an invalid readiness report.");
+
+  const functionKeyUsage = await request(`/api/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(functionApiKeyId)}/usage?limit=50`);
+  expectStatus(functionKeyUsage, 200, "Function API key usage reporting");
+  assert(functionKeyUsage.body?.usage?.some(item => item.method === "POST" && item.route.includes("/api/functions/")), "Function API key usage was not recorded.");
+
   console.log("PASS: authenticated login and current-user identity");
   console.log("PASS: project create and list");
   console.log("PASS: database collection and record create/list");
   console.log("PASS: file upload, list, exact content download, and quota accounting");
   console.log("PASS: project API-key scope enforcement and usage analytics");
-  console.log("PASS: BalaAI daily usage reporting");
+  console.log("PASS: BalaAI daily usage reporting and provider readiness task");
+  console.log("PASS: allowlisted function execution, scoped job inspection, storage report and worker health checks");
 } catch (error) {
   failure = error;
 } finally {
@@ -251,6 +342,13 @@ try {
         console.log("PASS: storage quota returned to its pre-test baseline after cleanup");
       }
     } catch (error) { cleanupErrors.push(`file cleanup/quota verification: ${error.message}`); }
+  }
+  if (cookie && functionApiKeyId && projectId) {
+    try {
+      const result = await request(`/api/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(functionApiKeyId)}`, { method: "DELETE" });
+      expectStatus(result, 200, "Function API key cleanup");
+      functionApiKeyToken = null;
+    } catch (error) { cleanupErrors.push(`function API key cleanup: ${error.message}`); }
   }
   if (cookie && apiKeyId && projectId) {
     try {
