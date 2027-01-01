@@ -103,3 +103,32 @@ try {
   projects.close();
   rmSync(dir, { recursive: true, force: true });
 }
+
+
+test("rotates a project key atomically, preserving scopes and expiry", async () => {
+  const created = await service.create({
+    securityContext: context, projectId: project.id, name: "rotation target",
+    scopes: ["database:read", "realtime:subscribe"]
+  });
+  const before = store.getById(created.key.id, project.id);
+  const rotated = await service.rotate({
+    securityContext: context, projectId: project.id, keyId: created.key.id
+  });
+  assert.notEqual(rotated.key.id, created.key.id);
+  assert.deepEqual(rotated.key.scopes, ["database:read", "realtime:subscribe"]);
+  assert.equal(rotated.key.expiresAt, before.expires_at);
+  assert.equal(service.verify(created.token, { projectId: project.id, requiredScope: "database:read" }), null);
+  assert.deepEqual(service.verify(rotated.token, { projectId: project.id, requiredScope: "database:read" }).scopes, ["database:read", "realtime:subscribe"]);
+  assert.ok(store.getById(created.key.id, project.id).revoked_at);
+  assert.equal(store.getById(rotated.key.id, project.id).token_hash.includes(rotated.token), false);
+  await assert.rejects(
+    () => service.rotate({ securityContext: context, projectId: project.id, keyId: created.key.id }),
+    error => error.code === "API_KEY_NOT_FOUND"
+  );
+  role = "member";
+  await assert.rejects(
+    () => service.rotate({ securityContext: context, projectId: project.id, keyId: rotated.key.id }),
+    error => error.code === "OWNER_REQUIRED"
+  );
+  role = "owner";
+});
