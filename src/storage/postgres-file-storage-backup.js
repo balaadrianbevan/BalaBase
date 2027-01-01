@@ -115,17 +115,28 @@ export class PostgresFileStorageBackupService {
     if(!snapshot?.success||!Buffer.isBuffer(snapshot.bytes)||digest(snapshot.bytes)!==snapshot.sha256)
       throw new Error("A verified PostgreSQL file storage snapshot is required.");
     const objectKey=key||`postgres-file-storage/${snapshot.snapshotId}.json`;
-    const uploaded=await this.objectStorage.putObject({
-      key:objectKey,body:snapshot.bytes,contentType:"application/json"
-    });
+    let uploaded = null;
+    let uploadError = null;
+    try {
+      // Snapshot identities are immutable: retries may verify an existing
+      // identical object, but must never replace different recovery evidence.
+      uploaded=await this.objectStorage.putObject({
+        key:objectKey,body:snapshot.bytes,contentType:"application/json",
+        ifAbsent:true
+      });
+    } catch (error) {
+      uploadError = error;
+    }
     const downloaded=await this.objectStorage.getObject({key:objectKey});
-    const bytes=Buffer.from(downloaded.body);
-    const sha256=digest(bytes);
-    if(sha256!==snapshot.sha256||downloaded.sha256!==sha256||
-      bytes.length!==snapshot.sizeBytes)
+    const bytes=downloaded?.body ? Buffer.from(downloaded.body) : null;
+    const sha256=bytes ? digest(bytes) : null;
+    if(!bytes || sha256!==snapshot.sha256||downloaded.sha256!==sha256||
+      bytes.length!==snapshot.sizeBytes) {
+      if (uploadError) throw uploadError;
       throw new Error("PostgreSQL file storage snapshot failed remote read-after-write verification.");
+    }
     return {success:true,key:objectKey,sha256,sizeBytes:bytes.length,
-      etag:uploaded?.etag??null,verified:true};
+      etag:uploaded?.etag??downloaded?.etag??null,verified:true};
   }
   async restoreSnapshot({snapshot,expectedSha256,targetSchemaName}={}) {
     if(!validSchema(targetSchemaName)||targetSchemaName===this.schemaName)
