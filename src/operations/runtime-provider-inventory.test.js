@@ -32,11 +32,21 @@ test("reports selected providers and capability boundaries across platform phase
     databaseBackupStatus: { connected: true },
     databaseBackupHealth: { status: "healthy" },
     persistentStorageAssessment: { configured: false, required: false },
-    realtimeBroker: new RealtimeBroker(),
-    realtimeEventStore: new SQLiteRealtimeEventStore(),
+    realtimeBroker: Object.assign(new RealtimeBroker(), {
+      getStats: () => ({
+        publishedEvents: 12, deliveredEvents: 11, failedDeliveries: 1,
+        subscribers: 3, durableReplayEnabled: true, secret: "never-export"
+      })
+    }),
+    realtimeEventStore: Object.assign(new SQLiteRealtimeEventStore(), {
+      getStats: () => ({ retainedEvents: 8, retentionLimit: 1000, secret: "never-export" })
+    }),
     aiProviderRegistry: { list: () => [{ enabled: true }, { enabled: false }] },
     functionJobQueue: new SQLiteFunctionJobQueue(),
-    functionJobWorker: { getStatus: () => ({ running: true, registeredFunctions: ["platform.health-check"] }) },
+    functionJobWorker: { getStatus: () => ({
+      running: true, registeredFunctions: ["platform.health-check"], claimed: 9,
+      succeeded: 8, retried: 1, failed: 0, secret: "never-export"
+    }) },
     requestMetrics: { snapshot: () => ({ series: [{ key: "GET /health" }], droppedSeries: 0 }) },
     securityAuditAnchorStore: null,
     deploymentCommitSha: "a".repeat(40),
@@ -52,6 +62,13 @@ test("reports selected providers and capability boundaries across platform phase
   assert.equal(inventory.recovery.backupConnected, true);
   assert.equal(inventory.recovery.persistentStorageConfigured, false);
   assert.equal(inventory.realtime.multiInstance, false);
+  assert.equal(inventory.realtime.durableReplayEnabled, true);
+  assert.equal(inventory.realtime.publishedEvents, 12);
+  assert.equal(inventory.realtime.activeSubscribers, 3);
+  assert.equal(inventory.realtime.retainedEvents, 8);
+  assert.equal(inventory.compute.worker.claimed, 9);
+  assert.equal(inventory.compute.worker.succeeded, 8);
+  assert.equal(JSON.stringify({ realtime: inventory.realtime, compute: inventory.compute }).includes("never-export"), false);
   assert.equal(inventory.ai.enabledProviderCount, 1);
   assert.equal(inventory.observability.seriesCount, 1);
   assert.equal(inventory.security.externalAuditAnchorEnabled, false);
@@ -79,4 +96,16 @@ test("reports remote file content storage separately from local filesystem metad
   });
   assert.equal(inventory.fileStorage.contentStore, "BalaBase Tigris File Content");
   assert.equal(inventory.fileStorage.contentStorageMode, "remote-object-storage");
+});
+
+test("reports unavailable realtime and worker metrics safely", () => {
+  const inventory = buildRuntimeProviderInventory({
+    realtimeBroker: { getStats() { throw new Error("closed"); } },
+    realtimeEventStore: { getStats() { throw new Error("closed"); } },
+    functionJobWorker: { getStatus() { throw new Error("closed"); } }
+  });
+  assert.equal(inventory.realtime.publishedEvents, null);
+  assert.equal(inventory.realtime.retainedEvents, null);
+  assert.equal(inventory.compute.worker.running, false);
+  assert.deepEqual(inventory.compute.worker.registeredFunctions, []);
 });
