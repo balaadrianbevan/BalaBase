@@ -560,6 +560,172 @@ function renderOverview(){
  pageContent.querySelectorAll("[data-home-page]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.homePage)));
 }
 
+async function renderAiStudio(){
+  pageContent.innerHTML=`
+    <h1 class="welcome">BalaBase AI Studio</h1>
+    <div class="subtext">Build AI-powered features using your BalaBase projects.</div>
+    <section class="panel-message" style="text-align:left;max-width:900px;margin:20px auto">
+      <h2>Generate with an AI model</h2>
+      <p>Choose a project you can access, enter a prompt and send it through BalaBase's authenticated AI API.</p>
+      <p style="font-size:13px;color:var(--muted,#9aa8ba)">The server operator must configure and enable an OpenAI-compatible provider. Provider credentials stay on the server and must never be entered here.</p>
+      <form id="aiStudioForm" style="display:grid;gap:12px;text-align:left">
+        <label for="aiProject">Project</label>
+        <select id="aiProject" required style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
+          <option value="">Loading your projects…</option>
+        </select>
+        <label for="aiModel">Model (optional)</label>
+        <input id="aiModel" maxlength="100" placeholder="Use the server's default model" autocomplete="off">
+        <label for="aiPrompt">Prompt</label>
+        <textarea id="aiPrompt" rows="7" maxlength="12000" required placeholder="Describe what you want your AI model to do…" style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit;resize:vertical"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="primary" id="aiGenerateButton" type="submit" disabled>Generate response</button>
+          <span id="aiUsage" aria-live="polite"></span>
+        </div>
+      </form>
+      <section id="aiUsagePanel" hidden style="margin-top:18px;padding:14px;border:1px solid var(--border);border-radius:8px">
+        <h3>Today's project usage</h3>
+        <div id="aiUsageSummary" role="status" aria-live="polite">Select a project to inspect usage.</div>
+      </section>
+      <div id="aiStudioMessage" role="status" aria-live="polite" style="margin-top:14px"></div>
+      <section id="aiResultPanel" hidden style="margin-top:18px">
+        <h3>AI response</h3>
+        <pre id="aiResultText" style="white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;border-radius:8px;background:#101827"></pre>
+        <div id="aiResultMeta" style="font-size:12px;color:var(--muted,#9aa8ba)"></div>
+      </section>
+    </section>
+  `;
+  const usagePanel=document.getElementById("aiUsagePanel");
+  const usageSummary=document.getElementById("aiUsageSummary");
+  async function loadAiUsage(projectId){
+    if(!projectId){usagePanel.hidden=true;return}
+    usagePanel.hidden=false;
+    usageSummary.textContent="Loading daily AI usage…";
+    try{
+      const result=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/usage");
+      const usage=result.usage||{};
+      usageSummary.textContent=(usage.requests??0)+" / "+(usage.dailyLimit??0)+" requests used · "+(usage.remaining??0)+" remaining · Input "+(usage.inputChars??0)+" chars · Output "+(usage.outputChars??0)+" chars";
+    }catch(error){usageSummary.textContent=readableError(error)}
+  }
+  const projectSelect=document.getElementById("aiProject");
+  const form=document.getElementById("aiStudioForm");
+  const generateButton=document.getElementById("aiGenerateButton");
+  const message=document.getElementById("aiStudioMessage");
+  const resultPanel=document.getElementById("aiResultPanel");
+  try{
+    const response=await apiRequest("/api/projects");
+    const projects=Array.isArray(response.projects)?response.projects:[];
+    projectSelect.innerHTML=projects.length
+      ? '<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("")
+      : '<option value="">No projects found</option>';
+    generateButton.disabled=projects.length===0;
+    projectSelect.addEventListener("change",()=>loadAiUsage(projectSelect.value));
+    if(!projects.length)message.textContent="No projects are available to this account yet. Create a project using the BalaBase Projects API, then return here.";
+  }catch(error){
+    projectSelect.innerHTML='<option value="">Projects could not be loaded</option>';
+    message.textContent=readableError(error);
+  }
+  form.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const projectId=projectSelect.value;
+    const prompt=document.getElementById("aiPrompt").value.trim();
+    const model=document.getElementById("aiModel").value.trim();
+    if(!projectId){message.textContent="Select a project first.";return}
+    if(!prompt){message.textContent="Enter a prompt first.";return}
+    generateButton.disabled=true;
+    message.textContent="Sending your request securely through BalaBase…";
+    resultPanel.hidden=true;
+    try{
+      const body={provider:"openai-compatible",prompt};
+      if(model)body.model=model;
+      const response=await apiRequest("/api/ai/projects/"+encodeURIComponent(projectId)+"/generate",{method:"POST",body});
+      const result=response.result||{};
+      document.getElementById("aiResultText").textContent=result.text||"The provider returned an empty response.";
+      document.getElementById("aiResultMeta").textContent=[result.provider||"AI provider",result.model||"Default model",result.usage?("Input "+result.usage.inputChars+" chars · Output "+result.usage.outputChars+" chars"):null].filter(Boolean).join(" · ");
+      resultPanel.hidden=false;
+      message.textContent="AI response received from BalaBase.";
+      await loadAiUsage(projectId);
+    }catch(error){
+      message.textContent=readableError(error);
+    }finally{
+      generateButton.disabled=!projectSelect.value;
+    }
+  });
+}
+
+async function renderProjects(){
+  pageContent.innerHTML=`
+    <h1 class="welcome">Projects</h1>
+    <div class="subtext">Create, view and rename your BalaBase applications.</div>
+    <section class="panel-message" style="text-align:left;max-width:900px;margin:20px auto">
+      <h2>Create a project</h2>
+      <form id="projectCreateForm" style="display:grid;gap:10px">
+        <label for="newProjectName">Project name</label>
+        <input id="newProjectName" maxlength="100" required placeholder="My application" style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
+        <button class="primary" id="createProjectButton" type="submit">Create project</button>
+      </form>
+      <div id="projectMessage" role="status" aria-live="polite" style="margin-top:12px"></div>
+    </section>
+    <section class="section" style="max-width:900px;margin:20px auto">
+      <div class="section-title">Your projects</div>
+      <div id="projectList" aria-live="polite" class="cards"><div class="card">Loading projects…</div></div>
+    </section>`;
+  const list=document.getElementById("projectList");
+  const message=document.getElementById("projectMessage");
+  const createButton=document.getElementById("createProjectButton");
+  async function loadProjects(){
+    list.textContent="Loading projects…";
+    try{
+      const response=await apiRequest("/api/projects");
+      const projects=Array.isArray(response.projects)?response.projects:[];
+      if(!projects.length){list.innerHTML='<div class="card"><h3>No projects yet</h3><p>Create your first project above.</p></div>';return}
+      list.innerHTML=projects.map(project=>`
+        <article class="card">
+          <h3>${escapeHTML(project.name||"Untitled project")}</h3>
+          <p>Project ID: <code>${escapeHTML(project.id)}</code></p>
+          <form class="project-rename-form" data-project-id="${escapeHTML(project.id)}" style="display:grid;gap:8px;margin-top:14px">
+            <label>Rename project</label>
+            <input name="name" maxlength="100" required value="${escapeHTML(project.name||"")}" aria-label="New project name" style="width:100%;padding:10px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
+            <button class="secondary" type="submit">Save name</button>
+          </form>
+          <button class="secondary" type="button" data-open-ai style="margin-top:10px">Open AI Studio</button>
+        </article>`).join("");
+      list.querySelectorAll(".project-rename-form").forEach(form=>form.addEventListener("submit",async event=>{
+        event.preventDefault();
+        const input=form.elements.namedItem("name");
+        const name=input.value.trim();
+        if(!name){message.textContent="Enter a project name.";return}
+        const save=form.querySelector("button[type=submit]");
+        save.disabled=true;
+        try{
+          await apiRequest("/api/projects/"+encodeURIComponent(form.dataset.projectId),{method:"PATCH",body:{name}});
+          message.textContent="Project name updated.";
+          await loadProjects();
+        }catch(error){message.textContent=readableError(error)}
+        finally{save.disabled=false}
+      }));
+      list.querySelectorAll("[data-open-ai]").forEach(button=>button.addEventListener("click",()=>openPage("ai")));
+    }catch(error){list.textContent=readableError(error)}
+  }
+  document.getElementById("projectCreateForm").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const input=document.getElementById("newProjectName");
+    const name=input.value.trim();
+    if(!name){message.textContent="Enter a project name.";return}
+    createButton.disabled=true;
+    message.textContent="Creating your project…";
+    try{
+      await apiRequest("/api/projects",{method:"POST",body:{name}});
+      input.value="";
+      message.textContent="Project created successfully.";
+      await loadProjects();
+    }catch(error){message.textContent=readableError(error)}
+    finally{createButton.disabled=false}
+  });
+  await loadProjects();
+}
+
+
+
 function selectedProjectOptions(projects){return projects.length?'<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join(""):'<option value="">No projects available</option>'}
 async function loadProjectOptions(select){const result=await apiRequest("/api/projects");const projects=Array.isArray(result.projects)?result.projects:[];select.innerHTML=selectedProjectOptions(projects);return projects}
 async function renderDatabase(){
