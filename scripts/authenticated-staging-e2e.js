@@ -42,6 +42,10 @@ let apiKeyId = null;
 let apiKeyToken = null;
 let functionApiKeyId = null;
 let functionApiKeyToken = null;
+let realtimePublishKeyId = null;
+let realtimePublishToken = null;
+let realtimeSubscribeKeyId = null;
+let realtimeSubscribeToken = null;
 let quotaBaseline = null;
 let failure = null;
 
@@ -185,6 +189,26 @@ try {
   functionApiKeyToken = createdFunctionApiKey.body.token;
   assert(/^bb_live_[A-Za-z0-9_-]{43}$/.test(functionApiKeyToken || ""), "Function API key creation did not return a valid one-time token.");
 
+  const createdRealtimePublishKey = await jsonRequest(
+    `/api/projects/${encodeURIComponent(projectId)}/api-keys`,
+    "POST",
+    { name: `e2e-realtime-publish-${runId}`, scopes: ["realtime:publish"] }
+  );
+  expectStatus(createdRealtimePublishKey, 201, "Realtime publish API key creation");
+  realtimePublishKeyId = requireId(createdRealtimePublishKey.body.key, "Realtime publish API key creation");
+  realtimePublishToken = createdRealtimePublishKey.body.token;
+  assert(/^bb_live_[A-Za-z0-9_-]{43}$/.test(realtimePublishToken || ""), "Realtime publish key did not return a valid one-time token.");
+
+  const createdRealtimeSubscribeKey = await jsonRequest(
+    `/api/projects/${encodeURIComponent(projectId)}/api-keys`,
+    "POST",
+    { name: `e2e-realtime-subscribe-${runId}`, scopes: ["realtime:subscribe"] }
+  );
+  expectStatus(createdRealtimeSubscribeKey, 201, "Realtime subscribe API key creation");
+  realtimeSubscribeKeyId = requireId(createdRealtimeSubscribeKey.body.key, "Realtime subscribe API key creation");
+  realtimeSubscribeToken = createdRealtimeSubscribeKey.body.token;
+  assert(/^bb_live_[A-Za-z0-9_-]{43}$/.test(realtimeSubscribeToken || ""), "Realtime subscribe key did not return a valid one-time token.");
+
   const forbiddenFunctionInvoke = await request(
     `/api/functions/projects/${encodeURIComponent(projectId)}/jobs`,
     {
@@ -268,6 +292,90 @@ try {
   expectStatus(listedRecords, 200, "Database record listing");
   assert(listedRecords.body?.records?.some(item => item.id === createdRecord.body.record.id), "Created database record was not found.");
 
+  const transactionPath = `/api/database/projects/${encodeURIComponent(projectId)}/transactions`;
+  const forbiddenTransaction = await request(transactionPath, {
+    method: "POST",
+    omitSessionCookie: true,
+    headers: { Authorization: `Bearer ${apiKeyToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ operations: [{ type: "create", collectionId, data: { label: `must-not-write-${runId}` } }] })
+  });
+  expectStatus(forbiddenTransaction, 401, "Reject database transaction using storage:read-only API key");
+
+  const committedTransaction = await jsonRequest(transactionPath, "POST", {
+    operations: [{ type: "create", collectionId, data: { label: `atomic-committed-${runId}` } }]
+  });
+  expectStatus(committedTransaction, 200, "Atomic database transaction commit");
+  assert(committedTransaction.body?.atomic === true && committedTransaction.body?.count === 1, "Database transaction did not confirm one atomic operation.");
+  assert(typeof committedTransaction.body?.results?.[0]?.id === "string", "Committed transaction did not return the created record ID.");
+
+  const rejectedTransaction = await jsonRequest(transactionPath, "POST", {
+    operations: [
+      { type: "create", collectionId, data: { label: `atomic-rollback-${runId}` } },
+      { type: "update", collectionId, recordId: "missing-rollback-record", data: { label: "must-not-commit" } }
+    ]
+  });
+  expectStatus(rejectedTransaction, 404, "Rollback atomic transaction after a missing record");
+  assert(rejectedTransaction.body?.code === "RECORD_NOT_FOUND", "Failed transaction did not report the missing record.");
+  const recordsAfterRollback = await request(recordsPath);
+  expectStatus(recordsAfterRollback, 200, "Read records after transaction rollback");
+  assert(!recordsAfterRollback.body?.records?.some(item => item.label === `atomic-rollback-${runId}`), "A partially applied transaction record remained after rollback.");
+
+  const realtimePath = `/api/realtime/projects/${encodeURIComponent(projectId)}/events`;
+  const realtimeTopic = `e2e-${runId}`;
+  const forbiddenRealtimePublish = await request(`${realtimePath}?topic=${encodeURIComponent(realtimeTopic)}`, {
+    method: "POST",
+    omitSessionCookie: true,
+    headers: { Authorization: `Bearer ${apiKeyToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "update", payload: { mustNotPublish: true } })
+  });
+  expectStatus(forbiddenRealtimePublish, 401, "Reject realtime publish using storage:read-only API key");
+
+  const publishRealtime = async value => {
+    const result = await request(`${realtimePath}?topic=${encodeURIComponent(realtimeTopic)}`, {
+      method: "POST",
+      omitSessionCookie: true,
+      headers: { Authorization: `Bearer ${realtimePublishToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "record.updated", payload: { value, runId } })
+    });
+    expectStatus(result, 202, "Publish scoped realtime event");
+    assert(typeof result.body?.eventId === "string", "Realtime publish did not return an event ID.");
+    return result.body.eventId;
+  };
+  const firstRealtimeEventId = await publishRealtime("first");
+  const secondRealtimeEventId = await publishRealtime("second");
+  const realtimeAbort = new AbortController();
+  const realtimeStream = await fetch(
+    `${baseUrl}${realtimePath}?topic=${encodeURIComponent(realtimeTopic)}`,
+    {
+      method: "GET",
+      headers: { Origin: origin, Authorization: `Bearer ${realtimeSubscribeToken}`, "Last-Event-ID": firstRealtimeEventId },
+      signal: realtimeAbort.signal
+    }
+  );
+  expectStatus({ response: realtimeStream, text: "realtime stream" }, 200, "Subscribe to scoped realtime event replay");
+  assert(realtimeStream.headers.get("content-type")?.includes("text/event-stream"), "Realtime subscription did not return an SSE stream.");
+  const realtimeReader = realtimeStream.body.getReader();
+  const realtimeDecoder = new TextDecoder();
+  let realtimeFrames = "";
+  try {
+    const deadline = Date.now() + 8000;
+    while (!realtimeFrames.includes(`id: ${secondRealtimeEventId}`) && Date.now() < deadline) {
+      let timeout;
+      const next = await Promise.race([
+        realtimeReader.read(),
+        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error("Realtime replay timed out.")), Math.max(1, deadline - Date.now())); })
+      ]).finally(() => clearTimeout(timeout));
+      if (next.done) break;
+      realtimeFrames += realtimeDecoder.decode(next.value, { stream: true });
+    }
+    assert(realtimeFrames.includes(`id: ${secondRealtimeEventId}`), "Realtime replay did not resume after the supplied event ID.");
+    assert(realtimeFrames.includes('"value":"second"'), "Realtime replay returned the wrong event payload.");
+    assert(!realtimeFrames.includes(`id: ${firstRealtimeEventId}`), "Realtime replay included the event at or before the cursor.");
+  } finally {
+    realtimeAbort.abort();
+    await realtimeReader.cancel().catch(() => {});
+  }
+
   const upload = await request(`/api/storage/projects/${encodeURIComponent(projectId)}/files`, {
     method: "POST",
     headers: {
@@ -322,6 +430,8 @@ try {
   console.log("PASS: authenticated login and current-user identity");
   console.log("PASS: project create and list");
   console.log("PASS: database collection and record create/list");
+  console.log("PASS: atomic database commit, rollback isolation and database API-key scope enforcement");
+  console.log("PASS: realtime publish/subscribe API-key scopes and Last-Event-ID replay");
   console.log("PASS: file upload, list, exact content download, and quota accounting");
   console.log("PASS: project API-key scope enforcement and usage analytics");
   console.log("PASS: BalaAI daily usage reporting and provider readiness task");
@@ -342,6 +452,20 @@ try {
         console.log("PASS: storage quota returned to its pre-test baseline after cleanup");
       }
     } catch (error) { cleanupErrors.push(`file cleanup/quota verification: ${error.message}`); }
+  }
+  if (cookie && realtimeSubscribeKeyId && projectId) {
+    try {
+      const result = await request(`/api/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(realtimeSubscribeKeyId)}`, { method: "DELETE" });
+      expectStatus(result, 200, "Realtime subscribe API key cleanup");
+      realtimeSubscribeToken = null;
+    } catch (error) { cleanupErrors.push(`realtime subscribe API key cleanup: ${error.message}`); }
+  }
+  if (cookie && realtimePublishKeyId && projectId) {
+    try {
+      const result = await request(`/api/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(realtimePublishKeyId)}`, { method: "DELETE" });
+      expectStatus(result, 200, "Realtime publish API key cleanup");
+      realtimePublishToken = null;
+    } catch (error) { cleanupErrors.push(`realtime publish API key cleanup: ${error.message}`); }
   }
   if (cookie && functionApiKeyId && projectId) {
     try {
