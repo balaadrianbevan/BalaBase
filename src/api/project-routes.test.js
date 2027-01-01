@@ -232,6 +232,12 @@ const apiKeys = {
     assert.equal(getTrustedUserId(securityContext), "user-1");
     return { key: { id: "key-2", projectId, name, scopes, expiresAt }, token: "bb_live_once" };
   },
+  async rotate({ securityContext, projectId, keyId }) {
+    assert.equal(getTrustedUserId(securityContext), "user-1");
+    assert.equal(projectId, "project-1");
+    assert.equal(keyId, "key-1");
+    return { key: { id: "replacement-key" }, token: "bb_live_" + "A".repeat(43) };
+  },
   async revoke({ securityContext, projectId, keyId }) {
     assert.equal(getTrustedUserId(securityContext), "user-1");
     return { success: projectId === "project-1" && keyId === "key-1" };
@@ -547,6 +553,17 @@ await test("Delete a project", async () => {
   );
 });
 
+
+await test("Rotate a project API key through the owner-only route", async () => {
+  const response = await send(handler, createRequest(
+    "/api/projects/project-1/api-keys/key-1/rotate", "POST"
+  ));
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
+  assert.equal(response.body.key.id, "replacement-key");
+  assert.match(response.body.token, /^bb_live_[A-Za-z0-9_-]{43}$/);
+});
+
 console.log("\nBALABASE PROJECT API TEST RESULTS");
 console.log(`Passed: ${passed}`);
 console.log(`Failed: ${failed}`);
@@ -556,26 +573,3 @@ if (failed > 0) {
 } else {
   console.log("ALL PROJECT API TESTS PASSED");
 }
-
-
-await test("rotate a project API key through the owner-only route", async () => {
-  let calls = 0;
-  const fakeApiKeys = {
-    async rotate(input) {
-      calls++;
-      assert.equal(input.projectId, project.id);
-      assert.equal(input.keyId, "key-to-rotate");
-      return { key: { id: "replacement-key" }, token: "bb_live_" + "A".repeat(43) };
-    }
-  };
-  const response = await request({
-    method: "POST",
-    url: "/api/projects/" + encodeURIComponent(project.id) + "/api-keys/key-to-rotate/rotate",
-    apiKeys: fakeApiKeys
-  });
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.body.success, true);
-  assert.equal(response.body.key.id, "replacement-key");
-  assert.match(response.body.token, /^bb_live_/);
-  assert.equal(calls, 1);
-});
