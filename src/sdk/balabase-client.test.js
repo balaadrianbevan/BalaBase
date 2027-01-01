@@ -83,11 +83,13 @@ assert.deepEqual(JSON.parse(realtimeRequests[0].options.body), {
 });
 const realtimeEvents = [];
 const streamHandle = await realtimeClient.realtime.subscribe("p1", "updates", {
+  lastEventId: "00000000-0000-4000-8000-000000000000",
   onEvent: event => realtimeEvents.push(event)
 });
 await streamHandle.done;
 assert.equal(realtimeRequests[1].options.headers.get("accept"), "text/event-stream");
 assert.equal(realtimeRequests[1].options.headers.get("authorization"), `Bearer ${apiKey}`);
+assert.equal(realtimeRequests[1].options.headers.get("last-event-id"), "00000000-0000-4000-8000-000000000000");
 assert.equal(realtimeEvents.length, 1);
 assert.equal(realtimeEvents[0].id, "evt-1");
 assert.equal(realtimeEvents[0].event, "update");
@@ -305,3 +307,11 @@ assert.equal(inspectedJobs.length, 2);
 assert.equal(inspectedJobs[0].url, "https://api.balabase.example/api/functions/projects/project%2Fone/jobs/job%2Fone");
 assert.equal(inspectedJobs[1].options.method, "GET");
 console.log("BalaBase job inspection and polling tests passed.");
+
+const requestsBeforeInvalidCursor = realtimeRequests.length;
+await assert.rejects(
+  () => realtimeClient.realtime.subscribe("p1", "updates", { lastEventId: "not-a-uuid" }),
+  TypeError
+);
+assert.equal(realtimeRequests.length, requestsBeforeInvalidCursor);
+console.log("BalaBase realtime resume cursor tests passed.");
