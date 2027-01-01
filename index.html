@@ -182,6 +182,72 @@ body{background:#080f1b;letter-spacing:0;font-family:Inter,ui-sans-serif,system-
 @media(max-width:390px){.bb-home-rail{grid-template-columns:1fr}.bb-status-card{grid-column:auto}.global-search{max-width:130px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
+
+/* Premium midnight glass direction: electric blue + warm gold, without changing app behavior. */
+:root{
+ --bg:#050b18;--panel:rgba(12,25,46,.78);--panel2:rgba(17,37,64,.88);
+ --blue:#168cff;--blue2:#54c7ff;--gold:#e9bd62;--text:#f4f7ff;
+ --muted:#9eb1ca;--border:rgba(113,166,218,.24);
+ --bb-gold:#e9bd62;--bb-blue:#54c7ff;--bb-navy:#050b18;--bb-line:rgba(113,166,218,.24)
+}
+body{
+ background:
+  radial-gradient(ellipse at 78% 4%,rgba(21,104,180,.24),transparent 35%),
+  radial-gradient(ellipse at 12% 52%,rgba(12,61,119,.17),transparent 42%),
+  linear-gradient(145deg,#040916 0%,#08152a 52%,#050b18 100%);
+}
+.topbar{background:rgba(4,11,24,.82);backdrop-filter:blur(22px);border-bottom:1px solid rgba(112,173,230,.22)}
+.sidebar{background:rgba(5,14,29,.86);backdrop-filter:blur(22px);border-right:1px solid rgba(112,173,230,.18)}
+.bb-brand-mark{border-color:#e9bd62;color:#ffe09a;text-shadow:0 0 16px #e9bd62;box-shadow:0 0 24px #e9bd6230,inset 0 0 16px #e9bd6218}
+.bb-brand-name small{color:#e9bd62}
+.nav-button.active{background:linear-gradient(105deg,rgba(15,111,190,.32),rgba(16,42,75,.66));border-color:rgba(84,199,255,.38);box-shadow:inset 3px 0 #e9bd62,0 8px 25px #0003}
+.bb-cosmic-hero{
+ min-height:285px;border:1px solid rgba(84,173,239,.42);border-radius:24px;
+ background:
+  radial-gradient(ellipse at 77% 40%,rgba(17,133,232,.30),transparent 34%),
+  radial-gradient(ellipse at 92% 110%,rgba(233,189,98,.13),transparent 35%),
+  linear-gradient(115deg,#0a1d37 0%,#07152a 54%,#0a1c35 100%);
+ box-shadow:0 26px 70px #0007,inset 0 1px rgba(255,255,255,.06);
+}
+.bb-hero-art{opacity:1;background:radial-gradient(ellipse at 78% 90%,rgba(22,140,255,.2),transparent 46%)}
+.bb-starfield{opacity:.34;background-size:53px 47px,91px 83px;animation:bbStars 28s linear infinite}
+@keyframes bbStars{from{transform:translateY(0)}to{transform:translateY(47px)}}
+.bb-planet{opacity:.76;box-shadow:0 0 0 1px #54c7ff66,0 0 42px #168bff99,0 0 130px #0876dc66}
+.bb-gateway{filter:drop-shadow(0 0 14px #e9bd62) drop-shadow(0 0 34px #168cff88)}
+.bb-gateway:before{border-color:#f0c86f;background:linear-gradient(180deg,#fff0bf55,#e8a73518 65%,transparent);box-shadow:inset 0 0 28px #ffd16a55,0 0 30px #e5a63288}
+.bb-gateway-door{border-color:#ffe09a;transform-origin:left center;animation:bbHeroDoor 5.5s ease-in-out infinite alternate}
+@keyframes bbHeroDoor{0%,18%{transform:perspective(500px) rotateY(0) skewY(-7deg)}82%,100%{transform:perspective(500px) rotateY(-48deg) skewY(-7deg)}}
+.bb-hero-copy h1{color:#fff3d1;text-shadow:0 3px 26px #0009}
+.bb-eyebrow{color:#82d7ff}.bb-motto-pill{border-color:#b68e4c;color:#ffdc91;background:rgba(5,14,29,.66);box-shadow:0 0 28px #e9bd621c}
+.bb-hero-caption span{color:#75d0ff}
+.bb-service-card,.bb-quick-panel,.bb-account-strip,.bb-navigator-card,.bb-assistant-card,.bb-status-card,.bb-quick-steps button,.card,.account-box,.panel-message{
+ background:linear-gradient(145deg,rgba(20,43,70,.76),rgba(7,19,36,.82));
+ border:1px solid rgba(111,174,228,.25);
+ backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+ box-shadow:0 16px 38px rgba(0,0,0,.26),inset 0 1px rgba(255,255,255,.045);
+}
+.bb-service-card{border-radius:17px}
+.bb-service-card:hover{border-color:rgba(84,199,255,.65);box-shadow:0 20px 42px #0006,0 0 28px #168cff22}
+.bb-service-icon{background:linear-gradient(145deg,#124b79,#10253e);color:#70d4ff;box-shadow:inset 0 0 20px #168cff38,0 5px 15px #0003}
+.bb-service-card.gold .bb-service-icon{background:linear-gradient(145deg,#60471d,#2b2418);color:#ffdc88}
+.bb-quick-panel,.bb-account-strip,.bb-navigator-card,.bb-assistant-card,.bb-status-card{border-radius:17px}
+.bb-live-label{border-color:#38769e;background:rgba(8,29,49,.7)}
+.primary{background:linear-gradient(105deg,#0879e6,#22b8ff);box-shadow:0 8px 26px #0788f844}
+.secondary,.menu-button{background:rgba(17,39,66,.78);border-color:rgba(111,174,228,.32);backdrop-filter:blur(12px)}
+.login-card{background:linear-gradient(145deg,rgba(17,39,65,.91),rgba(6,17,33,.94));border-color:rgba(113,178,232,.34);backdrop-filter:blur(22px);box-shadow:0 28px 90px #0009,inset 0 1px #ffffff0c}
+.door-frame,.open-door{stroke:#e9bd62;filter:drop-shadow(0 0 5px #e9bd6288)}
+.door-opening{fill:#0d2b4a}
+.bb-bottom-line strong,.bottom-footer strong{color:#e9bd62}
+@media(max-width:760px){
+ .bb-cosmic-hero{min-height:260px;border-radius:18px}
+ .bb-planet{width:260px;height:260px;right:-110px;top:-90px;opacity:.42}
+ .bb-gateway{right:10%;transform:scale(.78);transform-origin:bottom right;opacity:.72}
+ .bb-hero-caption{max-width:135px}
+}
+@media(prefers-reduced-motion:reduce){
+ .bb-starfield,.bb-gateway-door,.open-door{animation:none!important}
+}
+
 </style>
 </head>
 <body>
