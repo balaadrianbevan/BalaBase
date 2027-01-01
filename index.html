@@ -588,6 +588,37 @@ body{font-size:calc(16px * var(--bb-font-scale,1))}
  .bb-hub-panel p,.bb-hub-panel li{font-size:14px}
 }
 
+
+/* Consistent dark form controls across every BalaBase workspace. */
+#dashboard input:not([type="checkbox"]):not([type="radio"]),
+#dashboard select,
+#dashboard textarea{
+ color:var(--text)!important;
+ background-color:#09182a!important;
+ border:1px solid #294766!important;
+ border-radius:10px!important;
+ padding:11px 13px;
+ min-width:0;
+ color-scheme:dark;
+}
+#dashboard input::placeholder,
+#dashboard textarea::placeholder{color:#8298b3!important;opacity:1}
+#dashboard input:focus,
+#dashboard select:focus,
+#dashboard textarea:focus{
+ outline:0;
+ border-color:var(--blue2)!important;
+ box-shadow:0 0 0 3px rgba(72,180,255,.2)!important;
+}
+#dashboard input:disabled,
+#dashboard select:disabled,
+#dashboard textarea:disabled{
+ background-color:#101f32!important;
+ color:#8293a9!important;
+ opacity:.75;
+}
+#dashboard input[type="checkbox"],
+#dashboard input[type="radio"]{accent-color:var(--blue2);color-scheme:dark}
 </style>
 </head>
 <body>
