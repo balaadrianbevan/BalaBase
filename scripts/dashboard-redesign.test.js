@@ -95,3 +95,15 @@ test("reference console dashboard has branded hero, assistant rail, compact serv
  assert.match(html,/balabase-font-size/);
  assert.match(html,/--bb-font-scale/);
 });
+
+test("mobile navigation is a dismissible off-canvas drawer that leaves the dashboard unobstructed",()=>{
+ assert.ok(html.includes("#sidebarBackdrop{display:none}"));
+ assert.ok(html.includes("transform:translateX(-105%)"));
+ assert.ok(html.includes("#sidebar.open{display:flex!important;transform:translateX(0)"));
+ assert.ok(html.includes('id="sidebarBackdrop" type="button" aria-label="Close navigation menu"'));
+ assert.ok(html.includes('aria-controls="sidebar" aria-expanded="false"'));
+ assert.ok(html.includes("function closeSidebar()"));
+ assert.ok(html.includes("function toggleSidebar()"));
+ assert.ok(html.includes('addEventListener("click",closeSidebar)'));
+ assert.ok(html.includes('event.key==="Escape"'));
+});
