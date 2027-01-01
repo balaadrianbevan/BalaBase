@@ -1,7 +1,7 @@
 /*
  * BALABASE AUTHENTICATED REALTIME HTTP TRANSPORT
  * Server-Sent Events subscriptions and scoped project publishing.
- * This in-process transport is single-instance and non-durable.
+ * Fan-out is in-process; bounded event history is persisted per instance for SSE replay.
  * FOR THE GLORY OF YAHUAH
  */
 import { RealtimeAuthorizationError } from "../realtime/realtime-authorization-policy.js";
