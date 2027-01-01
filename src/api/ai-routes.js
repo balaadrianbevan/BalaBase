@@ -86,7 +86,7 @@ async function readBody(request) {
   return body;
 }
 
-export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, allowedOrigins, projectAuthorization, usageStore, apiKeys } = {}) {
+export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, allowedOrigins, projectAuthorization, usageStore, apiKeys, logger = console } = {}) {
   const trustedOrigins = (Array.isArray(allowedOrigins) ? allowedOrigins : [allowedOrigin])
     .filter(value => typeof value === "string" && value.length > 0);
   if (!service || typeof service.generate !== "function" ||
@@ -226,8 +226,19 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       sendJSON(response, status, {
         success: false,
         error: status >= 500 ? "The AI request could not be completed." : error.message,
-        code: error?.code || "AI_REQUEST_FAILED"
+        code: error?.code || "AI_REQUEST_FAILED",
+        ...(typeof error?.requestId === "string" ? { requestId: error.requestId } : {})
       });
+      if (typeof error?.requestId === "string" && typeof logger?.error === "function") {
+        // Never log prompts, identities, cookies, credentials, or upstream response bodies.
+        logger.error(JSON.stringify({
+          event: "balabase.ai.generation_failed",
+          requestId: error.requestId,
+          code: typeof error.code === "string" ? error.code : "AI_REQUEST_FAILED",
+          status,
+          upstreamStatus: Number.isInteger(error.upstreamStatus) ? error.upstreamStatus : null
+        }));
+      }
     }
   };
 }
