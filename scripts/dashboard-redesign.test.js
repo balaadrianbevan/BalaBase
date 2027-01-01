@@ -218,3 +218,16 @@ test("Analytics workspace reads real project API keys, file metadata, storage qu
  assert.match(html,/quota ledger/);
  assert.match(html,/recorded daily request and character counters/);
 });
+
+
+test("Functions workspace exposes only trusted tasks and renders inspectable job results",()=>{
+ const section=html.slice(html.indexOf("async function renderFunctions()"),html.indexOf("async function render"));
+ assert.match(section,/platform\.health-check/);
+ assert.match(section,/platform\.project-storage-report/);
+ assert.match(section,/platform\.ai-provider-status/);
+ assert.match(section,/jobs\?limit=50/);
+ assert.match(section,/jobs\/\"\+encodeURIComponent\(jobId\)/);
+ assert.match(section,/fnJobDetail/);
+ assert.match(section,/durable SQLite leases/);
+ assert.doesNotMatch(section,/value="example\.process"/);
+});
