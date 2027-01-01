@@ -131,14 +131,22 @@ export class PostgresStorageAdapter extends StorageInterface {
       }
     }
 
+    let serialized;
     try {
-      return JSON.stringify(data);
+      serialized = JSON.stringify(data);
     } catch {
       throw new PostgresStorageAdapterError(
         "Record data must be JSON serializable.",
         "INVALID_RECORD_DATA"
       );
     }
+    if (typeof serialized !== "string") {
+      throw new PostgresStorageAdapterError(
+        "Record data must serialize to a JSON object.",
+        "INVALID_RECORD_DATA"
+      );
+    }
+    return serialized;
   }
 
   async ensureReady() {
