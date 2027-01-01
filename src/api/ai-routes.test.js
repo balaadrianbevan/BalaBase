@@ -44,6 +44,31 @@ test("generates project AI output using trusted session identity and bounded inp
   assert.equal(calls.at(-1).securityContext.trusted, true);
 });
 
+test("accepts structured multi-turn messages and passes roles unchanged to the AI service", async () => {
+  const res = response();
+  const messages = [
+    { role: "system", content: "You are BalaAI." },
+    { role: "user", content: "Explain transactions." },
+    { role: "assistant", content: "They group database operations." },
+    { role: "user", content: "Why are they useful?" }
+  ];
+  await handler(request("/api/ai/projects/project-1/generate", { body: { provider: "test-provider", messages } }), res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls.at(-1).messages, messages);
+});
+test("rejects malformed or oversized structured AI conversations", async () => {
+  const invalid = response();
+  await handler(request("/api/ai/projects/project-1/generate", {
+    body: { provider: "test-provider", messages: [{ role: "developer", content: "invalid" }] }
+  }), invalid);
+  assert.equal(invalid.statusCode, 400);
+  assert.equal(JSON.parse(invalid.body).code, "INVALID_AI_MESSAGES");
+  const oversized = response();
+  await handler(request("/api/ai/projects/project-1/generate", {
+    body: { provider: "test-provider", messages: [{ role: "user", content: "x".repeat(12001) }] }
+  }), oversized);
+  assert.equal(oversized.statusCode, 413);
+});
 test("rejects missing sessions and cross-origin requests", async () => {
   const unauthenticated = response();
   await handler(request("/api/ai/projects/project-1/generate", { token: null, body: { provider: "test", prompt: "hello" } }), unauthenticated);
