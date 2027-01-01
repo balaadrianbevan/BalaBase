@@ -197,7 +197,8 @@ export class BalaBaseClient {
           { method: "POST", body: { type: requiredText(type, "Event type"), payload } }
         );
       },
-      subscribe: (projectId, topic, options = {}) => this.#subscribeRealtime(projectId, topic, options)
+      subscribe: (projectId, topic, options = {}) => this.#subscribeRealtime(projectId, topic, options),
+      subscribeWithReconnect: (projectId, topic, options = {}) => this.#subscribeRealtimeWithReconnect(projectId, topic, options)
     });
   }
 
@@ -309,8 +310,13 @@ export class BalaBaseClient {
     const onEvent = options.onEvent ?? (() => {});
     const onError = options.onError ?? (() => {});
     const externalSignal = options.signal;
+    const lastEventId = options.lastEventId ?? null;
     if (typeof onEvent !== "function" || typeof onError !== "function") {
       throw new TypeError("Realtime event and error handlers must be functions.");
+    }
+    if (lastEventId !== null &&
+        (typeof lastEventId !== "string" || !/^[0-9a-f-]{36}$/i.test(lastEventId))) {
+      throw new TypeError("Realtime lastEventId must be a valid UUID event ID.");
     }
     if (externalSignal && typeof externalSignal.addEventListener !== "function") {
       throw new TypeError("Realtime signal must be an AbortSignal.");
@@ -330,7 +336,8 @@ export class BalaBaseClient {
         method: "GET",
         headers: new Headers({
           Authorization: `Bearer ${this.apiKey}`,
-          Accept: "text/event-stream"
+          Accept: "text/event-stream",
+          ...(lastEventId ? { "Last-Event-ID": lastEventId } : {})
         }),
         signal: controller.signal
       });
@@ -417,6 +424,125 @@ export class BalaBaseClient {
     })();
     return Object.freeze({
       close: () => controller.abort(),
+      done
+    });
+  }
+
+  async #subscribeRealtimeWithReconnect(projectId, topic, options = {}) {
+    const {
+      maxAttempts = 10,
+      initialDelayMs = 500,
+      maxDelayMs = 10000,
+      onReconnect = () => {},
+      onEvent = () => {},
+      onError = () => {},
+      signal: externalSignal,
+      lastEventId: initialEventId = null
+    } = options;
+    if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 0 || maxAttempts > 50 ||
+        !Number.isSafeInteger(initialDelayMs) || initialDelayMs < 100 || initialDelayMs > 30000 ||
+        !Number.isSafeInteger(maxDelayMs) || maxDelayMs < initialDelayMs || maxDelayMs > 60000) {
+      throw new TypeError("Realtime reconnect limits are invalid.");
+    }
+    if (typeof onReconnect !== "function" || typeof onEvent !== "function" || typeof onError !== "function") {
+      throw new TypeError("Realtime reconnect callbacks must be functions.");
+    }
+    const controller = new AbortController();
+    const abortExternal = () => controller.abort(externalSignal?.reason);
+    if (externalSignal && typeof externalSignal.addEventListener !== "function") {
+      throw new TypeError("Realtime signal must be an AbortSignal.");
+    }
+    if (externalSignal?.aborted) {
+      throw new BalaBaseApiError("The BalaBase realtime subscription was cancelled.", {
+        code: "REQUEST_ABORTED"
+      });
+    }
+    externalSignal?.addEventListener("abort", abortExternal, { once: true });
+    let lastEventId = initialEventId;
+    let activeStream;
+    let closed = false;
+    const openStream = () => this.#subscribeRealtime(projectId, topic, {
+      ...options,
+      signal: controller.signal,
+      lastEventId,
+      onEvent(event) {
+        if (typeof event?.id === "string" && /^[0-9a-f-]{36}$/i.test(event.id)) {
+          lastEventId = event.id;
+        }
+        onEvent(event);
+      },
+      onError
+    });
+    try {
+      activeStream = await openStream();
+    } catch (error) {
+      externalSignal?.removeEventListener("abort", abortExternal);
+      throw error;
+    }
+    const wait = ms => new Promise((resolve, reject) => {
+      if (controller.signal.aborted) { resolve(); return; }
+      const timer = setTimeout(() => {
+        controller.signal.removeEventListener("abort", abort);
+        resolve();
+      }, ms);
+      const abort = () => {
+        clearTimeout(timer);
+        controller.signal.removeEventListener("abort", abort);
+        resolve();
+      };
+      controller.signal.addEventListener("abort", abort, { once: true });
+    });
+    const done = (async () => {
+      let attempts = 0;
+      try {
+        while (!controller.signal.aborted) {
+          await activeStream.done;
+          if (controller.signal.aborted) break;
+          if (attempts >= maxAttempts) {
+            throw new BalaBaseApiError("Realtime stream ended after the configured reconnect limit.", {
+              code: "REALTIME_RECONNECT_EXHAUSTED"
+            });
+          }
+          let connected = false;
+          let lastError = null;
+          while (!connected && attempts < maxAttempts && !controller.signal.aborted) {
+            attempts++;
+            const delay = Math.min(maxDelayMs, initialDelayMs * (2 ** Math.min(attempts - 1, 10)));
+            await wait(delay);
+            if (controller.signal.aborted) break;
+            try {
+              activeStream = await openStream();
+              connected = true;
+              try { onReconnect(Object.freeze({ attempt: attempts, lastEventId })); }
+              catch (error) { try { onError(error); } catch {} }
+            } catch (error) {
+              lastError = error;
+              try { onError(error); } catch {}
+              const retryable = error?.code === "REALTIME_NETWORK_ERROR" ||
+                error?.status === 408 || error?.status === 425 || error?.status === 429 ||
+                (Number.isInteger(error?.status) && error.status >= 500);
+              if (!retryable) throw error;
+            }
+          }
+          if (controller.signal.aborted) break;
+          if (!connected) {
+            if (lastError) throw lastError;
+            throw new BalaBaseApiError("Realtime stream could not reconnect.", {
+              code: "REALTIME_RECONNECT_EXHAUSTED"
+            });
+          }
+        }
+      } finally {
+        closed = true;
+        externalSignal?.removeEventListener("abort", abortExternal);
+      }
+    })();
+    return Object.freeze({
+      close: () => {
+        if (closed || controller.signal.aborted) return false;
+        controller.abort();
+        return true;
+      },
       done
     });
   }

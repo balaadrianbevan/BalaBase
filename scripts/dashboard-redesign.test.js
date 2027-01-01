@@ -231,3 +231,31 @@ test("Functions workspace exposes only trusted tasks and renders inspectable job
  assert.match(section,/durable SQLite leases/);
  assert.doesNotMatch(section,/value="example\.process"/);
 });
+
+test("Monitoring displays measured realtime retention and trusted worker counters", () => {
+ assert.match(html,/retainedEvents/);
+ assert.match(html,/publishedEvents/);
+ assert.match(html,/activeSubscribers/);
+ assert.match(html,/compute\?\.worker\?\.succeeded/);
+ assert.match(html,/compute\?\.worker\?\.failed/);
+ assert.match(html,/Trusted platform tasks only/);
+});
+
+
+test("Monitoring displays measured request volume, errors and latency aggregates", () => {
+ assert.match(html,/requestsTotal/);
+ assert.match(html,/serverErrorsTotal/);
+ assert.match(html,/clientErrorsTotal/);
+ assert.match(html,/averageDurationMs/);
+ assert.match(html,/maxDurationMs/);
+ assert.match(html,/No synthetic traffic or estimated capacity is shown/);
+});
+
+
+test("Monitoring displays database transaction, storage connection and backup evidence", () => {
+ assert.match(html,/transactions\?\.committed/);
+ assert.match(html,/transactions\?\.failed/);
+ assert.match(html,/quotaConnected/);
+ assert.match(html,/fileSnapshotBytes/);
+ assert.match(html,/remoteStorageVerified/);
+});

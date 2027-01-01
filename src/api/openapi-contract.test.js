@@ -60,3 +60,12 @@ test("documents project-scoped individual function job inspection", () => {
   assert.equal(operation.parameters.length, 2);
   assert.ok(operation.responses["404"]);
 });
+
+test("documents the realtime Last-Event-ID replay cursor", () => {
+  const operation = spec.paths["/realtime/projects/{projectId}/events"].get;
+  const cursor = operation.parameters.find(parameter => parameter.name === "Last-Event-ID");
+  assert.equal(cursor.in, "header");
+  assert.equal(cursor.required, false);
+  assert.equal(cursor.schema.format, "uuid");
+  assert.equal(operation["x-required-scope"], "realtime:subscribe");
+});

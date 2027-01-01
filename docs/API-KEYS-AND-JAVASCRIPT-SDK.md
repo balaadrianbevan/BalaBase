@@ -115,8 +115,13 @@ Realtime publishing and SSE subscription are also available:
 ```js
 await client.realtime.publish("PROJECT_ID", "updates", { changed: true });
 
+let lastEventId = null;
 const stream = await client.realtime.subscribe("PROJECT_ID", "updates", {
-  onEvent: event => console.log(event.data)
+  lastEventId, // resume after the last event ID saved by your application
+  onEvent: event => {
+    lastEventId = event.id;
+    console.log(event.data);
+  }
 });
 
 // Call when the application no longer needs the stream.
@@ -130,9 +135,37 @@ await stream.done;
 
 - `GET /api/realtime/projects/{projectId}/events?topic={topic}` opens an authenticated Server-Sent Events stream.
 - `POST /api/realtime/projects/{projectId}/events?topic={topic}` publishes a JSON event using `type` and `payload`.
+- A subscriber can send the `Last-Event-ID` header to replay up to the most recent 500 retained events after that cursor. The SDK accepts a saved UUID cursor as `lastEventId`; save each received `event.id` if the application needs to resume after reconnecting.
+- Event history is persisted in the instance's SQLite event store and is bounded by its retention policy. Live fan-out is in-process only: multiple Render instances do not share subscribers or deliver events across hosts. Replay is best-effort within retained history, not an exactly-once delivery guarantee.
 
-Session-based subscriptions and publishes use the trusted project authorization policy. Bearer keys require `realtime:subscribe` or `realtime:publish`. The current broker is bounded, in-process and non-durable; it does not promise multi-host fan-out, replay or durable delivery.
+Session-based subscriptions and publishes use the trusted project authorization policy. Bearer keys require `realtime:subscribe` or `realtime:publish`. The current broker is bounded and in-process. Event history is persisted per instance for bounded SSE replay, but is not shared across hosts and does not provide exactly-once delivery.
 
 ## Current limitations
 
 The JavaScript SDK and API contracts are under active development. OpenAPI publication, generated SDKs, compatibility guarantees, remote storage, and a shared multi-instance realtime transport remain unfinished. Do not treat this draft as a production service-level guarantee.
+
+
+### Automatic realtime reconnection
+
+For applications that should reconnect after a stream closes, use the opt-in reconnecting subscription. The SDK resumes from the most recently delivered event ID, retries network errors and transient HTTP failures with bounded exponential backoff, and stops on authorization or other non-retryable client errors.
+
+```js
+const controller = new AbortController();
+const stream = await client.realtime.subscribeWithReconnect("PROJECT_ID", "updates", {
+  signal: controller.signal,
+  maxAttempts: 10,
+  initialDelayMs: 500,
+  maxDelayMs: 10000,
+  onEvent: event => renderUpdate(event.data),
+  onReconnect: ({ attempt, lastEventId }) => {
+    console.info("Realtime reconnected", { attempt, lastEventId });
+  },
+  onError: error => reportRealtimeError(error)
+});
+
+// Stop retries and close the active stream.
+controller.abort();
+await stream.done;
+```
+
+Reconnection is opt-in. The retry count and delay are bounded; the SDK does not silently clear an expired replay cursor or claim exactly-once delivery. Applications should treat replay as at-least-once and make event handlers idempotent.
