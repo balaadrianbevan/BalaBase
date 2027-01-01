@@ -13,10 +13,11 @@ const MAX_TOTAL = 100000;
 const MAX_CONVERSATIONS = 100;
 
 export class AiConversationStoreError extends Error {
-  constructor(message, code = "AI_CONVERSATION_STORE_ERROR") {
+  constructor(message, code = "AI_CONVERSATION_STORE_ERROR", status = 400) {
     super(message);
     this.name = "AiConversationStoreError";
     this.code = code;
+    this.status = status;
   }
 }
 
