@@ -64,15 +64,37 @@ jobs:
           fi
           echo "Manual candidate SHA is verified against the approved branch head."
 
+      - name: Skip superseded staging candidates
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            current_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')"
+            if [ "$EVENT_SHA" != "$current_sha" ]; then
+              echo "run_e2e=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Skipping superseded staging candidate $EVENT_SHA; current main is $current_sha."
+            else
+              echo "run_e2e=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "run_e2e=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Test and validate trusted staging harness
+        if: steps.candidate.outputs.run_e2e == 'true'
         run: node --test scripts/authenticated-staging-e2e.test.js scripts/staging-health-diagnostics.test.js && node --check scripts/deployment-smoke-check.js && node --check scripts/authenticated-staging-e2e.js && node --check scripts/staging-health-diagnostics.js
 
       - name: Run authenticated staging journey against exact deployed candidate
+        if: steps.candidate.outputs.run_e2e == 'true'
         env:
           BALABASE_E2E_BASE_URL: https://balabase-staging.onrender.com
           BALABASE_E2E_ORIGIN: https://balabase-staging.onrender.com
