@@ -6,10 +6,6 @@
 export const POSTGRES_PLATFORM_SNAPSHOT_TABLES = Object.freeze({
   database_collections: ["id","user_id","project_id","name","description","fields_json","schema_version","database_version","created_at","updated_at"],
   database_records: ["id","collection_id","user_id","project_id","data_json","created_at","updated_at"],
-  users: ["id","email","normalized_email","password_hash","status","email_verified_at","created_at","updated_at"],
-  sessions: ["token_hash","user_id","created_at","expires_at"],
-  projects: ["id","name","owner_user_id","created_at","updated_at"],
-  project_members: ["project_id","user_id","role","created_at"],
   stored_files: ["id","owner_id","project_id","original_name","stored_name","content_type","size","created_at"],
   project_file_quotas: ["owner_id","project_id","max_bytes","max_files","updated_at"],
   project_file_usage: ["owner_id","project_id","used_bytes","used_files","reserved_bytes","reserved_files","updated_at"],
