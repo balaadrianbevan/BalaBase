@@ -7,27 +7,51 @@ import { Script } from "node:vm";
 const dashboardPath = fileURLToPath(new URL("../../index.html", import.meta.url));
 const html = await readFile(dashboardPath, "utf8");
 
-test("AI Studio loads projects through the authenticated BalaBase API", () => {
+test("BalaAI Studio is a dedicated conversational chat workspace", () => {
   assert.match(html, /async function renderAiStudio\(\)/);
+  assert.match(html, /BalaAI Chat/);
+  assert.match(html, /bb-chat-workspace/);
+  assert.match(html, /id="bbChatMessages"/);
+  assert.match(html, /id="bbChatForm"/);
+  assert.match(html, /id="bbChatInput"/);
+});
+
+test("BalaAI chat supports project-authorized multi-turn generation", () => {
   assert.match(html, /apiRequest\("\/api\/projects"\)/);
-  assert.match(html, /project\.id/);
-  assert.match(html, /project\.name/);
-});
-
-test("AI Studio sends generation requests through the project-authorized BalaBase endpoint", () => {
   assert.match(html, /api\/ai\/projects\//);
-  assert.match(html, /provider:"openai-compatible"/);
-  assert.match(html, /apiRequest\("\/api\/ai\/projects\/"\+encodeURIComponent\(projectId\)\+"\/generate"/);
-  assert.match(html, /body\.model=model/);
+  assert.match(html, /provider:"openai-compatible",messages:requestMessages\(chat\)/);
+  assert.match(html, /role:"system"/);
+  assert.match(html, /role:item\.role,content:item\.text/);
+  assert.match(html, /project whose permissions and daily usage allowance/);
 });
 
-test("AI Studio never asks the browser user to supply provider credentials", () => {
-  assert.match(html, /Provider credentials stay on the server/);
+test("BalaAI chat provides local conversation history and controls", () => {
+  assert.match(html, /balabase-ai-chats:/);
+  assert.match(html, /localStorage\.setItem\(storageKey/);
+  assert.match(html, /id="bbNewChat"/);
+  assert.match(html, /id="bbChatSearch"/);
+  assert.match(html, /Type rename or delete/);
+  assert.match(html, /Delete this conversation from this browser/);
+  assert.match(html, /saved in this browser on this device/);
+});
+
+test("BalaAI chat safely renders message text and keeps provider credentials server-side", () => {
+  assert.match(html, /content\.textContent=text/);
+  assert.match(html, /Provider credentials remain server-side/);
   assert.doesNotMatch(html, /id=["'](?:apiKey|providerApiKey)["']/i);
 });
 
-test("AI Studio safely renders generated text as text rather than HTML", () => {
-  assert.match(html, /aiResultText["']\)\.textContent=result\.text/);
+test("BalaAI chat supports keyboard send, suggested prompts and copy controls", () => {
+  assert.match(html, /event\.key==="Enter"&&!event\.shiftKey/);
+  assert.match(html, /form\.requestSubmit\(\)/);
+  assert.match(html, /data-chat-prompt/);
+  assert.match(html, /navigator\.clipboard\.writeText\(text\)/);
+});
+
+test("AI chat workspace is responsive on mobile and tablet", () => {
+  assert.match(html, /\.bb-chat-workspace\{grid-template-columns:260px/);
+  assert.match(html, /@media\(max-width:850px\)/);
+  assert.match(html, /@media\(max-width:650px\)/);
 });
 
 test("dashboard module script remains valid JavaScript", () => {
@@ -37,13 +61,4 @@ test("dashboard module script remains valid JavaScript", () => {
   assert.notEqual(start, -1, "dashboard module script exists");
   assert.notEqual(end, -1, "dashboard module script closes");
   assert.doesNotThrow(() => new Script(html.slice(start + opening.length, end)));
-});
-
-test("AI Studio displays project daily request and character usage from the protected API", () => {
-  assert.match(html, /api\/ai\/projects\/"\+encodeURIComponent\(projectId\)\+"\/usage/);
-  assert.match(html, /Today's project usage/);
-  assert.match(html, /usage\.dailyLimit/);
-  assert.match(html, /usage\.inputChars/);
-  assert.match(html, /usage\.outputChars/);
-  assert.match(html, /await loadAiUsage\(projectId\)/);
 });
