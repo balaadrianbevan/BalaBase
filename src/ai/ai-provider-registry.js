@@ -68,7 +68,11 @@ export class AiProviderRegistry {
     if (!entry) {
       throw new AiProviderRegistryError("AI provider is unavailable.", "AI_PROVIDER_UNAVAILABLE");
     }
-    this.#providers.set(name, Object.freeze({ adapter: entry.adapter, enabled }));
+    this.#providers.set(name, Object.freeze({
+      adapter: entry.adapter,
+      enabled,
+      registration: entry.registration
+    }));
   }
 
   list() {
