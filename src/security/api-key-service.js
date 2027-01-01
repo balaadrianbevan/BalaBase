@@ -93,6 +93,45 @@ export class BalaBaseApiKeyService {
     return this.store.listForProject(projectId);
   }
 
+  async rotate({ securityContext, projectId, keyId }) {
+    await this.requireOwner(securityContext, projectId);
+    if (typeof this.store.rotate !== "function") {
+      throw new ApiKeyServiceError("Atomic API key rotation is unavailable.", "API_KEY_ROTATION_UNAVAILABLE", 503);
+    }
+    const current = this.store.getById(keyId, projectId);
+    if (!current || current.revoked_at !== null ||
+        (current.expires_at !== null && current.expires_at <= Date.now())) {
+      throw new ApiKeyServiceError("Active API key not found.", "API_KEY_NOT_FOUND", 404);
+    }
+    let scopes;
+    try { scopes = JSON.parse(current.scopes_json); } catch {
+      throw new ApiKeyServiceError("API key permissions are invalid.", "INVALID_API_KEY_SCOPES", 409);
+    }
+    if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > ALLOWED_SCOPES.size ||
+        new Set(scopes).size !== scopes.length || scopes.some(scope => !ALLOWED_SCOPES.has(scope))) {
+      throw new ApiKeyServiceError("API key permissions are invalid.", "INVALID_API_KEY_SCOPES", 409);
+    }
+    const now = Date.now();
+    const token = "bb_live_" + randomBytes(32).toString("base64url");
+    const tokenPrefix = token.slice(0, 16);
+    const record = this.store.rotate({
+      oldKeyId: keyId, projectId, now,
+      record: {
+        id: randomUUID(), projectId, name: current.name,
+        tokenPrefix, tokenHash: hashToken(token), scopes,
+        createdAt: now, expiresAt: current.expires_at ?? null
+      }
+    });
+    if (!record) {
+      throw new ApiKeyServiceError("API key was already revoked or expired. Refresh the key list.", "API_KEY_NOT_ACTIVE", 409);
+    }
+    return {
+      key: { id: record.id, projectId, name: record.name, tokenPrefix, scopes,
+        createdAt: now, expiresAt: current.expires_at ?? null },
+      token, rotatedKeyId: keyId
+    };
+  }
+
   async revoke({ securityContext, projectId, keyId }) {
     await this.requireOwner(securityContext, projectId);
     const revoked = this.store.revoke(keyId, projectId);
