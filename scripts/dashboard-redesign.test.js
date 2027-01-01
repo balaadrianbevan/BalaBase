@@ -43,3 +43,18 @@ test("reference-faithful dashboard defines compact mobile and tablet layouts",()
  assert.match(html,/@media\(max-width:390px\)/);
  assert.match(html,/grid-template-columns:1fr/);
 });
+
+test("overview displays no invented operational status or unmeasured figures",()=>{
+ const overview=html.slice(html.indexOf("function renderOverview()"),html.indexOf("async function renderAiStudio()"));
+ assert.doesNotMatch(overview,/Independent backend|<i><\\/i>|Authentication <b>Available|Projects <b>Available|Database <b>Available/);
+ assert.match(overview,/Measured, not guessed/);
+ assert.match(overview,/verified health checks or measured telemetry/);
+ assert.match(overview,/No estimated figures/);
+});
+test("dashboard applies shared typography, spacing, control and focus tokens",()=>{
+ assert.match(html,/--bb-space-1:4px/);
+ assert.match(html,/--bb-radius-control:10px/);
+ assert.match(html,/--bb-focus:0 0 0 3px/);
+ assert.match(html,/button:focus-visible,input:focus-visible/);
+ assert.match(html,/\.primary,\.secondary,\.menu-button,\.nav-button/);
+});
