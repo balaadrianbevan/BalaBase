@@ -466,6 +466,32 @@ body{font-size:calc(14px * var(--bb-font-scale))}
 }
 @media(prefers-reduced-motion:reduce){#sidebar,#sidebarBackdrop{transition:none}}
 
+
+/* Rich workspace overview: practical next steps and real account context. */
+.bb-overview-heading{display:flex;align-items:end;justify-content:space-between;gap:12px;margin:20px 0 11px}
+.bb-overview-heading h2{margin:0;font-size:16px;letter-spacing:-.02em}
+.bb-overview-heading p{margin:4px 0 0;color:#91a0b4;font-size:11px}
+.bb-quickstart{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 18px}
+.bb-quickstart button{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:center;min-width:0;padding:13px;text-align:left;border:1px solid #2a3d53;border-radius:10px;background:#0f1c2c;color:#edf2f8;transition:border-color .16s,background .16s}
+.bb-quickstart button:hover{border-color:#b18e4e;background:#142338}
+.bb-quickstart-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;background:#202b39;color:#d5b56d;font-size:17px}
+.bb-quickstart strong,.bb-quickstart small{display:block}
+.bb-quickstart strong{font-size:11px}
+.bb-quickstart small{margin-top:4px;color:#91a0b4;font-size:10px;line-height:1.4}
+.bb-account-overview{display:grid;grid-template-columns:minmax(180px,.8fr) repeat(3,minmax(0,1fr));gap:0;margin-top:16px;border:1px solid #2a3d53;border-radius:11px;background:#0f1c2c;overflow:hidden}
+.bb-account-overview>div{min-width:0;padding:14px 16px;border-left:1px solid #26384d}
+.bb-account-overview>div:first-child{border-left:0}
+.bb-account-overview small{display:block;color:#8191a6;font-size:9px;letter-spacing:1px;text-transform:uppercase;margin-bottom:7px}
+.bb-account-overview strong{display:block;color:#e6edf6;font-size:11px;overflow-wrap:anywhere}
+.bb-account-overview .bb-account-heading{display:flex;flex-direction:column;justify-content:center;gap:5px}
+.bb-account-heading strong{font-size:13px}
+.bb-account-heading span{font-size:10px;color:#8fa1b7}
+.bb-workspace-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:20px 0 12px}
+.bb-workspace-label h2{font-size:16px;margin:0}
+.bb-workspace-label span{font-size:10px;color:#aebbd0;border:1px solid #2a3d53;border-radius:6px;padding:5px 8px}
+@media(max-width:900px){.bb-quickstart{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-account-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-account-overview>div:nth-child(3){border-left:0;border-top:1px solid #26384d}.bb-account-overview>div:nth-child(4){border-top:1px solid #26384d}}
+@media(max-width:480px){.bb-quickstart{grid-template-columns:1fr 1fr;gap:7px}.bb-quickstart button{grid-template-columns:28px minmax(0,1fr);padding:9px;gap:7px}.bb-quickstart-icon{width:28px;height:28px;font-size:14px}.bb-quickstart strong{font-size:10px}.bb-quickstart small{font-size:9px}.bb-account-overview{grid-template-columns:1fr 1fr}.bb-account-overview>div{padding:11px}.bb-overview-heading{align-items:flex-start;flex-direction:column}}
+
 </style>
 </head>
 <body>
@@ -560,13 +586,29 @@ function renderOverview(){
  pageContent.innerHTML=`
  <section class="bb-cosmic-hero bb-reference-hero">
   <div class="bb-hero-art" aria-hidden="true"><div class="bb-starfield"></div><div class="bb-planet"><div class="bb-planet-grid"></div></div><div class="bb-gateway"><span class="bb-gateway-light"></span><span class="bb-gateway-door"></span><span class="bb-gateway-steps"></span></div></div>
-  <div class="bb-hero-copy"><h1>HALAL ABBA ALUAH YAHUAH ALAHIYM.</h1><p class="bb-hero-welcome">Welcome back, ${escapeHTML(user.name||user.email||"Bala")}!</p><div class="bb-motto-pill">✦ &nbsp; Build With Wisdom &nbsp; ✦</div></div>
+  <div class="bb-hero-copy"><h1>HALAL ABBA ALUAH YAHUAH ALAHIYM.</h1><p class="bb-hero-welcome">Welcome back, ${escapeHTML(user.name||user.email||"Bala")}!</p><div class="bb-motto-pill">✦ &nbsp; Build With Wisdom &nbsp; ✦</div><div class="bb-hero-actions"><button class="primary" type="button" data-home-page="projects">Create a project</button><button class="secondary" type="button" data-home-page="ai-guide">Explore AI Navigator</button></div></div>
+ </section>
+ <section aria-labelledby="bb-quickstart-title">
+  <div class="bb-overview-heading"><div><h2 id="bb-quickstart-title">Developer quick start</h2><p>Practical next steps to build your first application.</p></div></div>
+  <div class="bb-quickstart">
+   <button type="button" data-home-page="projects"><span class="bb-quickstart-icon">◇</span><span><strong>Create a project</strong><small>Start a new application workspace.</small></span></button>
+   <button type="button" data-home-page="database"><span class="bb-quickstart-icon">▤</span><span><strong>Set up your data</strong><small>Explore database tools and data access.</small></span></button>
+   <button type="button" data-home-page="users"><span class="bb-quickstart-icon">⬡</span><span><strong>Configure identity</strong><small>Review account and authentication tools.</small></span></button>
+   <button type="button" data-home-page="apis"><span class="bb-quickstart-icon">⌘</span><span><strong>Connect with APIs</strong><small>Manage project keys and permissions.</small></span></button>
+  </div>
  </section>
  <section class="bb-reference-grid"><div class="bb-reference-services">
+  <div class="bb-workspace-label"><h2>Platform workspaces</h2><span>8 platform areas</span></div>
   <div class="bb-service-grid bb-reference-services-grid">${cards.map(item=>`<button class="bb-service-card ${item[4]}" type="button" data-home-page="${item[0]}"><span class="bb-service-icon">${item[1]}</span><span class="bb-service-title">${item[2]}</span><span class="bb-service-description">${item[3]}</span><span class="bb-service-foot">Open workspace <b>→</b></span></button>`).join("")}</div>
   <div class="bb-reference-lower"><button class="bb-lower-card" data-home-page="storage"><span class="bb-lower-icon">▱</span><span><strong>File Storage</strong><small>Store and manage your files securely.</small></span><b>Manage Storage →</b></button><button class="bb-lower-card" data-home-page="apis"><span class="bb-lower-icon">⚙</span><span><strong>API Management</strong><small>Create and manage your APIs.</small></span><b>Manage APIs →</b></button></div>
  </div>
  <aside class="bb-reference-rail"><section class="bb-assistant-card bb-reference-assistant"><div class="bb-assistant-head"><span>✦</span><strong>BalaAI Assistant</strong><em>Assistant</em></div><p>Ask me anything about BalaBase…</p><div class="bb-assistant-prompts"><button data-home-page="projects">⌕ &nbsp; How to create a project?</button><button data-home-page="database">▤ &nbsp; How to use the database?</button><button data-home-page="settings">⚙ &nbsp; Settings and preferences?</button><button data-home-page="ai-guide">✧ &nbsp; Get started guide</button></div><button class="bb-assistant-open" data-home-page="ai-guide">Open BalaAI Navigator →</button><small class="bb-assistant-note">Assistant availability depends on configured AI services.</small></section><section class="bb-status-card bb-truth-panel"><span class="bb-eyebrow">SERVICE VISIBILITY</span><h3>Measured, not guessed.</h3><p>Live service status and usage metrics will appear here only when supplied by verified health checks or measured telemetry. No estimated figures or decorative operational indicators are shown.</p><p>AI inference: Provider configuration required. Hosting: Under development. Realtime delivery: Instance-bound delivery.</p></section></aside></section>
+ <section class="bb-account-overview" aria-label="Your account overview">
+  <div class="bb-account-heading"><strong>Your account</strong><span>Signed-in account details</span></div>
+  <div><small>Account email</small><strong>${escapeHTML(user.email||user.phone||"Not available")}</strong></div>
+  <div><small>Account ID</small><strong>${escapeHTML(user.id||user.userId||"Not available")}</strong></div>
+  <div><small>Account created</small><strong>${escapeHTML(formatDate(user.createdAt||user.created_at))}</strong></div>
+ </section>
  <div class="bb-reference-bottom"><span>© BALABASE</span><span>FOR THE GLORY OF YAHUAH.</span><span>Version: 1.0.0</span></div>
  `;
  pageContent.querySelectorAll("[data-home-page]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.homePage)));
