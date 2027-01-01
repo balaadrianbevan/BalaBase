@@ -353,6 +353,55 @@ test("prunes local and remote snapshots only when they are not retained", async 
 });
 
 
+test("remote retention consumes complete paginated Tigris listings before deleting expired snapshots", async () => {
+  const f = fixture();
+  const storage = remoteStorage();
+  try {
+    const retained = await f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.databaseBackupSha256,
+      snapshotId: randomUUID()
+    });
+    await f.service.uploadSnapshot({ objectStorage: storage, directoryPath: retained.directoryPath });
+    const expired = await f.service.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.databaseBackupSha256,
+      snapshotId: randomUUID()
+    });
+    await f.service.uploadSnapshot({ objectStorage: storage, directoryPath: expired.directoryPath });
+    let allPagesRead = false;
+    storage.listObjects = async () => ({
+      objects: [],
+      isTruncated: true,
+      nextContinuationToken: "page-2"
+    });
+    storage.listAllObjects = async ({ prefix, maxObjects }) => {
+      assert.equal(prefix, "file-snapshots");
+      assert.equal(maxObjects, 10000);
+      allPagesRead = true;
+      return [...storage.objects.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, body]) => ({ key, size: body.length }));
+    };
+    const result = await f.service.pruneRemoteSnapshots({
+      objectStorage: storage,
+      retainedSnapshotIds: [retained.snapshotId]
+    });
+    assert.equal(allPagesRead, true);
+    assert.ok(result.removed >= 2);
+    assert.equal((await f.service.verifyRemoteSnapshot({
+      objectStorage: storage,
+      snapshotId: retained.snapshotId
+    })).valid, true);
+    await assert.rejects(
+      () => f.service.verifyRemoteSnapshot({ objectStorage: storage, snapshotId: expired.snapshotId }),
+      /not found|missing/i
+    );
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
 test("rejects remote file manifests with non-string or invalid creation timestamps", async () => {
   const f = fixture();
   const objectStorage = remoteStorage();
