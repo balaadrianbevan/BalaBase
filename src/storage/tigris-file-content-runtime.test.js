@@ -1,0 +1,111 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BalaBaseFileStorage } from "./file-storage.js";
+import { createTigrisFileContentRuntime } from "./tigris-file-content-runtime.js";
+
+const env = {
+  BALABASE_FILE_STORAGE_PROVIDER: "tigris",
+  BALABASE_TIGRIS_ENDPOINT: "https://t3.storage.dev",
+  BALABASE_TIGRIS_BUCKET: "balabase-phase1-backups",
+  BALABASE_TIGRIS_ACCESS_KEY_ID: "test-access-key",
+  BALABASE_TIGRIS_SECRET_ACCESS_KEY: "test-secret-key"
+};
+
+function memoryAdapter() {
+  const objects = new Map();
+  return {
+    objects,
+    async putObject({ key, body, ifAbsent }) {
+      if (ifAbsent && objects.has(key)) throw Object.assign(new Error("exists"), { code: "OBJECT_ALREADY_EXISTS" });
+      objects.set(key, Buffer.from(body));
+      return { key, size: body.length };
+    },
+    async getObject({ key }) {
+      return objects.has(key) ? { key, body: Buffer.from(objects.get(key)) } : null;
+    },
+    async deleteObject({ key }) { const deleted = objects.delete(key); return { key, deleted }; },
+    async checkConnection() { return { connected: true }; }
+  };
+}
+
+test("keeps local filesystem as the default and requires complete configuration for remote mode", () => {
+  const local = createTigrisFileContentRuntime({ env: {} });
+  assert.equal(local.provider, "local-filesystem");
+  assert.equal(local.contentStore, null);
+  assert.throws(() => createTigrisFileContentRuntime({
+    env: { BALABASE_FILE_STORAGE_PROVIDER: "tigris" }
+  }), /BALABASE_TIGRIS_ENDPOINT is required/);
+  assert.throws(() => createTigrisFileContentRuntime({
+    env: { ...env, BALABASE_TIGRIS_ENDPOINT: "http://insecure.example" }
+  }), /clean HTTPS URL/);
+  assert.throws(() => createTigrisFileContentRuntime({
+    env: { ...env, BALABASE_FILE_STORAGE_PROVIDER: "unknown" }
+  }), /must be local, tigris/);
+});
+
+test("maps remote object operations into BalaBase file storage and verifies remote bytes on download", async () => {
+  const root = mkdtempSync(join(tmpdir(), "balabase-tigris-file-content-"));
+  const adapter = memoryAdapter();
+  let adapterOptions;
+  const runtime = createTigrisFileContentRuntime({
+    env,
+    adapterFactory(options) { adapterOptions = options; return adapter; }
+  });
+  const storage = new BalaBaseFileStorage({
+    databasePath: join(root, "files.sqlite"),
+    storagePath: join(root, "local-mirror"),
+    contentStore: runtime.contentStore
+  });
+  try {
+    assert.equal(runtime.provider, "tigris");
+    assert.equal(adapterOptions.bucket, env.BALABASE_TIGRIS_BUCKET);
+    assert.equal(adapterOptions.prefix, "balabase/file-objects");
+    const bytes = Buffer.from("authoritative remote file bytes");
+    const uploaded = await storage.upload({
+      ownerId: "owner-1", projectId: "project-1", filename: "remote.txt",
+      contentType: "text/plain", data: bytes
+    });
+    assert.equal(adapter.objects.size, 1);
+    const storedName = storage.database.prepare("SELECT stored_name FROM stored_files WHERE id = ?").get(uploaded.id).stored_name;
+    assert.ok(adapter.objects.has(storedName));
+    writeFileSync(storage.getStoredPath(storedName), Buffer.from("incorrect local mirror"));
+    const downloaded = await storage.download("owner-1", "project-1", uploaded.id);
+    assert.deepEqual(downloaded.data, bytes);
+    assert.deepEqual(await storage.checkConnection().then(result => result.content), {
+      connected: true, provider: "tigris", bucket: env.BALABASE_TIGRIS_BUCKET
+    });
+    assert.equal((await storage.deleteFile("owner-1", "project-1", uploaded.id)).success, true);
+    assert.equal(adapter.objects.size, 0);
+  } finally {
+    storage.close();
+    await runtime.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("fails file downloads closed when remote object content is missing", async () => {
+  const root = mkdtempSync(join(tmpdir(), "balabase-tigris-file-content-missing-"));
+  const adapter = memoryAdapter();
+  const runtime = createTigrisFileContentRuntime({ env, adapterFactory: () => adapter });
+  const storage = new BalaBaseFileStorage({
+    databasePath: join(root, "files.sqlite"),
+    storagePath: join(root, "local-mirror"),
+    contentStore: runtime.contentStore
+  });
+  try {
+    const uploaded = await storage.upload({
+      ownerId: "owner-1", projectId: "project-1", filename: "remote.txt",
+      contentType: "text/plain", data: Buffer.from("remote")
+    });
+    const storedName = storage.database.prepare("SELECT stored_name FROM stored_files WHERE id = ?").get(uploaded.id).stored_name;
+    adapter.objects.delete(storedName);
+    await assert.rejects(() => storage.download("owner-1", "project-1", uploaded.id), error => error.code === "FILE_CONTENT_NOT_FOUND");
+  } finally {
+    storage.close();
+    await runtime.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
