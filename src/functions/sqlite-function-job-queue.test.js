@@ -116,3 +116,26 @@ test("retains queued jobs across a database connection restart", () => {
     rmSync(f.directory, { recursive: true, force: true });
   }
 });
+
+
+test("worker claims only explicitly registered function names", () => {
+  const f = fixture();
+  try {
+    const customer = f.queue.enqueue({ projectId: f.project.id, functionName: "customer.custom", now: 1000 });
+    const platform = f.queue.enqueue({ projectId: f.project.id, functionName: "platform.health-check", now: 1001 });
+    assert.equal(f.queue.claim({ workerId: "trusted-worker", now: 1002, leaseMs: 5000, functionNames: [] }), null);
+    assert.equal(f.queue.get(customer.id).status, "queued");
+    const claimed = f.queue.claim({
+      workerId: "trusted-worker", now: 1002, leaseMs: 5000,
+      functionNames: ["platform.health-check"]
+    });
+    assert.equal(claimed.id, platform.id);
+    assert.equal(f.queue.get(customer.id).status, "queued");
+    assert.throws(() => f.queue.claim({
+      workerId: "trusted-worker", now: 1002, leaseMs: 5000,
+      functionNames: ["bad name"]
+    }), { code: "INVALID_WORKER_FUNCTIONS" });
+  } finally {
+    f.queue.close(); f.projects.close(); rmSync(f.directory, { recursive: true, force: true });
+  }
+});
