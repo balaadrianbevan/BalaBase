@@ -6,6 +6,9 @@
  */
 
 const MAX_REALTIME_FRAME_CHARS = 1024 * 1024;
+const MAX_REALTIME_PAYLOAD_BYTES = 64 * 1024;
+const MAX_FILE_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_DATABASE_BATCH_OPERATIONS = 50;
 
 function requiredText(value, label) {
   if (typeof value !== "string" || !value.trim() || value.length > 256) {
@@ -79,21 +82,80 @@ export class BalaBaseClient {
         `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`,
         { method: "DELETE" }
       ),
-      batch: (projectId, operations, options = {}) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/transactions`,
-        { ...options, method: "POST", body: { operations } }
-      )
+      batch: (projectId, operations, options = {}) => {
+        if (!Array.isArray(operations) || operations.length < 1 || operations.length > MAX_DATABASE_BATCH_OPERATIONS) {
+          throw new TypeError("A database batch must contain between 1 and 50 operations.");
+        }
+        for (const operation of operations) {
+          if (!operation || typeof operation !== "object" || Array.isArray(operation) ||
+              !["create", "update", "delete"].includes(operation.type) ||
+              typeof operation.collectionId !== "string" || !operation.collectionId.trim()) {
+            throw new TypeError("A database batch contains an invalid operation.");
+          }
+          if (operation.type !== "create" && (typeof operation.recordId !== "string" || !operation.recordId.trim())) {
+            throw new TypeError("Database update and delete operations require a record ID.");
+          }
+          if (operation.type !== "delete" && (!operation.data || typeof operation.data !== "object" || Array.isArray(operation.data))) {
+            throw new TypeError("Database create and update operations require object data.");
+          }
+        }
+        return this.request(
+          `/api/database/projects/${encode(projectId, "Project ID")}/transactions`,
+          { ...options, method: "POST", body: { operations } }
+        );
+      }
     });
 
     this.ai = Object.freeze({
-      generate: (projectId, { provider, prompt, model = null }, options = {}) => this.request(
-        `/api/ai/projects/${encode(projectId, "Project ID")}/generate`,
-        { ...options, method: "POST", body: { provider, prompt, model } }
-      ),
+      generate: (projectId, request, options = {}) => {
+        if (!request || typeof request !== "object" || Array.isArray(request)) {
+          throw new TypeError("An AI generation request object is required.");
+        }
+        const hasPrompt = Object.prototype.hasOwnProperty.call(request, "prompt");
+        const hasMessages = Object.prototype.hasOwnProperty.call(request, "messages");
+        if (hasPrompt === hasMessages) throw new TypeError("Provide either prompt or messages, but not both.");
+        if (hasPrompt && (typeof request.prompt !== "string" || !request.prompt.trim() || request.prompt.length > 12000)) {
+          throw new TypeError("AI prompt must contain 1–12000 characters.");
+        }
+        if (hasMessages) {
+          if (!Array.isArray(request.messages) || request.messages.length < 1 || request.messages.length > 12) {
+            throw new TypeError("AI conversations must contain between 1 and 12 messages.");
+          }
+          let total = 0;
+          for (const message of request.messages) {
+            if (!message || typeof message !== "object" ||
+                !["system", "user", "assistant"].includes(message.role) ||
+                typeof message.content !== "string" || !message.content.trim()) {
+              throw new TypeError("AI conversation contains an invalid message.");
+            }
+            total += message.content.length;
+            if (total > 12000) throw new TypeError("AI conversation exceeds the 12000-character input limit.");
+          }
+        }
+        const body = {
+          ...(request.provider !== undefined ? { provider: request.provider } : {}),
+          ...(hasPrompt ? { prompt: request.prompt } : { messages: request.messages }),
+          ...(request.model !== undefined ? { model: request.model } : {})
+        };
+        return this.request(
+          `/api/ai/projects/${encode(projectId, "Project ID")}/generate`,
+          { ...options, method: "POST", body }
+        );
+      },
+      generateConversation: (projectId, messages, { provider, model, ...options } = {}) =>
+        this.ai.generate(projectId, { provider, model, messages }, options),
       getDailyUsage: (projectId, options = {}) => this.request(
         `/api/ai/projects/${encode(projectId, "Project ID")}/usage`,
         options
       )
+    });
+
+    this.health = Object.freeze({
+      getStatus: (options = {}) => this.request("/health", options),
+      getReadiness: async (options = {}) => {
+        const status = await this.request("/health", options);
+        return status.readiness;
+      }
     });
 
     this.storage = Object.freeze({
@@ -108,6 +170,14 @@ export class BalaBaseClient {
         if (!(typeof content === "string" || content instanceof ArrayBuffer ||
             ArrayBuffer.isView(content) || (typeof Blob !== "undefined" && content instanceof Blob))) {
           throw new TypeError("File content must be a string, Blob, ArrayBuffer, or typed array.");
+        }
+        const contentBytes = typeof content === "string"
+          ? new TextEncoder().encode(content).byteLength
+          : typeof Blob !== "undefined" && content instanceof Blob
+            ? content.size
+            : content.byteLength;
+        if (contentBytes > MAX_FILE_UPLOAD_BYTES) {
+          throw new TypeError("File content exceeds the 10 MiB BalaBase upload limit.");
         }
         return this.request(
           `/api/storage/projects/${encode(projectId, "Project ID")}/files`,
@@ -191,10 +261,16 @@ export class BalaBaseClient {
     this.realtime = Object.freeze({
       publish: (projectId, topic, payload, type = "message") => {
         const cleanTopic = requiredText(topic, "Realtime topic");
+        const cleanType = requiredText(type, "Event type");
         if (cleanTopic.length > 128) throw new TypeError("Realtime topic must be at most 128 characters.");
+        if (!/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(cleanType)) throw new TypeError("Realtime event type is invalid.");
+        let payloadBytes;
+        try { payloadBytes = new TextEncoder().encode(JSON.stringify(payload ?? null)).byteLength; }
+        catch { throw new TypeError("Realtime payload must be JSON serializable."); }
+        if (payloadBytes > MAX_REALTIME_PAYLOAD_BYTES) throw new TypeError("Realtime payload exceeds the 64 KiB event limit.");
         return this.request(
           `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`,
-          { method: "POST", body: { type: requiredText(type, "Event type"), payload } }
+          { method: "POST", body: { type: cleanType, payload } }
         );
       },
       subscribe: (projectId, topic, options = {}) => this.#subscribeRealtime(projectId, topic, options),
