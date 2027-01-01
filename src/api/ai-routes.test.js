@@ -249,3 +249,36 @@ test("rejects cross-origin API-key requests when an Origin header is present", a
   assert.equal(res.statusCode, 403);
   assert.equal(JSON.parse(res.body).code, "ORIGIN_NOT_ALLOWED");
 });
+
+
+test("allows same-origin session usage GET requests when browsers omit the Origin header", async () => {
+  const usageHandler = createAiRoutes({
+    allowedOrigins: ["https://balaadrianbevan.github.io", "https://balabase-staging.onrender.com"],
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess() { return { authorized: true }; } },
+    usageStore: { getUsage() { return { requests: 0, inputChars: 0, outputChars: 0 }; } },
+    service: { limits: { maxRequestsPerDay: 100 }, async generate() { return {}; } }
+  });
+  const req = request("/api/ai/projects/project-1/usage", { method: "GET" });
+  delete req.headers.origin;
+  const res = response();
+  await usageHandler(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).success, true);
+});
+
+test("still rejects untrusted Origin headers on read-only session usage requests", async () => {
+  const usageHandler = createAiRoutes({
+    allowedOrigins: ["https://balabase-staging.onrender.com"],
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess() { return { authorized: true }; } },
+    usageStore: { getUsage() { return { requests: 0, inputChars: 0, outputChars: 0 }; } },
+    service: { limits: { maxRequestsPerDay: 100 }, async generate() { return {}; } }
+  });
+  const res = response();
+  await usageHandler(request("/api/ai/projects/project-1/usage", {
+    method: "GET", origin: "https://attacker.example"
+  }), res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(JSON.parse(res.body).code, "ORIGIN_NOT_ALLOWED");
+});
