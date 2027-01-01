@@ -137,9 +137,14 @@ export async function handleRequest(request, env) {
       messages: body.messages,
       max_tokens: maxTokens,
       temperature: typeof body.temperature === "number" && body.temperature >= 0 && body.temperature <= 1
-        ? body.temperature : 0.3
+        ? body.temperature : 0.3,
+      chat_template_kwargs: { enable_thinking: false }
     });
-    const content = typeof result === "string" ? result : result?.response;
+    const content = typeof result === "string"
+      ? result
+      : (typeof result?.response === "string"
+        ? result.response
+        : result?.choices?.[0]?.message?.content);
     if (typeof content !== "string" || !content.trim()) {
       return json(502, { error: { message: "The inference model returned no text.", type: "server_error" } });
     }
