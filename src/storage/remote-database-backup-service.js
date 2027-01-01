@@ -170,12 +170,25 @@ export class RemoteDatabaseBackupService {
     if (typeof destinationPath !== "string" || !destinationPath.trim()) throw new TypeError("A restore destination path is required.");
     const expected = validSha(expectedSHA256);
     const encrypted = remoteReceipt?.encryption !== undefined;
-    if (encrypted && (this.encryptionKey === null || remoteReceipt.encryption.keyId !== this.encryptionKeyId)) {
-      throw new RemoteDatabaseBackupError("The required backup decryption key is unavailable.", "BACKUP_DECRYPTION_KEY_UNAVAILABLE");
-    }
-    if (encrypted && (remoteReceipt.objectKey !== key || validSha(remoteReceipt.sha256) !== expected ||
-        !Number.isSafeInteger(remoteReceipt.ciphertextSizeBytes) || remoteReceipt.ciphertextSizeBytes < 1)) {
-      throw new RemoteDatabaseBackupError("Encrypted backup receipt does not match the requested artifact.", "INVALID_REMOTE_BACKUP_RECEIPT");
+    if (encrypted) {
+      const metadata = remoteReceipt.encryption;
+      const validReceipt = Boolean(
+        metadata && metadata.format === "balabase-encrypted-backup" &&
+        metadata.version === 1 && metadata.algorithm === "aes-256-gcm" &&
+        typeof metadata.keyId === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(metadata.keyId) &&
+        remoteReceipt.objectKey === key &&
+        typeof remoteReceipt.sha256 === "string" && /^[a-f0-9]{64}$/i.test(remoteReceipt.sha256) &&
+        remoteReceipt.sha256.toLowerCase() === expected &&
+        Number.isSafeInteger(remoteReceipt.sizeBytes) && remoteReceipt.sizeBytes > 0 &&
+        typeof remoteReceipt.ciphertextSha256 === "string" && /^[a-f0-9]{64}$/i.test(remoteReceipt.ciphertextSha256) &&
+        Number.isSafeInteger(remoteReceipt.ciphertextSizeBytes) && remoteReceipt.ciphertextSizeBytes > 0
+      );
+      if (!validReceipt) {
+        throw new RemoteDatabaseBackupError("Encrypted backup receipt metadata or identity is invalid.", "INVALID_REMOTE_BACKUP_RECEIPT");
+      }
+      if (this.encryptionKey === null || metadata.keyId !== this.encryptionKeyId) {
+        throw new RemoteDatabaseBackupError("The required backup decryption key is unavailable.", "BACKUP_DECRYPTION_KEY_UNAVAILABLE");
+      }
     }
     const temporaryDirectory = await mkdtemp(join(tmpdir(), "balabase-remote-restore-"));
     const downloadedPath = join(temporaryDirectory, encrypted ? "remote-backup.enc" : "remote-backup.sqlite");
