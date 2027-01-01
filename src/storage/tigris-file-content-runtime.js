@@ -4,6 +4,7 @@
  * Existing local storage remains the default and no credentials are logged.
  * FOR THE GLORY OF YAHUAH
  */
+import { createHash } from "node:crypto";
 import {
   S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand,
   DeleteObjectCommand, ListObjectsV2Command
@@ -65,7 +66,29 @@ export function createTigrisFileContentRuntime(options = {}) {
     providerName: "BalaBase Tigris File Content",
     async putObject({ storedName, body, contentType }) {
       if (typeof storedName !== "string" || !storedName.trim()) throw new TypeError("A stored file name is required.");
-      return adapter.putObject({ key: storedName, body, contentType, ifAbsent: true });
+      if (!Buffer.isBuffer(body) && !(body instanceof Uint8Array)) throw new TypeError("Remote file content must be bytes.");
+      const bytes = Buffer.from(body);
+      const expected = createHash("sha256").update(bytes).digest("hex");
+      let writeAttempted = false;
+      try {
+        writeAttempted = true;
+        const receipt = await adapter.putObject({ key: storedName, body: bytes, contentType, ifAbsent: true });
+        if (receipt?.size !== bytes.length || receipt?.checksumSha256 !== expected) {
+          throw Object.assign(new Error("Remote file upload receipt failed integrity verification."), { code: "FILE_CONTENT_WRITE_UNVERIFIED" });
+        }
+        const verified = await adapter.getObject({ key: storedName });
+        if (!verified || !Buffer.from(verified.body).equals(bytes) ||
+            verified.checksumSha256 !== expected) {
+          throw Object.assign(new Error("Remote file content failed read-after-write verification."), { code: "FILE_CONTENT_READBACK_FAILED" });
+        }
+        return { ...receipt, verified: true };
+      } catch (error) {
+        if (writeAttempted) {
+          try { await adapter.deleteObject({ key: storedName }); }
+          catch { error.cleanupPending = true; }
+        }
+        throw error;
+      }
     },
     async getObject({ storedName }) {
       const result = await adapter.getObject({ key: storedName });
