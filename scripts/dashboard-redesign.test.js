@@ -33,6 +33,9 @@ test("reference-faithful home screen includes the cosmic hero, eight service car
  assert.match(html,/BalaAI Navigator/);
  assert.match(html,/bb-service-grid/);
  assert.match(html,/bb-assistant-note/);
+ assert.match(html,/Enterprise Cloud Console refinement/);
+ assert.match(html,/--gold:#d6ad58/);
+ assert.match(html,/bb-planet,.bb-gateway\{display:none\}/);
  assert.match(html,/FOR THE GLORY OF YAHUAH/);
 });
 test("reference-faithful dashboard defines compact mobile and tablet layouts",()=>{
