@@ -156,7 +156,7 @@ test("BalaAI chat exposes safe provider diagnostics without treating offline fal
  assert.match(html,/error\.requestId=typeof data\.requestId==="string"\?data\.requestId:null/);
  assert.match(html,/Request ID: \+error\.requestId/);
  assert.match(html,/Model generation failed/);
- assert.match(html,/Keep offline guidance out of model conversation history/);
+ assert.doesNotMatch(html,/conversation\.push\(\{role:"assistant",text:fallback\}\)/);
 });
 test("engineering hubs disclose when dashboard controls are not exposed",()=>{
  assert.match(html,/does not initiate a restore or modify production data/);
