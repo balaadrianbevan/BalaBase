@@ -86,7 +86,9 @@ async function readBody(request) {
   return body;
 }
 
-export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, projectAuthorization, usageStore, apiKeys } = {}) {
+export function createAiRoutes({ service, securityContextAuthenticator, allowedOrigin, allowedOrigins, projectAuthorization, usageStore, apiKeys } = {}) {
+  const trustedOrigins = (Array.isArray(allowedOrigins) ? allowedOrigins : [allowedOrigin])
+    .filter(value => typeof value === "string" && value.length > 0);
   if (!service || typeof service.generate !== "function" ||
       !securityContextAuthenticator || typeof securityContextAuthenticator.authenticateSession !== "function") {
     throw new TypeError("AI request service and trusted session authenticator are required.");
@@ -111,10 +113,9 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         sendJSON(response, 401, { success: false, error: "Invalid authentication cookie.", code: "UNAUTHENTICATED" });
         return;
       }
-      if ((sessionCookiePresent && (typeof allowedOrigin !== "string" ||
-          !allowedOrigin || origin !== allowedOrigin)) ||
+      if ((sessionCookiePresent && (!origin || !trustedOrigins.includes(origin))) ||
           (!sessionCookiePresent && origin !== undefined &&
-          (typeof allowedOrigin !== "string" || !allowedOrigin || origin !== allowedOrigin))) {
+          (!origin || !trustedOrigins.includes(origin)))) {
         sendJSON(response, 403, { success: false, error: "Request origin is not allowed.", code: "ORIGIN_NOT_ALLOWED" });
         return;
       }
