@@ -284,8 +284,28 @@ export class DatabaseBackupManifest {
       objectKey,
       sha256: remoteBackup.sha256.toLowerCase(),
       sizeBytes: remoteBackup.sizeBytes,
+      ...(remoteBackup.encryption ? {
+        encryption: {
+          format: remoteBackup.encryption.format,
+          version: remoteBackup.encryption.version,
+          algorithm: remoteBackup.encryption.algorithm,
+          keyId: remoteBackup.encryption.keyId
+        },
+        ciphertextSha256: remoteBackup.ciphertextSha256,
+        ciphertextSizeBytes: remoteBackup.ciphertextSizeBytes
+      } : {}),
       verifiedAt: new Date(remoteBackup.verifiedAt).toISOString()
     };
+    if (remoteBackup.encryption &&
+        (remoteBackup.encryption.format !== "balabase-encrypted-backup" ||
+         remoteBackup.encryption.version !== 1 ||
+         remoteBackup.encryption.algorithm !== "aes-256-gcm" ||
+         typeof remoteBackup.encryption.keyId !== "string" ||
+         !/^[A-Za-z0-9._-]{1,64}$/.test(remoteBackup.encryption.keyId) ||
+         !/^[a-f0-9]{64}$/i.test(remoteBackup.ciphertextSha256 ?? "") ||
+         !Number.isSafeInteger(remoteBackup.ciphertextSizeBytes) || remoteBackup.ciphertextSizeBytes < 1)) {
+      throw new TypeError("Encrypted remote backup receipt is invalid.");
+    }
     if (entry.remoteBackup &&
         (entry.remoteBackup.objectKey !== receipt.objectKey ||
          entry.remoteBackup.sha256 !== receipt.sha256 ||
