@@ -9,19 +9,17 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "balabase-ai-conversations-"));
   let now = 1000;
   const store = new SQLiteAiConversationStore(join(directory, "ai.sqlite"), { now: () => now++ });
-  return { store, cleanup() { store.close(); rmSync(directory, { recursive: true, force: true }); } };
+  return { store, databasePath: join(directory, "ai.sqlite"), cleanup() { try { store.close(); } catch {} rmSync(directory, { recursive: true, force: true }); } };
 }
 
 test("persists bounded conversations across store instances", () => {
   const f = fixture();
   try {
     const created = f.store.create({ projectId: "p1", userId: "u1", title: "Database help", messages: [{ role: "user", content: "Explain ACID" }] });
-    f.store.close();
-    const reopened = new SQLiteAiConversationStore(join(f.store.db?.name || "", "unused"));
-    reopened.close();
-    const next = new SQLiteAiConversationStore(join(process.env.TMPDIR || "/tmp", "balabase-ai-conversation-reopen-unused.sqlite"));
-    next.close();
-    assert.equal(f.store.get({ id: created.id, projectId: "p1", userId: "u1" }).title, "Database help");
+    const reopened = new SQLiteAiConversationStore(f.databasePath);
+    try {
+      assert.equal(reopened.get({ id: created.id, projectId: "p1", userId: "u1" }).title, "Database help");
+    } finally { reopened.close(); }
   } finally { f.cleanup(); }
 });
 
