@@ -462,7 +462,7 @@ function renderAiNavigator(){
   <p>Authentication, projects, database, file storage, API management and realtime foundations are available with current limitations. Hosting and some advanced platform capabilities remain under development. AI inference is not active unless an operator configures an enabled provider.</p>
   <p style="font-size:12px;color:var(--muted)">Navigator mode: built-in guidance and feature search. Live AI-generated answers are not claimed or required for these navigation tools.</p>
  </section>`;
- const search=document.getElementById("navigatorSearch"),results=document.getElementById("navigatorResults"),guides=document.getElementById("navigatorGuides"),walkthrough=document.getElementById("navigatorWalkthrough"),guideContainer=document.getElementById("navigatorGuides");
+ const search=document.getElementById("navigatorSearch"),results=document.getElementById("navigatorResults"),walkthrough=document.getElementById("navigatorWalkthrough"),guideContainer=document.getElementById("navigatorGuides");
  const drawResults=query=>{
   const term=query.trim().toLowerCase();
   const matches=catalogue.filter(item=>!term||(item.name+" "+item.terms).toLowerCase().includes(term));
