@@ -40,3 +40,18 @@ test("trusted staging E2E uses only Node built-ins and does not install applicat
   assert.match(workflow, /node --test scripts\/authenticated-staging-e2e\.test\.js/);
   assert.match(workflow, /node --check scripts\/authenticated-staging-e2e\.js/);
 });
+
+
+test("authenticated staging E2E verifies storage quota accounting, API-key scopes and AI usage", () => {
+  for (const path of ["/api/storage/projects/", "/quota", "/api/ai/projects/", "/api-keys/"]) {
+    assert.ok(source.includes(path), `Missing integrated E2E endpoint coverage: ${path}`);
+  }
+  assert.match(source, /storage:read/);
+  assert.match(source, /forbiddenApiKeyWrite/);
+  assert.match(source, /quotaAfterUpload/);
+  assert.match(source, /quotaAfterCleanup/);
+  assert.ok(source.includes("let apiKeyId = null;"));
+  assert.ok(source.includes("let apiKeyToken = null;"));
+  assert.match(source, /apiKeyToken = null/);
+  assert.match(source, /BalaAI daily usage/);
+});
