@@ -69,10 +69,22 @@ export function createTigrisFileContentRuntime(options = {}) {
       if (!Buffer.isBuffer(body) && !(body instanceof Uint8Array)) throw new TypeError("Remote file content must be bytes.");
       const bytes = Buffer.from(body);
       const expected = createHash("sha256").update(bytes).digest("hex");
-      let writeAttempted = false;
+      let receipt;
       try {
-        writeAttempted = true;
-        const receipt = await adapter.putObject({ key: storedName, body: bytes, contentType, ifAbsent: true });
+        receipt = await adapter.putObject({ key: storedName, body: bytes, contentType, ifAbsent: true });
+      } catch (error) {
+        // A parallel read-through migration may have created this exact key.
+        // Reuse it only when its bytes and checksum match; never delete a
+        // conflicting object owned by the concurrent request.
+        if (error?.code !== "OBJECT_ALREADY_EXISTS") throw error;
+        const existing = await adapter.getObject({ key: storedName });
+        if (existing && Buffer.from(existing.body).equals(bytes) &&
+            existing.checksumSha256 === expected) {
+          return { key: storedName, size: bytes.length, checksumSha256: expected, verified: true, reusedExisting: true };
+        }
+        throw error;
+      }
+      try {
         if (receipt?.size !== bytes.length || receipt?.checksumSha256 !== expected) {
           throw Object.assign(new Error("Remote file upload receipt failed integrity verification."), { code: "FILE_CONTENT_WRITE_UNVERIFIED" });
         }
@@ -83,10 +95,8 @@ export function createTigrisFileContentRuntime(options = {}) {
         }
         return { ...receipt, verified: true };
       } catch (error) {
-        if (writeAttempted) {
-          try { await adapter.deleteObject({ key: storedName }); }
-          catch { error.cleanupPending = true; }
-        }
+        try { await adapter.deleteObject({ key: storedName }); }
+        catch { error.cleanupPending = true; }
         throw error;
       }
     },
