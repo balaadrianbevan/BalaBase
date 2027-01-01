@@ -49,8 +49,31 @@ async function authorized(request, env) {
 async function readJson(request) {
   const declared = Number(request.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
-  const body = await request.text();
-  if (new TextEncoder().encode(body).byteLength > MAX_BODY_BYTES) return null;
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const body = new TextDecoder().decode(bytes);
   try {
     const value = JSON.parse(body);
     return value && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -125,8 +148,7 @@ export async function handleRequest(request, env) {
       object: "chat.completion",
       created: Math.floor(Date.now() / 1000),
       model: MODEL_ID,
-      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
+      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }]
     });
   } catch {
     return json(503, { error: { message: "Free inference is temporarily unavailable or its daily allocation is exhausted.", type: "server_error" } });
