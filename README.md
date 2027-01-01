@@ -52,7 +52,10 @@ Protected operations require trusted session authentication and the applicable p
 | `BALABASE_DATABASE_PATH` | Main SQLite database | `./data/balabase-database.sqlite` |
 | `BALABASE_PROJECTS_PATH` | Project/authentication database | `./data/balabase-projects.sqlite` |
 | `BALABASE_FILES_DATABASE_PATH` | File metadata database | `./data/balabase-files.sqlite` |
-| `BALABASE_FILES_STORAGE_PATH` | File content directory | `./data/balabase-files` |
+| `BALABASE_FILES_STORAGE_PATH` | Local file mirror and recovery snapshot directory | `./data/balabase-files` |
+| `BALABASE_FILE_STORAGE_PROVIDER` | File content provider: `local` (default) or explicit `tigris`/`s3`/`s3-compatible` | `local` |
+| `BALABASE_FILE_STORAGE_PREFIX` | Isolated object-key prefix for remote file content | `balabase/file-objects` |
+| `BALABASE_TIGRIS_ENDPOINT`, `BALABASE_TIGRIS_BUCKET`, `BALABASE_TIGRIS_ACCESS_KEY_ID`, `BALABASE_TIGRIS_SECRET_ACCESS_KEY` | Remote S3-compatible endpoint and credentials; required only when remote file storage is explicitly enabled | unset |
 | `BALABASE_FILE_QUOTAS_DATABASE_PATH` | File quota database | `./data/balabase-file-quotas.sqlite` |
 | `BALABASE_STORAGE_PROVIDER` | Storage provider selection | provider factory default |
 | `BALABASE_STORAGE_PROVIDER_ID` | Storage provider identifier | provider factory default |\n| `BALABASE_POSTGRES_URL` | PostgreSQL connection string when `BALABASE_STORAGE_PROVIDER=postgres` | unset |\n| `BALABASE_POSTGRES_SSL` | Set to `false` only for a deliberately trusted private/local network; otherwise strict TLS verification is enabled | strict TLS |\n| `BALABASE_POSTGRES_POOL_MAX` | PostgreSQL connection pool size (1–20) | `5` |
@@ -83,3 +86,8 @@ GitHub Actions runs `npm test` for pull requests targeting `main` and pushes to 
 - [Deployment guide](docs/DEPLOYMENT.md)
 - [Operations runbook](docs/OPERATIONS.md)
 - [Testing and CI](docs/TESTING.md)
+
+
+## Remote file content storage
+
+The file API can use an explicit S3-compatible object store for authoritative file bytes while retaining its local mirror for the existing snapshot/recovery workflow. The default remains local filesystem storage. To opt in, set `BALABASE_FILE_STORAGE_PROVIDER=tigris` and configure the Tigris endpoint, bucket, access key ID and secret access key in the deployment's protected environment settings. File objects use the separate `BALABASE_FILE_STORAGE_PREFIX` namespace (default `balabase/file-objects`), distinct from database backup objects. Startup fails closed if remote mode is selected with incomplete configuration. Health readiness checks the remote content provider; upload uses conditional creation and downloads verify stored size. Remote deletion is a separate object-store operation after metadata removal, so orphan reconciliation and replacement-host restore evidence remain required. Do not enable this provider until the bucket credentials and backup/restore procedures are verified.

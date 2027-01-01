@@ -67,3 +67,12 @@ test("fails safely when optional subsystems are unavailable", () => {
   assert.equal(inventory.observability.metricsAvailable, false);
   assert.equal(inventory.compute.executesUserCode, false);
 });
+
+
+test("reports remote file content storage separately from local filesystem metadata", () => {
+  const inventory = buildRuntimeProviderInventory({
+    rawFileStorage: { contentStore: { providerName: "BalaBase Tigris File Content" } }
+  });
+  assert.equal(inventory.fileStorage.contentStore, "BalaBase Tigris File Content");
+  assert.equal(inventory.fileStorage.contentStorageMode, "remote-object-storage");
+});

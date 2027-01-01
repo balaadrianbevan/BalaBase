@@ -321,9 +321,41 @@ export class BalaBaseFileStorage {
 
     const storedName = row.storedName || row.stored_name;
     const path = this.getStoredPath(storedName);
-    const data = this.contentStore
-      ? await this.contentStore.getObject({ storedName })
-      : await readFile(path);
+    let data;
+    if (this.contentStore) {
+      let remoteMissing = false;
+      try {
+        data = await this.contentStore.getObject({ storedName });
+        remoteMissing = data === null || data === undefined;
+      } catch (error) {
+        if (error?.code !== "FILE_CONTENT_NOT_FOUND") throw error;
+        remoteMissing = true;
+      }
+      if (remoteMissing) {
+        // Existing local-only files are migrated lazily on first read after
+        // an operator enables remote content storage. Preserve availability:
+        // copy from the verified-size local mirror, conditionally create the
+        // remote object, then read it back through the same authoritative path.
+        const localData = await readFile(path);
+        if (!Buffer.isBuffer(localData) || localData.length !== Number(row.size)) {
+          throw new Error("Local file mirror failed size verification during remote migration.");
+        }
+        try {
+          await this.contentStore.putObject({
+            storedName,
+            body: localData,
+            contentType: row.contentType || row.content_type
+          });
+        } catch (error) {
+          // Another concurrent reader may have completed the same conditional
+          // migration. Only that exact conflict is safe to continue through.
+          if (error?.code !== "OBJECT_ALREADY_EXISTS") throw error;
+        }
+        data = await this.contentStore.getObject({ storedName });
+      }
+    } else {
+      data = await readFile(path);
+    }
     if (!Buffer.isBuffer(data) || data.length !== Number(row.size)) {
       throw new Error("Stored file content failed size verification.");
     }

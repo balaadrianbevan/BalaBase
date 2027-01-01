@@ -52,6 +52,8 @@ export function buildRuntimeProviderInventory(services = {}) {
     },
     fileStorage: {
       metadataAndContent: providerName(rawFileStorage),
+      contentStore: rawFileStorage?.contentStore?.providerName || (rawFileStorage?.contentStore ? providerName(rawFileStorage.contentStore) : "local-filesystem"),
+      contentStorageMode: rawFileStorage?.contentStore ? "remote-object-storage" : "local-filesystem",
       quotaStore: providerName(fileStorageQuota)
     },
     recovery: {
