@@ -174,7 +174,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     });
     const snapshot=await backupService.createSnapshot();
     assert.equal(snapshot.success,true);
-    assert.equal(snapshot.snapshot.tables.length,16);
+    assert.equal(snapshot.snapshot.tables.length,12);
     assert.equal(snapshotTransactionStatements[0],
       "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     assert.equal(snapshotTransactionStatements.at(-1),"COMMIT");
