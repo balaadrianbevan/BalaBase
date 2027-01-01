@@ -161,7 +161,7 @@ export class BalaBaseClient {
           if (signal?.aborted) throw new BalaBaseApiError("Function job polling was cancelled.", { code: "REQUEST_CANCELLED" });
           const result = await this.request(
             `/api/functions/projects/${encode(projectId, "Project ID")}/jobs/${encode(jobId, "Job ID")}`,
-            { signal, timeoutMs: Math.min(10000, Math.max(1000, deadline - Date.now())) }
+            { signal, timeoutMs: Math.min(10000, Math.max(1, deadline - Date.now())) }
           );
           const job = result.job;
           if (job && ["succeeded", "failed"].includes(job.status)) return job;
