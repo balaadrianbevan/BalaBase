@@ -117,3 +117,34 @@ test("legacy unencrypted receipts remain supported", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("authenticated restore rejects a different key even when the key identifier matches", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-wrong-backup-key-"));
+  const backupPath = join(directory, "backup.sqlite");
+  const plaintext = Buffer.from("synthetic backup that must authenticate");
+  await writeFile(backupPath, plaintext, { mode: 0o600 });
+  const storage = memoryStorage();
+  const verifyBackup = async path => {
+    const bytes = await readFile(path);
+    return { valid: bytes.equals(plaintext), sha256: hash(bytes), sizeBytes: bytes.length };
+  };
+  const publisher = new RemoteDatabaseBackupService({
+    objectStorage: storage, encryptionKey: randomBytes(32).toString("base64"),
+    encryptionKeyId: "rotating-key", verifyBackup,
+    restoreService: { async restoreDatabase() { throw new Error("restore must not execute"); } }
+  });
+  const receipt = await publisher.publishBackup({ backupPath, backupId: "wrong-key", expectedSHA256: hash(plaintext) });
+  const wrongKeyService = new RemoteDatabaseBackupService({
+    objectStorage: storage, encryptionKey: randomBytes(32).toString("base64"),
+    encryptionKeyId: "rotating-key", verifyBackup,
+    restoreService: { async restoreDatabase() { throw new Error("restore must not execute"); } }
+  });
+  try {
+    await assert.rejects(() => wrongKeyService.restoreBackup({
+      objectKey: receipt.objectKey, remoteReceipt: receipt, destinationPath: join(directory, "never.sqlite"),
+      expectedSHA256: receipt.sha256, confirmOfflineRestore: true
+    }), /authentication failed/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
