@@ -97,13 +97,13 @@ test("reference console dashboard has branded hero, assistant rail, compact serv
 });
 
 test("mobile navigation is a dismissible off-canvas drawer that leaves the dashboard unobstructed",()=>{
- assert.match(html,/#sidebarBackdrop\\{display:none\\}/);
- assert.match(html,/transform:translateX\\(-105%\\)/);
- assert.match(html,/\.sidebar\.open\\{display:flex!important;transform:translateX\\(0\\)/);
- assert.match(html,/id="sidebarBackdrop" type="button" aria-label="Close navigation menu"/);
- assert.match(html,/aria-controls="sidebar" aria-expanded="false"/);
- assert.match(html,/function closeSidebar\\(\\)/);
- assert.match(html,/function toggleSidebar\\(\\)/);
- assert.match(html,/addEventListener\\("click",closeSidebar\\)/);
- assert.match(html,/event\.key==="Escape"/);
+ assert.ok(html.includes("#sidebarBackdrop{display:none}"));
+ assert.ok(html.includes("transform:translateX(-105%)"));
+ assert.ok(html.includes("#sidebar.open{display:flex!important;transform:translateX(0)"));
+ assert.ok(html.includes('id="sidebarBackdrop" type="button" aria-label="Close navigation menu"'));
+ assert.ok(html.includes('aria-controls="sidebar" aria-expanded="false"'));
+ assert.ok(html.includes("function closeSidebar()"));
+ assert.ok(html.includes("function toggleSidebar()"));
+ assert.ok(html.includes('addEventListener("click",closeSidebar)'));
+ assert.ok(html.includes('event.key==="Escape"'));
 });
