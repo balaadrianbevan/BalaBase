@@ -258,8 +258,12 @@ export class BalaBaseClient {
     }
     const controller = new AbortController();
     const abortExternal = () => controller.abort(externalSignal?.reason);
-    if (externalSignal?.aborted) controller.abort(externalSignal.reason);
-    else externalSignal?.addEventListener("abort", abortExternal, { once: true });
+    if (externalSignal?.aborted) {
+      throw new BalaBaseApiError("The BalaBase realtime subscription was cancelled.", {
+        code: "REQUEST_ABORTED"
+      });
+    }
+    externalSignal?.addEventListener("abort", abortExternal, { once: true });
 
     const path = `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`;
     let response;
@@ -274,6 +278,11 @@ export class BalaBaseClient {
       });
     } catch {
       externalSignal?.removeEventListener("abort", abortExternal);
+      if (externalSignal?.aborted) {
+        throw new BalaBaseApiError("The BalaBase realtime subscription was cancelled.", {
+          code: "REQUEST_ABORTED"
+        });
+      }
       throw new BalaBaseApiError("Unable to open the BalaBase realtime stream.", {
         code: "REALTIME_NETWORK_ERROR"
       });
