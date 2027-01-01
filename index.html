@@ -819,6 +819,10 @@ body{background:var(--bg);color:var(--text)}
 .bb-assistant-status{min-height:22px;padding:0 14px 9px;color:#aab8c8;font-size:11px;background:#142236}
 @media(max-width:760px){.bb-assistant-launcher{right:15px;bottom:16px;padding:10px 13px}.bb-assistant-launcher-label{display:none}.bb-assistant-launcher-mark{width:34px;height:34px}.bb-assistant-panel{right:10px;bottom:72px;width:calc(100vw - 20px);height:min(72dvh,640px);min-height:340px}.main{padding-bottom:84px}}
 @media(prefers-reduced-motion:reduce){.nav-button,.card,.bb-assistant-launcher{transition:none!important}}
+
+/* Platform guide layout */
+.bb-guide-heading{display:flex;align-items:flex-start;flex-direction:column;gap:8px;margin-bottom:18px}.bb-guide-heading .welcome{margin:3px 0}.bb-guide-heading .subtext{max-width:760px}.bb-guide-phase-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px}.bb-guide-phase{display:flex;flex-direction:column;gap:10px}.bb-guide-phase h2{font-size:16px;line-height:1.35;margin:0}.bb-guide-phase p{font-size:12px;line-height:1.65;color:var(--muted);margin:0}.bb-guide-links{display:flex;flex-wrap:wrap;gap:7px;margin-top:auto;padding-top:8px}.bb-guide-links .secondary{font-size:11px;padding:8px 10px}.bb-guide-search{margin-top:22px}.bb-guide-search input{width:100%;max-width:620px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:#0d1928;color:var(--text)}
+@media(max-width:520px){.bb-guide-phase-grid{grid-template-columns:1fr}.bb-guide-links .secondary{min-height:40px}}
 </style>
 </head>
 <body>
