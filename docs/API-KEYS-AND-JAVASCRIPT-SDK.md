@@ -51,13 +51,18 @@ console.log(quota.quota.usedBytes, quota.quota.maxBytes);
 
 ## Function jobs API
 
-- `POST /api/functions/projects/{projectId}/jobs` — enqueue a bounded job record; requires `functions:invoke` or an authorized editor session.
+- `POST /api/functions/projects/{projectId}/jobs` — enqueue a registered platform task; requires `functions:invoke`.
 - `GET /api/functions/projects/{projectId}/jobs?limit=50` — list recent project jobs; requires `functions:read`.
-- Requests accept `functionName`, optional JSON `payload`, and `maxAttempts` from 1 to 10. The queue persists job metadata and supports worker claims/retries, but this runtime does **not** execute customer code. Sandboxed workers, resource isolation and execution security remain acceptance gates.
+- `GET /api/functions/projects/{projectId}/jobs/{jobId}` — inspect one job and its recorded result; requires `functions:read`.
+- The trusted worker currently registers `platform.health-check`, `platform.project-storage-report`, and `platform.ai-provider-status`. It uses durable SQLite leases, bounded execution time, retry backoff and project-scoped realtime lifecycle events. Unknown function names remain queued and are not claimed; uploaded or customer-supplied code is never evaluated.
+- The web-service worker runs only while its Render instance is active. A dedicated, independently scaled worker process and isolated customer-code runtime remain future infrastructure requirements.
 
 ```js
 const queued = await client.functions.enqueue("PROJECT_ID", {
-  functionName: "thumbnail.process", payload: { fileId: "FILE_ID" }, maxAttempts: 3
+  functionName: "platform.project-storage-report", payload: {}, maxAttempts: 3
+});
+const job = await client.functions.waitForJob("PROJECT_ID", queued.job.id, {
+  intervalMs: 1000, timeoutMs: 30000
 });
 const jobs = await client.functions.listJobs("PROJECT_ID", { limit: 25 });
 ```
