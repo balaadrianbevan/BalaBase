@@ -181,7 +181,7 @@ test("Functions workspace submits and inspects authenticated project-scoped queu
  assert.match(html,/api\/functions\/projects\//);
  assert.match(html,/functionName,payload:data,maxAttempts:Number\(attempts\.value\)/);
  assert.match(html,/trusted worker queue/);
- assert.match(html,/Sandboxed workers, CPU\/memory\/time limits, secrets isolation/);
+ assert.match(html,/durable SQLite leases/);
 });
 test("Monitoring workspace displays live health and readiness without invented telemetry",()=>{
  assert.match(html,/async function renderObservability\(\)/);
