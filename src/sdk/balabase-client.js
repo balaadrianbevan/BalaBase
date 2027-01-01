@@ -309,8 +309,13 @@ export class BalaBaseClient {
     const onEvent = options.onEvent ?? (() => {});
     const onError = options.onError ?? (() => {});
     const externalSignal = options.signal;
+    const lastEventId = options.lastEventId ?? null;
     if (typeof onEvent !== "function" || typeof onError !== "function") {
       throw new TypeError("Realtime event and error handlers must be functions.");
+    }
+    if (lastEventId !== null &&
+        (typeof lastEventId !== "string" || !/^[0-9a-f-]{36}$/i.test(lastEventId))) {
+      throw new TypeError("Realtime lastEventId must be a valid UUID event ID.");
     }
     if (externalSignal && typeof externalSignal.addEventListener !== "function") {
       throw new TypeError("Realtime signal must be an AbortSignal.");
@@ -330,7 +335,8 @@ export class BalaBaseClient {
         method: "GET",
         headers: new Headers({
           Authorization: `Bearer ${this.apiKey}`,
-          Accept: "text/event-stream"
+          Accept: "text/event-stream",
+          ...(lastEventId ? { "Last-Event-ID": lastEventId } : {})
         }),
         signal: controller.signal
       });
