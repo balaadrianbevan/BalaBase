@@ -101,6 +101,8 @@ import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
 import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
 import { createAiRoutes } from "./ai-routes.js";
 import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
+import { SQLiteFunctionJobWorker } from "../functions/sqlite-function-job-worker.js";
+import { createPlatformFunctionHandlers } from "../functions/platform-function-handlers.js";
 import { createFunctionJobRoutes } from "./function-job-routes.js";
 import { createDatabaseBackupSuiteRuntime } from "../storage/database-backup-suite-runtime.js";
 import { DatabaseFileStorageBackupService } from "../storage/database-file-storage-backup-service.js";
@@ -726,11 +728,39 @@ const databaseBackupRuntime = await createDatabaseBackupSuiteRuntime({
   targets: databaseBackupTargets
 });
 
+const platformFunctionHandlers = createPlatformFunctionHandlers({
+  database,
+  fileStorage,
+  quotaStore: fileStorageQuota,
+  projectStore,
+  realtimeEventStore,
+  aiQuotaStore,
+  aiProviderRegistry,
+  functionJobQueue
+});
+const functionJobWorker = new SQLiteFunctionJobWorker({
+  queue: functionJobQueue,
+  handlers: platformFunctionHandlers,
+  workerId: `balabase-${process.env.RENDER_INSTANCE_ID || process.pid}`,
+  onJobEvent: job => realtimeBroker.publish({
+    projectId: job.projectId,
+    topic: "functions",
+    type: "function.job.updated",
+    payload: {
+      jobId: job.id,
+      functionName: job.functionName,
+      status: job.status,
+      attempts: job.attempts,
+      updatedAt: job.updatedAt
+    }
+  })
+});
 const functionJobHandler = createFunctionJobRoutes({
   queue: functionJobQueue,
   securityContextAuthenticator,
   projectAuthorization,
-  allowedOrigin: ALLOWED_ORIGIN
+  allowedOrigin: ALLOWED_ORIGIN,
+  availableFunctions: Object.keys(platformFunctionHandlers)
 });
 
 
@@ -1374,6 +1404,10 @@ async function shutdown(signal) {
       ],
 
       [
+        "Function job worker",
+        () => functionJobWorker.stop()
+      ],
+      [
         "Function job queue",
         () => functionJobQueue.close()
       ],
@@ -1501,6 +1535,8 @@ function getRuntimeProviderInventory(databaseBackupStatus = null, databaseBackup
 
 await restoreServerRegistration.start();
 server.listen(PORT, HOST, () => {
+  functionJobWorker.start();
+  console.log("Function job worker: Active (registered built-in handlers only)");
   console.log("------------------------------------");
   console.log("          BALABASE BACKEND");
   console.log("------------------------------------");
