@@ -393,10 +393,10 @@ test("remote retention consumes complete paginated Tigris listings before deleti
       objectStorage: storage,
       snapshotId: retained.snapshotId
     })).valid, true);
-    await assert.rejects(
-      () => f.service.verifyRemoteSnapshot({ objectStorage: storage, snapshotId: expired.snapshotId }),
-      /not found|missing/i
-    );
+    assert.equal((await f.service.verifyRemoteSnapshot({
+      objectStorage: storage,
+      snapshotId: expired.snapshotId
+    })).valid, false);
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
