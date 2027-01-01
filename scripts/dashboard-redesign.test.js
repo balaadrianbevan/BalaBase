@@ -140,8 +140,25 @@ test("BalaAI Navigator sends project-authorized chat through the existing BalaBa
  assert.match(html,/Never claim you inspected or changed the user's live project/);
  assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
  assert.match(html,/function localBalaAiGuidance\(question\)/);
- assert.match(html,/Built-in BalaBase guidance provided/);
+ assert.match(html,/Built-in guidance is shown below as a separate fallback/);
  assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
+});
+test("BalaAI dashboard provides a new-chat control and sends role-aware multi-turn messages",()=>{
+ assert.match(html,/id="balaAiNewChat"/);
+ assert.match(html,/function startNewChat\(/);
+ assert.match(html,/messagesForRequest=\[\{role:"system",content:instruction\}/);
+ assert.match(html,/conversation\.slice\(-6\)\.map\(item=>\(\{role:item\.role,content:item\.text\.slice\(0,1000\)\}\)\)/);
+ assert.match(html,/body:\{provider:"openai-compatible",messages:messagesForRequest\}/);
+ assert.match(html,/send\.textContent="Thinking…"/);
+ assert.match(html,/event\.key==="Enter"&&!event\.shiftKey/);
+ assert.match(html,/form\.requestSubmit\(\)/);
+ assert.match(html,/Project changed\. This conversation was cleared/);
+});
+test("BalaAI chat exposes safe provider diagnostics without treating offline fallback as model history",()=>{
+ assert.match(html,/error\.requestId=typeof data\.requestId==="string"\?data\.requestId:null/);
+ assert.match(html,/Request ID: \"\+error\.requestId/);
+ assert.match(html,/Model generation failed/);
+ assert.doesNotMatch(html,/conversation\.push\(\{role:"assistant",text:fallback\}\)/);
 });
 test("engineering hubs disclose when dashboard controls are not exposed",()=>{
  assert.match(html,/does not initiate a restore or modify production data/);
@@ -151,8 +168,8 @@ test("engineering hubs disclose when dashboard controls are not exposed",()=>{
 });
 
 test("BalaAI chat context stays within bounded prompt limits and the expanded sidebar can scroll",()=>{
- assert.match(html,/conversation\.slice\(-4\)/);
- assert.match(html,/item\.text\.slice\(0,1500\)/);
+ assert.match(html,/conversation\.slice\(-6\)/);
+ assert.match(html,/item\.text\.slice\(0,1000\)/);
  assert.match(html,/max-height:calc\(100vh - 76px\);overflow-y:auto/);
 });
 

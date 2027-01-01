@@ -43,6 +43,25 @@ test("sends a bounded chat completion request to the configured endpoint", async
   assert.equal(result.model, "model-returned");
 });
 
+test("sends system, user and assistant turns as structured chat messages", async () => {
+  let sent;
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async (_url, options) => {
+      sent = JSON.parse(options.body).messages;
+      return response({ choices: [{ message: { content: "Context retained" } }] });
+    }
+  });
+  const messages = [
+    { role: "system", content: "You are BalaAI." },
+    { role: "user", content: "What is a transaction?" },
+    { role: "assistant", content: "A grouped unit of work." },
+    { role: "user", content: "Why use one?" }
+  ];
+  const result = await provider.generate({ messages, maxOutputChars: 100 });
+  assert.deepEqual(sent, messages);
+  assert.equal(result.text, "Context retained");
+});
 test("honors a validated per-request model and content-part response", async () => {
   const provider = createOpenAiCompatibleProvider({
     ...config,

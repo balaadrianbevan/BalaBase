@@ -79,9 +79,38 @@ async function readBody(request) {
     const error = new Error("A JSON object is required.");
     error.status = 400; error.code = "INVALID_JSON"; throw error;
   }
-  if (Object.keys(body).some(key => !["provider", "prompt", "model"].includes(key))) {
+  if (Object.keys(body).some(key => !["provider", "prompt", "messages", "model"].includes(key))) {
     const error = new Error("Unsupported AI request fields.");
     error.status = 400; error.code = "INVALID_AI_FIELDS"; throw error;
+  }
+  const hasPrompt = Object.prototype.hasOwnProperty.call(body, "prompt");
+  const hasMessages = Object.prototype.hasOwnProperty.call(body, "messages");
+  if (hasPrompt === hasMessages) {
+    const error = new Error("Provide either prompt or messages.");
+    error.status = 400; error.code = "INVALID_AI_FIELDS"; throw error;
+  }
+  if (hasMessages) {
+    if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 12) {
+      const error = new Error("AI messages must contain between 1 and 12 entries.");
+      error.status = 400; error.code = "INVALID_AI_MESSAGES"; throw error;
+    }
+    let total = 0;
+    for (const message of body.messages) {
+      if (!message || typeof message !== "object" ||
+          !["system", "user", "assistant"].includes(message.role) ||
+          typeof message.content !== "string" || !message.content.trim()) {
+        const error = new Error("An AI message is invalid.");
+        error.status = 400; error.code = "INVALID_AI_MESSAGES"; throw error;
+      }
+      total += message.content.length;
+      if (total > 12000) {
+        const error = new Error("AI conversation exceeds the input limit.");
+        error.status = 413; error.code = "INVALID_AI_MESSAGES"; throw error;
+      }
+    }
+  } else if (typeof body.prompt !== "string" || !body.prompt.trim() || body.prompt.length > 12000) {
+    const error = new Error("AI prompt is empty or exceeds the input limit.");
+    error.status = 413; error.code = "INVALID_PROMPT"; throw error;
   }
   return body;
 }
@@ -212,7 +241,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       try {
         const result = await service.generate({
           securityContext, apiKeyToken, projectId,
-          provider: body.provider, prompt: body.prompt,
+          provider: body.provider, prompt: body.prompt, messages: body.messages,
           model: body.model === undefined ? null : body.model,
           signal: cancellation.signal
         });

@@ -102,9 +102,16 @@ export function createOpenAiCompatibleProvider({
   const modelsUrl = new URL("models", endpointRoot).toString();
 
   return Object.freeze({
-    async generate({ prompt, model: requestedModel, maxOutputChars, signal } = {}) {
+    async generate({ prompt, messages = null, model: requestedModel, maxOutputChars, signal } = {}) {
       const selectedModel = requestedModel || model;
-      if (typeof prompt !== "string" || !prompt.trim() ||
+      const normalizedMessages = messages === null
+        ? (typeof prompt === "string" && prompt.trim() ? [{ role: "user", content: prompt }] : null)
+        : messages;
+      if (!Array.isArray(normalizedMessages) || normalizedMessages.length < 1 || normalizedMessages.length > 12 ||
+          normalizedMessages.some(message => !message || typeof message !== "object" ||
+            !["system", "user", "assistant"].includes(message.role) ||
+            typeof message.content !== "string" || !message.content.trim()) ||
+          normalizedMessages.reduce((total, message) => total + message.content.length, 0) > 12000 ||
           typeof maxOutputChars !== "number" || !Number.isSafeInteger(maxOutputChars) || maxOutputChars < 1 ||
           (requestedModel !== null && requestedModel !== undefined &&
             (typeof requestedModel !== "string" || !MODEL_PATTERN.test(requestedModel)))) {
@@ -118,7 +125,7 @@ export function createOpenAiCompatibleProvider({
           headers,
           body: JSON.stringify({
             model: selectedModel,
-            messages: [{ role: "user", content: prompt }],
+            messages: normalizedMessages,
             max_tokens: Math.max(1, Math.ceil(maxOutputChars / 3))
           }),
           signal
