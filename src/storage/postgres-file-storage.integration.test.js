@@ -293,3 +293,39 @@ test("PostgreSQL file metadata rejects invalid values before touching the databa
   }
   assert.equal(queryCount, 0, "invalid metadata must be rejected before schema or row queries");
 });
+
+
+test("PostgreSQL file snapshot restore rejects invalid envelope fields before database access", async () => {
+  let queryCount = 0;
+  const pool = {
+    async query() { queryCount += 1; return { rows: [] }; },
+    async connect() { throw new Error("A connection is not expected for invalid snapshots."); }
+  };
+  const backup = new PostgresFileStorageBackupService({ pool, schemaName: "balabase" });
+  const validEnvelope = {
+    version: 1,
+    snapshotId: randomUUID(),
+    sourceSchema: "balabase",
+    createdAt: new Date().toISOString(),
+    tables: []
+  };
+  const invalidSnapshots = [
+    { ...validEnvelope, snapshotId: "not-a-snapshot-id" },
+    { ...validEnvelope, sourceSchema: "Bad-Schema" },
+    { ...validEnvelope, createdAt: "not-a-date" }
+  ];
+
+  for (const snapshot of invalidSnapshots) {
+    const expectedSha256 = requireDigest(Buffer.from(JSON.stringify(snapshot)));
+    await assert.rejects(
+      () => backup.restoreSnapshot({
+        snapshot,
+        expectedSha256,
+        targetSchemaName: `balabase_invalid_envelope_${randomUUID().replaceAll("-", "")}`
+      }),
+      /snapshot is invalid/
+    );
+  }
+
+  assert.equal(queryCount, 0, "invalid snapshot envelopes must be rejected before any database access");
+});
