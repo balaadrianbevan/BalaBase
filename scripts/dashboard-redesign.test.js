@@ -152,6 +152,12 @@ test("BalaAI dashboard provides a new-chat control and sends role-aware multi-tu
  assert.match(html,/send\.textContent="Thinking…"/);
  assert.match(html,/Project changed\. This conversation was cleared/);
 });
+test("BalaAI chat exposes safe provider diagnostics without treating offline fallback as model history",()=>{
+ assert.match(html,/error\.requestId=typeof data\.requestId==="string"\?data\.requestId:null/);
+ assert.match(html,/Request ID: \+error\.requestId/);
+ assert.match(html,/Model generation failed/);
+ assert.match(html,/Keep offline guidance out of model conversation history/);
+});
 test("engineering hubs disclose when dashboard controls are not exposed",()=>{
  assert.match(html,/does not initiate a restore or modify production data/);
  assert.match(html,/full visual function editor and execution console are not yet exposed/);
