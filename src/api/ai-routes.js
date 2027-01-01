@@ -43,7 +43,7 @@ function bearerToken(request) {
 }
 
 function conversationRouteFromPath(pathname) {
-  const match = pathname.match(/^\\/api\\/ai\\/projects\\/([^/]+)\\/conversations(?:\\/([^/]+))?$/);
+  const match = new RegExp("^/api/ai/projects/([^/]+)/conversations(?:/([^/]+))?$").exec(pathname);
   if (!match) return null;
   let projectId, conversationId = null;
   try {
