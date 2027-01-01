@@ -663,6 +663,16 @@
               "type": "string",
               "maxLength": 128
             }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "Optional UUID event cursor. Replays up to 500 retained events after this ID from this instance's event history.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
