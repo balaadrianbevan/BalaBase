@@ -308,6 +308,9 @@ test("BalaBase has a persistent personal assistant separate from the platform gu
  assert.match(html,/function mountBalaAssistant\(\)/);
  assert.match(html,/function showLogin\(\).*bbAssistantPanel/);
  assert.match(html,/webkitSpeechRecognition/);
+ assert.match(html,/speechSynthesis/);
+ assert.match(html,/SpeechSynthesisUtterance/);
+ assert.match(html,/bb-assistant-speak/);
 });
 
 test("navigation is grouped into stable workspace, backend, build, operations and account areas",()=>{
