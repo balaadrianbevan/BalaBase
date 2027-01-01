@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { BalaBaseFileStorage } from "./file-storage.js";
 import { createTigrisFileContentRuntime } from "./tigris-file-content-runtime.js";
 
@@ -21,10 +22,10 @@ function memoryAdapter() {
     async putObject({ key, body, ifAbsent }) {
       if (ifAbsent && objects.has(key)) throw Object.assign(new Error("exists"), { code: "OBJECT_ALREADY_EXISTS" });
       objects.set(key, Buffer.from(body));
-      return { key, size: body.length };
+      return { key, size: body.length, checksumSha256: createHash("sha256").update(body).digest("hex") };
     },
     async getObject({ key }) {
-      return objects.has(key) ? { key, body: Buffer.from(objects.get(key)) } : null;
+      return objects.has(key) ? { key, body: Buffer.from(objects.get(key)), checksumSha256: createHash("sha256").update(objects.get(key)).digest("hex") } : null;
     },
     async deleteObject({ key }) { const deleted = objects.delete(key); return { key, deleted }; },
     async checkConnection() { return { connected: true }; }
@@ -107,5 +108,21 @@ test("fails file downloads closed when remote object content is missing", async 
     storage.close();
     await runtime.close();
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+
+test("removes an object when remote read-after-write integrity verification fails", async () => {
+  const adapter = memoryAdapter();
+  adapter.getObject = async ({ key }) => ({ key, body: Buffer.from("tampered"), checksumSha256: createHash("sha256").update("tampered").digest("hex") });
+  const runtime = createTigrisFileContentRuntime({ env, adapterFactory: () => adapter });
+  try {
+    await assert.rejects(() => runtime.contentStore.putObject({
+      storedName: "a1b2c3d4-e5f6-4789-8123-456789abcdef.bin",
+      body: Buffer.from("original"), contentType: "text/plain"
+    }), error => error.code === "FILE_CONTENT_READBACK_FAILED");
+    assert.equal(adapter.objects.size, 0);
+  } finally {
+    await runtime.close();
   }
 });
