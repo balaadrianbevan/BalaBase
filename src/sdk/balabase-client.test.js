@@ -265,7 +265,7 @@ console.log("BalaBase function-job SDK tests passed.");
 const quotaRequests = [];
 const quotaClient = new BalaBaseClient({
   baseUrl: "https://api.balabase.example",
-  apiKey: "bb_live_test-quota",
+  apiKey: "bb_live_" + "A".repeat(43),
   fetchImpl: async (url, options) => {
     quotaRequests.push({ url, options });
     return new Response(JSON.stringify({ success: true, quota: { usedBytes: 5, maxBytes: 100 } }), {
@@ -276,6 +276,6 @@ const quotaClient = new BalaBaseClient({
 const quotaResult = await quotaClient.storage.getQuota("project/one");
 assert.equal(quotaRequests[0].url, "https://api.balabase.example/api/storage/projects/project%2Fone/quota");
 assert.equal(quotaRequests[0].options.method, "GET");
-assert.equal(quotaRequests[0].options.headers.get("authorization"), "Bearer bb_live_test-quota");
+assert.equal(quotaRequests[0].options.headers.get("authorization"), "Bearer bb_live_" + "A".repeat(43));
 assert.equal(quotaResult.quota.usedBytes, 5);
 console.log("BalaBase storage quota SDK tests passed.");
