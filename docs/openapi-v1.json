@@ -3,7 +3,7 @@
   "info": {
     "title": "BalaBase API",
     "version": "1.0.0",
-    "description": "Versioned contract for project API keys, database transactions, file storage, realtime endpoints and project AI APIs. API keys are project-scoped and returned once."
+    "description": "Versioned contract for project API keys, database transactions, file storage, realtime, function-job queue and project AI APIs. API keys are project-scoped and returned once."
   },
   "servers": [
     {
@@ -899,6 +899,104 @@
         },
         "x-required-scope": "ai:use"
       }
+    },
+    "/functions/projects/{projectId}/jobs": {
+      "get": {
+        "summary": "List recent project function jobs (queue metadata only)",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent project function-job metadata"
+          },
+          "401": {
+            "description": "Authentication or functions:read scope required"
+          },
+          "403": {
+            "description": "Project access denied"
+          }
+        },
+        "x-required-scope": "functions:read"
+      },
+      "post": {
+        "summary": "Enqueue a project function job (does not execute user code)",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FunctionJobRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Job metadata accepted into the queue"
+          },
+          "400": {
+            "description": "Invalid function job declaration"
+          },
+          "401": {
+            "description": "Authentication or functions:invoke scope required"
+          },
+          "403": {
+            "description": "Project access denied"
+          },
+          "413": {
+            "description": "Request body too large"
+          },
+          "503": {
+            "description": "Function queue unavailable"
+          }
+        },
+        "x-required-scope": "functions:invoke"
+      }
     }
   },
   "components": {
@@ -943,7 +1041,9 @@
                 "storage:write",
                 "realtime:subscribe",
                 "realtime:publish",
-                "ai:use"
+                "ai:use",
+                "functions:read",
+                "functions:invoke"
               ]
             }
           },
@@ -1095,6 +1195,26 @@
             "items": {
               "type": "object"
             }
+          }
+        }
+      },
+      "FunctionJobRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "functionName"
+        ],
+        "properties": {
+          "functionName": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9._-]{0,79}$"
+          },
+          "payload": {},
+          "maxAttempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 3
           }
         }
       }
