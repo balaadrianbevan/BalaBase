@@ -462,11 +462,24 @@ export class DatabaseFileStorageBackupService {
     if (!Array.isArray(objects) || objects.length >= 10000) {
       throw new Error("Remote file snapshot listing is incomplete; retention refused to delete objects.");
     }
+    // Validate the entire provider listing before the first deletion. A
+    // malformed entry late in the list must not leave retention half-applied.
+    const prefix = `${this.remotePrefix}/`;
+    const candidates = objects.map(object => {
+      if (!object || typeof object.key !== "string" || !object.key.startsWith(prefix)) {
+        throw new Error("Remote file snapshot listing contains an invalid object key; retention refused to delete objects.");
+      }
+      const segments = object.key.slice(prefix.length).split("/");
+      if (segments.length < 2 || segments.some(segment =>
+        !segment || segment === "." || segment === ".."
+      )) {
+        throw new Error("Remote file snapshot listing contains an invalid object path; retention refused to delete objects.");
+      }
+      return { key: object.key, snapshotId: segments[0] };
+    });
     const removed = [];
-    for (const object of objects) {
-      const suffix = object.key.slice(this.remotePrefix.length + 1);
-      const snapshotId = suffix.split("/")[0];
-      if (!SNAPSHOT_ID.test(snapshotId) || retained.has(snapshotId)) continue;
+    for (const object of candidates) {
+      if (!SNAPSHOT_ID.test(object.snapshotId) || retained.has(object.snapshotId)) continue;
       await objectStorage.deleteObject({ key: object.key });
       removed.push(object.key);
     }
