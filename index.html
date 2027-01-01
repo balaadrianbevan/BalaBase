@@ -76,6 +76,42 @@ body{background:radial-gradient(ellipse at 78% -10%,#123b68 0,transparent 34%),v
 @media(max-width:700px){.topbar{height:64px;padding:0 13px}.top-brand{font-size:21px}.topbar-tools{gap:7px}.global-search{width:auto;flex:1;padding:9px}.global-search input{font-size:12px}.sidebar{top:64px;width:min(290px,86vw);padding:16px 12px}.main{padding:20px 14px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{padding:14px}.card-icon{width:38px;height:38px;margin-bottom:12px}.quick-grid{grid-template-columns:1fr 1fr}.hero-panel{padding:20px}.hero-title{font-size:27px}}
 @media(max-width:420px){.cards{grid-template-columns:1fr}.quick-grid{grid-template-columns:1fr}.global-search{max-width:170px}}
 
+
+/* Reference-faithful BalaBase dashboard: desktop and mobile */
+:root{--bb-gold:#f4c65b;--bb-blue:#27a9ff;--bb-navy:#061326;--bb-line:#24466b}
+.bb-brand{display:flex;align-items:center;gap:12px;min-width:220px}.bb-brand-mark{display:grid;place-items:center;width:43px;height:43px;border:1px solid #c89b3b;border-radius:12px;color:#ffd36c;font-size:28px;text-shadow:0 0 18px #f4c65b;box-shadow:0 0 25px #e5ad3a33}.bb-brand-name{display:flex;flex-direction:column;color:#f4f7ff;font-size:25px;line-height:1.05}.bb-brand-name small{color:var(--bb-gold);font-family:Georgia,serif;font-style:italic;font-size:12px;margin-top:5px}
+.topbar{background:linear-gradient(100deg,#040b17f5,#091a31f2);border-bottom-color:#294767;box-shadow:0 8px 28px #0004}
+.global-search{border-radius:30px;box-shadow:inset 0 0 20px #1688f812}
+.bb-cosmic-hero{position:relative;isolation:isolate;overflow:hidden;min-height:255px;border:1px solid #2b5e8c;border-radius:20px;padding:clamp(22px,3.4vw,42px);background:radial-gradient(ellipse at 72% 45%,#0875c866 0,transparent 37%),linear-gradient(112deg,#071a31 0%,#06142a 56%,#071b35 100%);box-shadow:0 22px 58px #0005}
+.bb-hero-art{position:absolute;inset:0;z-index:-1;overflow:hidden;opacity:.95;background:radial-gradient(ellipse at 72% 100%,#168ce944,transparent 45%)}
+.bb-starfield{position:absolute;inset:0;background-image:radial-gradient(#c9eaff 1px,transparent 1px),radial-gradient(#6dc5ff 1px,transparent 1px);background-size:67px 59px,113px 97px;background-position:10px 5px,34px 29px;opacity:.24}
+.bb-planet{position:absolute;width:390px;height:390px;border-radius:50%;right:5%;top:-175px;background:radial-gradient(circle at 36% 38%,#7bd5ff 0,#1768b2 25%,#08234b 62%,#020a1b 74%);box-shadow:0 0 0 2px #42baff55,0 0 35px #168bff99,0 0 100px #0876dc55;opacity:.86}
+.bb-planet:before,.bb-planet:after{content:"";position:absolute;inset:12%;border-radius:50%;border:1px solid #8bdcff55;transform:rotate(-25deg) scaleX(1.2)}
+.bb-planet:after{inset:25% 7%;transform:rotate(28deg) scaleX(1.3);border-color:#6fcaff33}
+.bb-planet-grid{position:absolute;inset:0;border-radius:50%;background:repeating-linear-gradient(0deg,transparent 0 28px,#78cfff20 29px 30px),repeating-linear-gradient(90deg,transparent 0 38px,#78cfff18 39px 40px);mask-image:radial-gradient(circle,#000 0 65%,transparent 72%)}
+.bb-gateway{position:absolute;right:37%;bottom:0;width:112px;height:165px;filter:drop-shadow(0 0 18px #f5bb4e)}
+.bb-gateway:before{content:"";position:absolute;left:19px;top:5px;width:76px;height:138px;border:5px solid #e9b94d;border-bottom:0;border-radius:48px 48px 0 0;background:linear-gradient(180deg,#ffe9a966,#e8a73520 65%,transparent);box-shadow:inset 0 0 25px #ffd16a66,0 0 24px #e5a63288}
+.bb-gateway-light{position:absolute;z-index:1;left:34px;top:22px;width:47px;height:115px;background:linear-gradient(90deg,#ffe9a9,#fff5c4 50%,#bd7d20);clip-path:polygon(0 0,100% 8%,100% 100%,0 100%);opacity:.78}
+.bb-gateway-door{position:absolute;z-index:2;left:20px;top:8px;width:69px;height:130px;border:2px solid #ffd36d;transform:skewY(-7deg);transform-origin:left bottom;background:linear-gradient(90deg,#4c2a13cc,#e9ae37aa 55%,#3b2418);clip-path:polygon(0 0,100% 7%,100% 100%,0 100%)}
+.bb-gateway-steps{position:absolute;bottom:0;left:-20px;width:150px;height:27px;background:repeating-linear-gradient(0deg,#e9b74e 0 3px,#7a4c20 4px 7px);clip-path:polygon(17% 0,83% 0,100% 100%,0 100%)}
+.bb-hero-copy{position:relative;z-index:2;max-width:620px}.bb-eyebrow{font-size:10px;font-weight:850;letter-spacing:1.8px;color:#92b6d9}.bb-eyebrow>span{display:inline-block;width:7px;height:7px;border-radius:50%;background:#41d99b;margin-right:7px;box-shadow:0 0 12px #41d99b}
+.bb-hero-copy h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.035em;margin:15px 0 8px;color:#fff1c7;text-shadow:0 3px 20px #000}.bb-hero-welcome{font-size:17px;color:#e5efff;margin:0}.bb-motto-pill{display:inline-block;margin-top:17px;padding:9px 18px;border:1px solid #c89d43;border-radius:30px;color:#f6cc65;background:#061326a8;font-family:Georgia,serif;font-style:italic;font-weight:700;box-shadow:0 0 24px #d9a63822}
+.bb-hero-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:17px}.bb-hero-actions .primary{margin:0}.bb-hero-caption{position:absolute;right:28px;bottom:22px;z-index:2;display:flex;flex-direction:column;text-align:right;max-width:210px}.bb-hero-caption strong{color:#e7f4ff;font-size:15px}.bb-hero-caption span{color:#8bcfff;font-size:12px;margin-top:5px}
+.bb-home-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:17px;margin-top:22px;align-items:start}.bb-home-main{min-width:0}.bb-section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 14px}.bb-section-heading h2{font-size:20px;margin:5px 0 0;letter-spacing:-.03em}.bb-live-label{font-size:10px;color:#b5cce4;border:1px solid #2d5275;background:#0b2038;border-radius:30px;padding:7px 10px;white-space:nowrap}.bb-live-label i,.bb-status-card i{display:inline-block;width:7px;height:7px;background:#35d99a;border-radius:50%;margin-right:6px;box-shadow:0 0 9px #35d99a}
+.bb-service-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.bb-service-card{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;min-height:174px;text-align:left;padding:17px 15px;border:1px solid #246194;border-radius:15px;color:#f3f7ff;background:linear-gradient(145deg,#0d2948,#08182c);box-shadow:0 10px 24px #0003;transition:transform .2s,border-color .2s,box-shadow .2s}.bb-service-card:hover{transform:translateY(-4px);border-color:#68c6ff;box-shadow:0 15px 34px #0079d833}.bb-service-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:13px;margin-bottom:13px;font-size:25px;color:#47c5ff;background:#073e70;box-shadow:inset 0 0 18px #168bff44}.bb-service-title{font-weight:800;font-size:14px}.bb-service-description{font-size:11px;line-height:1.5;color:#a9bed6;margin-top:6px}.bb-service-foot{display:flex;justify-content:space-between;align-items:center;gap:4px;width:100%;margin-top:auto;padding-top:12px;font-size:9px;color:#86a7c8}.bb-service-foot b{font-size:16px;color:#67c8ff}
+.bb-service-card.green{border-color:#167b62;background:linear-gradient(145deg,#0a342f,#081c2b)}.bb-service-card.green .bb-service-icon{color:#54edb3;background:#064e3c}.bb-service-card.purple{border-color:#6848a8;background:linear-gradient(145deg,#251b45,#10192e)}.bb-service-card.purple .bb-service-icon{color:#c09aff;background:#42266d}.bb-service-card.gold{border-color:#a17b32;background:linear-gradient(145deg,#342817,#171b2b)}.bb-service-card.gold .bb-service-icon{color:#ffd66c;background:#5b421a}.bb-service-card.cyan{border-color:#177b8d;background:linear-gradient(145deg,#0b303d,#0b1d30)}.bb-service-card.cyan .bb-service-icon{color:#55e6e9;background:#07505b}
+.bb-quick-panel,.bb-account-strip,.bb-navigator-card,.bb-assistant-card,.bb-status-card{border:1px solid #294a6b;border-radius:16px;background:linear-gradient(145deg,#0d2038,#09172a);box-shadow:0 12px 28px #0003}
+.bb-quick-panel{padding:19px;margin-top:17px}.bb-quick-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}.bb-quick-steps button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-width:0;padding:13px;border:1px solid #28496a;border-radius:12px;background:#0b1b30;color:#eff6ff}.bb-quick-steps button>b{color:#6fc6ff;font-size:11px}.bb-step-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#103d67;color:#64c9ff;font-size:20px;margin:9px 0}.bb-quick-steps strong{font-size:11px}.bb-quick-steps small{font-size:10px;color:#91a9c3;line-height:1.4;margin-top:5px}
+.bb-account-strip{display:flex;justify-content:space-between;gap:14px;align-items:center;padding:14px 17px;margin-top:16px}.bb-account-strip div{display:flex;flex-direction:column;gap:5px;min-width:0}.bb-account-strip strong{font-size:12px;overflow-wrap:anywhere}.bb-account-strip>span{font-size:10px;color:#8ea8c4;overflow-wrap:anywhere;text-align:right}
+.bb-home-rail{display:grid;gap:13px}.bb-navigator-card{padding:18px;background:radial-gradient(circle at 85% 5%,#145b8c77,transparent 40%),linear-gradient(145deg,#102a48,#09182b)}.bb-rail-icon{font-size:30px;color:#f3c65b;text-shadow:0 0 16px #e8b74c;margin-bottom:8px}.bb-navigator-card h2{font-size:19px;margin:8px 0}.bb-navigator-card p,.bb-assistant-card>p{font-size:11px;line-height:1.6;color:#a8bdd5}.bb-navigator-card .primary{width:100%;margin-top:9px;font-size:12px}
+.bb-assistant-card{padding:16px}.bb-assistant-head{display:flex;align-items:center;gap:9px}.bb-assistant-head>span{font-size:24px;color:#f6c957}.bb-assistant-head div{display:flex;flex-direction:column;gap:3px}.bb-assistant-head strong{font-size:12px}.bb-assistant-head small{font-size:10px;color:#8eabc9}.bb-assistant-head i{margin-left:auto;font-size:8px;font-style:normal;color:#72caff;border:1px solid #285b85;border-radius:20px;padding:4px 6px}.bb-assistant-card>button{width:100%;text-align:left;padding:10px;margin-top:7px;border:1px solid #263f5e;border-radius:9px;background:#10233d;color:#dcecff;font-size:10px}.bb-assistant-card>button:hover{border-color:#49baff;background:#143354}.bb-assistant-note{font-size:9px;color:#819ab5;line-height:1.5;margin-top:12px;padding-top:10px;border-top:1px solid #243d59}
+.bb-status-card{padding:16px}.bb-status-card>div{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:9px 0;border-bottom:1px solid #203851;font-size:10px}.bb-status-card>div:last-child{border:0}.bb-status-card b{font-size:9px;color:#9bb5cf;text-align:right}
+.bb-bottom-line{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:20px;padding:15px 4px 2px;border-top:1px solid #2a4865;color:#a5b8ce;font-size:10px;letter-spacing:.8px}.bb-bottom-line strong{color:#f0c75b}
+@media(min-width:1450px){.bb-home-grid{grid-template-columns:minmax(0,1fr) 310px}.bb-service-card{min-height:185px;padding:20px}.bb-cosmic-hero{min-height:285px}}
+@media(max-width:1100px){.bb-home-grid{grid-template-columns:minmax(0,1fr) 255px}.bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-service-card{min-height:160px}.bb-quick-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-planet{right:-8%;opacity:.65}.bb-gateway{right:28%}}
+@media(max-width:760px){.topbar{height:68px;padding:0 12px}.bb-brand{min-width:0;gap:8px}.bb-brand-mark{width:35px;height:35px;font-size:22px}.bb-brand-name{font-size:20px}.bb-brand-name small{font-size:10px}.topbar-tools{gap:6px}.global-search{width:auto;min-width:0;flex:1;padding:8px 10px}.global-search input{font-size:11px}.global-search span:last-child{display:none}.menu-button{padding:8px 9px;font-size:11px}.sidebar{top:68px;width:min(300px,88vw)}.main{padding:16px 12px}.bb-cosmic-hero{min-height:260px;padding:22px 18px}.bb-hero-copy{max-width:100%}.bb-hero-copy h1{font-size:23px;max-width:330px}.bb-hero-welcome{font-size:14px}.bb-planet{width:260px;height:260px;right:-115px;top:-85px;opacity:.45}.bb-gateway{width:76px;height:118px;right:7%;bottom:0;opacity:.65;transform:scale(.78);transform-origin:bottom right}.bb-hero-caption{right:14px;bottom:12px;max-width:140px}.bb-hero-caption strong{font-size:11px}.bb-hero-caption span{font-size:9px}.bb-hero-actions{max-width:260px}.bb-hero-actions button{font-size:11px;padding:10px 12px}.bb-home-grid{grid-template-columns:1fr;gap:13px;margin-top:17px}.bb-home-rail{grid-template-columns:repeat(2,minmax(0,1fr))}.bb-status-card{grid-column:1/-1}.bb-section-heading h2{font-size:17px}.bb-service-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.bb-service-card{min-height:158px;padding:13px 11px}.bb-service-icon{width:37px;height:37px;font-size:21px}.bb-service-title{font-size:12px}.bb-service-description{font-size:10px}.bb-service-foot{font-size:8px}.bb-quick-panel{padding:13px}.bb-quick-steps{gap:7px}.bb-quick-steps button{padding:10px}.bb-quick-steps strong{font-size:10px}.bb-quick-steps small{font-size:9px}.bb-account-strip{align-items:flex-start;flex-direction:column}.bb-account-strip>span{text-align:left}.bb-bottom-line{font-size:8px;letter-spacing:.2px;flex-wrap:wrap}.bb-bottom-line strong{width:100%;order:3}}
+@media(max-width:390px){.global-search{max-width:130px}.bb-brand-name{font-size:18px}.bb-hero-copy h1{font-size:20px}.bb-hero-actions{gap:6px}.bb-hero-actions button{font-size:10px}.bb-home-rail{grid-template-columns:1fr}.bb-status-card{grid-column:auto}.bb-service-card{min-height:150px}}
+
 </style>
 </head>
 <body>
@@ -97,7 +133,7 @@ body{background:radial-gradient(ellipse at 78% -10%,#123b68 0,transparent 34%),v
 </div>
 <div class="login-message" id="loginMessage"></div><div class="footer">© BALABASE<br>FOR THE GLORY OF YAHUAH.</div>
 </div></div>
-<div id="dashboard" class="hidden"><header class="topbar"><div class="top-brand">Bala<span>Base</span></div><div class="topbar-tools"><label class="global-search" aria-label="Search BalaBase"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" placeholder="Search BalaBase features…" autocomplete="off"><span aria-hidden="true">⌘K</span></label><button class="menu-button" id="menuButton" aria-label="Toggle navigation menu">☰ Menu</button></div></header>
+<div id="dashboard" class="hidden"><header class="topbar"><div class="top-brand bb-brand"><span class="bb-brand-mark" aria-hidden="true">◈</span><span class="bb-brand-name">BalaBase<small>Build With Wisdom</small></span></div><div class="topbar-tools"><label class="global-search" aria-label="Search BalaBase"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" placeholder="Search BalaBase features…" autocomplete="off"><span aria-hidden="true">⌘K</span></label><button class="menu-button" id="menuButton" aria-label="Toggle navigation menu">☰ Menu</button></div></header>
 <div class="layout"><aside class="sidebar" id="sidebar">
 <div class="side-label">DEVELOPER PLATFORM</div><button class="nav-button active" data-page="overview">⌂ Overview</button><button class="nav-button" data-page="projects">▦ Projects</button>
 <div class="side-label">BACKEND SERVICES</div><button class="nav-button" data-page="users">♙ Authentication</button><button class="nav-button" data-page="database">▤ Database</button><button class="nav-button" data-page="storage">▣ File Storage</button><button class="nav-button" data-page="realtime">↔ Realtime</button><button class="nav-button" data-page="apis">⌘ API Management</button>
@@ -157,37 +193,72 @@ async function loadCurrentUser(){const result=await apiRequest("/api/auth/me");i
 function formatDate(value){if(!value)return "Not available";const date=new Date(value);if(Number.isNaN(date.getTime()))return "Not available";return date.toLocaleDateString("en-UG",{year:"numeric",month:"long",day:"numeric"})}
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,character=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character])}
 const modules={projects:{icon:"▦",title:"Projects",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"API Management",description:"Manage project API keys, permissions and request usage."},ai:{icon:"✧",title:"BalaBase AI Studio",description:"Build AI applications using connected models."},"ai-guide":{icon:"⌖",title:"AI Navigator",description:"Search platform tools and follow guided setup paths."},hosting:{icon:"◎",title:"Hosting",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
-function renderOverview(){const user=currentUser||{};pageContent.innerHTML=`
-<section class="hero-panel">
- <div><div class="hero-kicker">Your independent developer platform</div><h1 class="hero-title">Build boldly with <span>BalaBase.</span></h1><div class="subtext">Your backend workspace for projects, identity, data, files, APIs and AI.</div><div class="hero-actions"><button class="primary" data-home-page="projects">Create or view projects →</button><button class="secondary" data-home-page="ai-guide">Open AI Navigator</button></div></div>
- <aside class="hero-aside"><strong>“Build With Wisdom”</strong><p>One workspace to build, secure and operate your applications. Start with a project, connect the services you need, and grow step by step.</p></aside>
-</section>
-<div class="section"><div class="section-title">Platform foundations</div><div class="cards">
- <article class="card"><div class="card-icon">▦</div><h3>Projects</h3><p>Organize applications and their backend resources.</p><div class="stat">Project workspace</div><button class="secondary" data-home-page="projects">Open Projects →</button></article>
- <article class="card"><div class="card-icon">♙</div><h3>Authentication</h3><p>BalaBase-managed accounts and secure sessions.</p><div class="stat">Independent service</div><button class="secondary" data-home-page="users">Manage identity →</button></article>
- <article class="card"><div class="card-icon">▤</div><h3>Database</h3><p>Store and work with application data through BalaBase.</p><div class="stat">Database services</div><button class="secondary" data-home-page="database">Open Database →</button></article>
- <article class="card"><div class="card-icon">▣</div><h3>File Storage</h3><p>Manage application files, access and storage usage.</p><div class="stat">Storage workspace</div><button class="secondary" data-home-page="storage">Open Storage →</button></article>
- <article class="card"><div class="card-icon">⌘</div><h3>API Management</h3><p>Manage project API credentials and permissions.</p><div class="stat">Developer tools</div><button class="secondary" data-home-page="apis">Manage APIs →</button></article>
- <article class="card"><div class="card-icon">↔</div><h3>Realtime</h3><p>Explore project-scoped events and live updates.</p><div class="stat">Realtime foundation</div><button class="secondary" data-home-page="realtime">Open Realtime →</button></article>
- <article class="card"><div class="card-icon">✧</div><h3>BalaAI Studio</h3><p>Use the authenticated AI API when a provider is enabled.</p><div class="stat">Provider configuration required</div><button class="secondary" data-home-page="ai">Open AI Studio →</button></article>
- <article class="card"><div class="card-icon">⌖</div><h3>AI Navigator</h3><p>Find platform features and follow guided workflows.</p><div class="stat">Built-in guidance</div><button class="secondary" data-home-page="ai-guide">Get guided help →</button></article>
- </div></div>
-<div class="section dashboard-columns">
- <div><div class="section-title">Quick start</div><div class="quick-grid">
-  <article class="quick-step"><small>01 / PROJECT</small><strong>Create your workspace</strong><p>Start with a project for your application.</p><button class="secondary" data-home-page="projects">Open Projects</button></article>
-  <article class="quick-step"><small>02 / DATA</small><strong>Plan your database</strong><p>Shape the records your application needs.</p><button class="secondary" data-home-page="database">Open Database</button></article>
-  <article class="quick-step"><small>03 / IDENTITY</small><strong>Secure user access</strong><p>Review accounts and authentication.</p><button class="secondary" data-home-page="users">Open Auth</button></article>
-  <article class="quick-step"><small>04 / CONNECT</small><strong>Connect your app</strong><p>Review API keys and their scopes.</p><button class="secondary" data-home-page="apis">Open APIs</button></article>
- </div>
- <div class="section"><div class="section-title">Your account</div><div class="account-box">
- <div class="account-row"><span>Account email</span><span>${escapeHTML(user.email||"Not available")}</span></div><div class="account-row"><span>User ID</span><span>${escapeHTML(user.id||"Not available")}</span></div><div class="account-row"><span>Account created</span><span>${formatDate(user.createdAt)}</span></div><div class="account-row"><span>Authentication</span><span class="status">BalaBase API</span></div><div class="account-row"><span>Account store</span><span id="profileStatus" class="status">BalaBase user store</span></div></div><div id="notice"></div></div></div>
- <aside><div class="section-title">Platform status</div><div class="panel-message"><div class="health-list">
-  <div class="health-row"><span>Authentication</span><span>Backend service</span></div><div class="health-row"><span>Projects</span><span>Backend service</span></div><div class="health-row"><span>Database</span><span>Backend service</span></div><div class="health-row"><span>File Storage</span><span>Availability depends on storage configuration</span></div><div class="health-row"><span>Realtime</span><span>Instance-bound delivery</span></div><div class="health-row"><span>BalaAI</span><span>Provider required</span></div><div class="health-row"><span>Hosting</span><span>Under development</span></div>
- </div><p style="font-size:11px;color:var(--muted);margin:14px 0 0">This panel describes current capability boundaries; it does not invent live health checks or usage metrics.</p></div></aside>
-</div>`;
-pageContent.querySelectorAll("[data-home-page]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.homePage)));
+function renderOverview(){
+ const user=currentUser||{};
+ const cards=[
+  ["projects","▦","Projects","Create and manage your applications.","Project workspace","blue"],
+  ["users","⬡","Authentication","Secure accounts, sessions and permissions.","BalaBase identity","green"],
+  ["database","▤","Database","Store, query and manage application data.","Database workspace","purple"],
+  ["storage","▣","File Storage","Upload, organize and access application files.","Object storage workspace","gold"],
+  ["apis","⌘","API Management","Create scoped keys and connect your apps.","Developer tools","cyan"],
+  ["realtime","◉","Realtime","Publish events and receive live updates.","Instance-bound delivery","blue"],
+  ["ai","✧","AI Studio","Use AI through a configured server provider.","Provider configuration required","purple"],
+  ["hosting","⬆","Hosting","Explore deployment and runtime capabilities.","Under development","green"]
+ ];
+ pageContent.innerHTML=`
+ <section class="bb-cosmic-hero">
+  <div class="bb-hero-art" aria-hidden="true">
+   <div class="bb-starfield"></div><div class="bb-planet"><div class="bb-planet-grid"></div></div>
+   <div class="bb-gateway"><span class="bb-gateway-light"></span><span class="bb-gateway-door"></span><span class="bb-gateway-steps"></span></div>
+  </div>
+  <div class="bb-hero-copy">
+   <div class="bb-eyebrow"><span></span> YOUR DEVELOPER WORKSPACE</div>
+   <h1>HALAL ABBA ALUAH YAHUAH ALAHIYM.</h1>
+   <p class="bb-hero-welcome">Welcome back, ${escapeHTML(user.name||user.email||"Bala")}!</p>
+   <div class="bb-motto-pill">✦ &nbsp; Build With Wisdom &nbsp; ✦</div>
+   <div class="bb-hero-actions"><button class="primary" data-home-page="projects">Explore Projects <span>→</span></button><button class="secondary" data-home-page="ai-guide">Open AI Navigator</button></div>
+  </div>
+  <div class="bb-hero-caption"><strong>Build with purpose.</strong><span>Powerful backend. Infinite possibilities.</span></div>
+ </section>
+ <section class="bb-home-grid">
+  <div class="bb-home-main">
+   <div class="bb-section-heading"><div><span class="bb-eyebrow">THE PLATFORM</span><h2>Your BalaBase workspace</h2></div><span class="bb-live-label"><i></i> Independent backend</span></div>
+   <div class="bb-service-grid">${cards.map((item,index)=>`
+    <button class="bb-service-card ${item[5]}" type="button" data-home-page="${item[0]}">
+     <span class="bb-service-icon">${item[1]}</span><span class="bb-service-title">${item[2]}</span><span class="bb-service-description">${item[3]}</span><span class="bb-service-foot">${item[4]} <b>↗</b></span>
+    </button>`).join("")}</div>
+   <section class="bb-quick-panel">
+    <div class="bb-section-heading"><div><span class="bb-eyebrow">GET MOVING</span><h2>Quick start</h2></div><button class="secondary" data-home-page="ai-guide">View guided setup →</button></div>
+    <div class="bb-quick-steps">
+     <button data-home-page="projects"><b>01</b><span class="bb-step-icon">＋</span><strong>Create a project</strong><small>Start your application workspace</small></button>
+     <button data-home-page="database"><b>02</b><span class="bb-step-icon">▤</span><strong>Connect your data</strong><small>Explore database collections</small></button>
+     <button data-home-page="users"><b>03</b><span class="bb-step-icon">⬡</span><strong>Secure your users</strong><small>Manage authentication</small></button>
+     <button data-home-page="apis"><b>04</b><span class="bb-step-icon">&lt;/&gt;</span><strong>Build your API</strong><small>Connect your application</small></button>
+    </div>
+   </section>
+   <section class="bb-account-strip"><div><span class="bb-eyebrow">SIGNED-IN ACCOUNT</span><strong>${escapeHTML(user.email||"Account details unavailable")}</strong></div><span>Account ID · ${escapeHTML(user.id||"Unavailable")}</span></section>
+  </div>
+  <aside class="bb-home-rail">
+   <section class="bb-navigator-card">
+    <div class="bb-rail-icon">✧</div><span class="bb-eyebrow">YOUR PLATFORM GUIDE</span><h2>BalaAI Navigator</h2>
+    <p>Find features, understand each service and follow guided workflows across BalaBase.</p>
+    <button class="primary" data-home-page="ai-guide">Open AI Navigator →</button>
+   </section>
+   <section class="bb-assistant-card">
+    <div class="bb-assistant-head"><span>✦</span><div><strong>BalaAI Assistant</strong><small>Guided help</small></div><i>BUILT-IN</i></div>
+    <p>What would you like to work on?</p>
+    <button data-home-page="projects">How do I create a project?</button>
+    <button data-home-page="database">How do I use the database?</button>
+    <button data-home-page="apis">How do API keys work?</button>
+    <button data-home-page="ai-guide">Show me the getting started guide</button>
+    <div class="bb-assistant-note">This panel opens built-in guidance. Live AI responses require an enabled server-side provider.</div>
+   </section>
+   <section class="bb-status-card"><span class="bb-eyebrow">PLATFORM CAPABILITIES</span><div><i></i> Authentication <b>Available</b></div><div><i></i> Projects <b>Available</b></div><div><i></i> Database <b>Available</b></div><div><i></i> AI inference <b>Provider needed</b></div><div><i></i> Hosting <b>In development</b></div></section>
+  </aside>
+ </section>
+ <div class="bb-bottom-line"><span>© BALABASE</span><strong>FOR THE GLORY OF YAHUAH.</strong><span>Build With Wisdom</span></div>`;
+ pageContent.querySelectorAll("[data-home-page]").forEach(button=>button.addEventListener("click",()=>openPage(button.dataset.homePage)));
 }
-
 async function renderAiStudio(){
   pageContent.innerHTML=`
     <h1 class="welcome">BalaBase AI Studio</h1>
