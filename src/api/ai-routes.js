@@ -51,7 +51,7 @@ function conversationRouteFromPath(pathname) {
     if (match[2]) conversationId = decodeURIComponent(match[2]);
   } catch { return null; }
   const valid = value => value && value.trim() === value && value.length <= 128 &&
-    !value.includes("/") && !value.includes("\\\\") && !value.includes("\\0");
+    !value.includes("/") && !value.includes("\\") && !value.includes("\0");
   if (!valid(projectId) || (conversationId !== null && !valid(conversationId))) return null;
   return { projectId, conversationId };
 }
