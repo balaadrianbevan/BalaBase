@@ -278,3 +278,8 @@ test("API Management and other workspaces use consistent dark form-control surfa
  assert.match(html,/::placeholder/);
  assert.match(html,/accent-color:var\(--blue2\)/);
 });
+
+
+test("BalaAI welcome greeting begins with the full praise",()=>{
+ assert.match(html,/HALAL YAHUAH ALUAH! I am BalaAI, your BalaBase platform guide\./);
+});
