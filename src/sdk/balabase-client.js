@@ -256,6 +256,7 @@ export class BalaBaseClient {
     if (externalSignal && typeof externalSignal.addEventListener !== "function") {
       throw new TypeError("Realtime signal must be an AbortSignal.");
     }
+    const path = `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`;
     const controller = new AbortController();
     const abortExternal = () => controller.abort(externalSignal?.reason);
     if (externalSignal?.aborted) {
@@ -264,8 +265,6 @@ export class BalaBaseClient {
       });
     }
     externalSignal?.addEventListener("abort", abortExternal, { once: true });
-
-    const path = `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`;
     let response;
     try {
       response = await this.fetch(`${this.baseUrl}${path}`, {

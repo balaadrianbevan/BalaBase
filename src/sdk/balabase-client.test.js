@@ -214,3 +214,19 @@ await assert.rejects(
   }),
   error => error instanceof BalaBaseApiError && error.code === "REQUEST_ABORTED"
 );
+
+
+// Validate project identifiers before registering external cancellation listeners.
+let invalidProjectSignalListeners = 0;
+const invalidProjectSignal = {
+  aborted: false,
+  addEventListener() { invalidProjectSignalListeners += 1; },
+  removeEventListener() {}
+};
+await assert.rejects(
+  () => realtimeClient.realtime.subscribe("", "updates", {
+    signal: invalidProjectSignal
+  }),
+  TypeError
+);
+assert.equal(invalidProjectSignalListeners, 0);
