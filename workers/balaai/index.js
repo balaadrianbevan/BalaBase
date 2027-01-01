@@ -8,6 +8,7 @@
 const MAX_BODY_BYTES = 24 * 1024;
 const MAX_INPUT_CHARS = 12000;
 const MAX_OUTPUT_TOKENS = 2048;
+const MAX_OUTPUT_CHARS = 24000;
 const MODEL_ID = "balabase-free-chat";
 const CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
@@ -147,6 +148,9 @@ export async function handleRequest(request, env) {
         : result?.choices?.[0]?.message?.content);
     if (typeof content !== "string" || !content.trim()) {
       return json(502, { error: { message: "The inference model returned no text.", type: "server_error" } });
+    }
+    if (content.length > MAX_OUTPUT_CHARS) {
+      return json(502, { error: { message: "The inference model response exceeded the output limit.", type: "server_error" } });
     }
     return json(200, {
       id: "chatcmpl-" + crypto.randomUUID(),
