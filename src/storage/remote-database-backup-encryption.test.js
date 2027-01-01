@@ -179,3 +179,52 @@ test("encrypted restore rejects modified ciphertext before invoking restore", as
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("encrypted restore rejects unsupported or malformed receipt metadata before downloading", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "balabase-invalid-receipt-"));
+  const backupPath = join(directory, "backup.sqlite");
+  const plaintext = Buffer.from("strict encrypted receipt validation fixture");
+  await writeFile(backupPath, plaintext, { mode: 0o600 });
+  const storage = memoryStorage();
+  const key = randomBytes(32).toString("base64");
+  let downloadCalls = 0;
+  const originalDownload = storage.downloadToFile;
+  storage.downloadToFile = async args => {
+    downloadCalls += 1;
+    return originalDownload(args);
+  };
+  const verifyBackup = async path => {
+    const bytes = await readFile(path);
+    return { valid: bytes.equals(plaintext), sha256: hash(bytes), sizeBytes: bytes.length };
+  };
+  const service = new RemoteDatabaseBackupService({
+    objectStorage: storage, encryptionKey: key, encryptionKeyId: "strict-receipt",
+    verifyBackup, restoreService: { async restoreDatabase() { throw new Error("restore must not run"); } }
+  });
+  try {
+    const receipt = await service.publishBackup({ backupPath, backupId: "strict-receipt", expectedSHA256: hash(plaintext) });
+    const invalidReceipts = [
+      value => { value.encryption.format = "unknown-format"; },
+      value => { value.encryption.version = 2; },
+      value => { value.encryption.algorithm = "aes-128-gcm"; },
+      value => { value.encryption.keyId = "../invalid"; },
+      value => { value.ciphertextSha256 = "not-a-sha256"; },
+      value => { value.ciphertextSizeBytes = 0; },
+      value => { value.sizeBytes = 0; },
+      value => { value.sha256 = "not-a-sha256"; }
+    ];
+    for (const mutate of invalidReceipts) {
+      const invalid = structuredClone(receipt);
+      mutate(invalid);
+      await assert.rejects(() => service.restoreBackup({
+        objectKey: receipt.objectKey, remoteReceipt: invalid,
+        destinationPath: join(directory, "never-restored.sqlite"),
+        expectedSHA256: receipt.sha256, confirmOfflineRestore: true
+      }), { code: "INVALID_REMOTE_BACKUP_RECEIPT" });
+    }
+    assert.equal(downloadCalls, 0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
