@@ -78,6 +78,25 @@ try {
   assert.equal(usage[0].request_count, 1);
   assert.equal(usage[0].method, "GET");
   assert.equal(usage[0].route, "/api/database/projects/:projectId/collections");
+  for (const [route, expected] of [
+    ["/api/auth/password-reset/very-secret-reset-token", "/api/auth/password-reset/:redacted"],
+    ["/api/auth/verify-email/very-secret-verification-token", "/api/auth/verify-email/:redacted"],
+    ["/api/users/person@example.com/profile", "/api/users/:redacted/profile"],
+    ["/api/sessions/12345678901234567890123456789012", "/api/sessions/:redacted"]
+  ]) {
+    service.recordUsage({ keyId: created.key.id, projectId: project.id, method: "GET", route });
+  }
+  const redacted = await service.usage({
+    securityContext: context, projectId: project.id, keyId: created.key.id, since: 0, limit: 100
+  });
+  for (const expected of [
+    "/api/auth/password-reset/:redacted",
+    "/api/auth/verify-email/:redacted",
+    "/api/users/:redacted/profile",
+    "/api/sessions/:redacted"
+  ]) {
+    assert.ok(redacted.some(row => row.route === expected), `expected redacted telemetry route: ${expected}`);
+  }
   console.log("API key service tests passed.");
 } finally {
   store.close();
