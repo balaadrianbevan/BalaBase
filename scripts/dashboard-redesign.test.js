@@ -123,7 +123,7 @@ test("overview restores guided developer quick start and real signed-in account 
 });
 
 test("technology command centre exposes all ten platform engineering phases",()=>{
- for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","BalaAI Navigator","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
+ for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","Platform Guide","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
  assert.match(html,/PHASE 10 · SECURITY & GOVERNANCE/);
  assert.match(html,/Ten platform engineering phases/);
  assert.match(html,/13\+ platform workspaces/);
