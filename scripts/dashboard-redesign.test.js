@@ -190,3 +190,22 @@ test("Monitoring workspace displays live health and readiness without invented t
  assert.match(html,/does not invent traffic, latency or capacity metrics/);
  assert.match(html,/Application log search, trace correlation, historical metrics and alert delivery are not yet exposed/);
 });
+
+
+test("API Playground supports real atomic database transactions with deletion confirmation",()=>{
+ assert.match(html,/value="transaction"/);
+ assert.match(html,/\/api\/database\/projects\/.*\/transactions/);
+ assert.match(html,/This atomic transaction includes record deletions/);
+ assert.match(html,/between 1 and 50 database operations/);
+});
+test("Backup and Recovery workspace reads real backup targets and restore readiness without mutating production",()=>{
+ assert.match(html,/async function renderRecovery\(\)/);
+ assert.match(html,/fetch\(apiUrl\("\/health"\)/);
+ for(const field of ["databaseBackups","remoteRestore","persistence","fileContentBackupStatus"])assert.ok(html.includes(field),field);
+ assert.match(html,/No restore, rollback, cutover or production data mutation is initiated here/);
+ assert.match(html,/measured isolated restore drill/);
+});
+test("Monitoring exposes the configured remote file content provider separately from metadata and quotas",()=>{
+ assert.match(html,/Content: \"\+String\(data\.runtime\?\.fileStorage\?\.contentStore/);
+ assert.match(html,/contentStorageMode/);
+});
