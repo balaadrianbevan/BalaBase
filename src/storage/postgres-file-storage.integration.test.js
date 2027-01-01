@@ -144,6 +144,7 @@ test("PostgreSQL file metadata and quota stores enforce isolation, atomic reserv
     let concurrentQuotaMutationApplied=false;
     const backupPool={
       query:(...args)=>pool.query(...args),
+      end:(...args)=>pool.end(...args),
       connect:async()=>{
         const client=await pool.connect();
         return {
@@ -327,7 +328,7 @@ test("PostgreSQL file snapshot restore rejects invalid envelope fields before da
         expectedSha256,
         targetSchemaName: `balabase_invalid_envelope_${randomUUID().replaceAll("-", "")}`
       }),
-      /snapshot is invalid/
+      /snapshot (?:is invalid|document metadata is invalid)/
     );
   }
 
