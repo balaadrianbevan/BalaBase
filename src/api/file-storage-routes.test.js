@@ -110,6 +110,11 @@ const asyncListFileStorage = new Proxy(fileStorage, {
 });
 
 const handler = createFileStorageRoutes({
+  quotaStore: {
+    getUsage(ownerId, projectId) {
+      return { ownerId, projectId, usedBytes: 512, usedFiles: 2, reservedBytes: 64, reservedFiles: 1, maxBytes: 4096, maxFiles: 20, availableBytes: 3520, availableFiles: 17, updatedAt: "2027-01-01T00:00:00.000Z" };
+    }
+  },
   fileStorage: asyncListFileStorage,
   securityContextAuthenticator,
   projectAuthorization,
@@ -200,6 +205,40 @@ async function run() {
 
     test("Reject unknown storage endpoints", () => {
       assert.equal(unknownEndpoint.status, 404);
+    });
+
+    const quotaResponse = await fetch(
+      `${baseURL}/api/storage/projects/project-1/quota`,
+      { headers }
+    );
+    const quotaPayload = await quotaResponse.json();
+    test("Expose sanitized project storage quota to authorized sessions", () => {
+      assert.equal(quotaResponse.status, 200);
+      assert.deepEqual(quotaPayload.quota, {
+        usedBytes: 512, usedFiles: 2, reservedBytes: 64, reservedFiles: 1,
+        maxBytes: 4096, maxFiles: 20, availableBytes: 3520, availableFiles: 17,
+        updatedAt: "2027-01-01T00:00:00.000Z"
+      });
+      assert.equal("ownerId" in quotaPayload.quota, false);
+      assert.equal("projectId" in quotaPayload.quota, false);
+    });
+
+    const apiKeyQuotaResponse = await fetch(
+      `${baseURL}/api/storage/projects/project-1/quota`,
+      { headers: { Authorization: "Bearer bb_live_test-token" } }
+    );
+    test("Allow storage:read project keys to read quota", () => {
+      assert.equal(apiKeyQuotaResponse.status, 200);
+    });
+
+    deniedPermission = PERMISSIONS.RECORD_READ;
+    const deniedQuotaResponse = await fetch(
+      `${baseURL}/api/storage/projects/project-1/quota`,
+      { headers }
+    );
+    deniedPermission = null;
+    test("Enforce project read permission for quota disclosure", () => {
+      assert.equal(deniedQuotaResponse.status, 403);
     });
 
     const unsupportedMethod = await fetch(

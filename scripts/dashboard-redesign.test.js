@@ -209,3 +209,12 @@ test("Monitoring exposes the configured remote file content provider separately 
  assert.match(html,/Content: \"\+String\(data\.runtime\?\.fileStorage\?\.contentStore/);
  assert.match(html,/contentStorageMode/);
 });
+
+
+test("Analytics workspace reads real project API keys, file metadata, storage quota and AI usage",()=>{
+ assert.match(html,/async function renderAnalytics\(\)/);
+ for(const endpoint of ["/api/projects/","/api/storage/projects/","/quota","/api/ai/projects/","/usage?limit=200"])assert.ok(html.includes(endpoint),endpoint);
+ assert.match(html,/No synthetic traffic or estimated capacity is shown/);
+ assert.match(html,/quota ledger/);
+ assert.match(html,/recorded daily request and character counters/);
+});

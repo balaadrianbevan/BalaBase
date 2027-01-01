@@ -543,7 +543,8 @@ const fileStorageHandler =
     fileStorage,
     securityContextAuthenticator,
     projectAuthorization,
-    apiKeys: authenticationSystem.apiKeys
+    apiKeys: authenticationSystem.apiKeys,
+    quotaStore: fileStorageQuota
   });
 
 const protectedFileStorageHandler =

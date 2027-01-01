@@ -151,6 +151,7 @@ export function createFileStorageRoutes(options = {}) {
     options.securityContextAuthenticator;
   const projectAuthorization = options.projectAuthorization;
   const apiKeys = options.apiKeys;
+  const quotaStore = options.quotaStore;
 
   if (
     !fileStorage ||
@@ -186,11 +187,15 @@ export function createFileStorageRoutes(options = {}) {
     try {
       const url = new URL(request.url, "http://localhost");
 
+      const quotaMatch = url.pathname.match(
+        /^\/api\/storage\/projects\/([^/]+)\/quota$/
+      );
       const match = url.pathname.match(
         /^\/api\/storage\/projects\/([^/]+)\/files(?:\/([^/]+))?$/
       );
+      const isQuotaRequest = Boolean(quotaMatch);
 
-      if (!match) {
+      if (!match && !quotaMatch) {
         sendJSON(response, 404, {
           success: false,
           error: "File storage endpoint not found.",
@@ -201,11 +206,11 @@ export function createFileStorageRoutes(options = {}) {
       }
 
       const projectId = decodePathValue(
-        match[1],
+        (quotaMatch || match)[1],
         "project ID"
       );
 
-      const fileId = match[2]
+      const fileId = !isQuotaRequest && match[2]
         ? decodePathValue(match[2], "file ID")
         : null;
 
@@ -214,8 +219,8 @@ export function createFileStorageRoutes(options = {}) {
       if (
         !(
           method === "GET" ||
-          (method === "POST" && !fileId) ||
-          (method === "DELETE" && fileId)
+          (!isQuotaRequest && method === "POST" && !fileId) ||
+          (!isQuotaRequest && method === "DELETE" && fileId)
         )
       ) {
         sendJSON(response, 405, {
@@ -278,6 +283,37 @@ export function createFileStorageRoutes(options = {}) {
         if (apiKeyOwnerId) return { ownerId: apiKeyOwnerId };
         return runSecurity(callback);
       };
+
+      // Read project storage quota without exposing owner or project identifiers.
+      if (isQuotaRequest) {
+        if (!quotaStore || typeof quotaStore.getUsage !== "function") {
+          throw new FileRouteError("File quota reporting is unavailable.", 503, "FILE_QUOTA_UNAVAILABLE");
+        }
+        const authorization = await authorizeForFile(() =>
+          fileSecurity.requirePermission({
+            securityContext,
+            projectId,
+            permission: PERMISSIONS.RECORD_READ
+          })
+        );
+        const ownerId = validateId(authorization.ownerId, "project owner ID");
+        const usage = await quotaStore.getUsage(ownerId, projectId);
+        sendJSON(response, 200, {
+          success: true,
+          quota: {
+            usedBytes: usage.usedBytes,
+            usedFiles: usage.usedFiles,
+            reservedBytes: usage.reservedBytes,
+            reservedFiles: usage.reservedFiles,
+            maxBytes: usage.maxBytes,
+            maxFiles: usage.maxFiles,
+            availableBytes: usage.availableBytes,
+            availableFiles: usage.availableFiles,
+            updatedAt: usage.updatedAt ?? null
+          }
+        });
+        return;
+      }
 
       // UPLOAD
 

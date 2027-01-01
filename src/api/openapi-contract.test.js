@@ -42,3 +42,12 @@ test("documents scoped function-job enqueue and listing operations", () => {
   assert.equal(spec.components.schemas.FunctionJobRequest.properties.maxAttempts.maximum, 10);
   assert.ok(spec.components.schemas.ApiKeyCreateRequest.properties.scopes.items.enum.includes("functions:invoke"));
 });
+
+
+test("documents project storage quota reporting with least-privilege scope", () => {
+  const operation = spec.paths["/storage/projects/{projectId}/quota"].get;
+  assert.equal(operation["x-required-scope"], "storage:read");
+  assert.deepEqual(operation.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
+  assert.ok(spec.components.schemas.ProjectStorageQuota.required.includes("availableBytes"));
+  assert.ok(spec.components.schemas.ProjectStorageQuota.required.includes("reservedBytes"));
+});

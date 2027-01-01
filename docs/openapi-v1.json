@@ -997,6 +997,63 @@
         },
         "x-required-scope": "functions:invoke"
       }
+    },
+    "/storage/projects/{projectId}/quota": {
+      "get": {
+        "summary": "Read project file storage quota and usage",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project storage usage and available quota",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "quota"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "quota": {
+                      "$ref": "#/components/schemas/ProjectStorageQuota"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication or storage:read scope required"
+          },
+          "403": {
+            "description": "Project read permission denied"
+          },
+          "503": {
+            "description": "Quota reporting unavailable"
+          }
+        },
+        "x-required-scope": "storage:read"
+      }
     }
   },
   "components": {
@@ -1215,6 +1272,60 @@
             "minimum": 1,
             "maximum": 10,
             "default": 3
+          }
+        }
+      },
+      "ProjectStorageQuota": {
+        "type": "object",
+        "required": [
+          "usedBytes",
+          "usedFiles",
+          "reservedBytes",
+          "reservedFiles",
+          "maxBytes",
+          "maxFiles",
+          "availableBytes",
+          "availableFiles"
+        ],
+        "properties": {
+          "usedBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "usedFiles": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reservedBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reservedFiles": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxBytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxFiles": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "availableBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "availableFiles": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       }
