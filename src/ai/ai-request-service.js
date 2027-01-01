@@ -219,7 +219,14 @@ export class BalaBaseAiRequestService {
         throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
       }
       if (error instanceof AiRequestError) throw error;
-      throw new AiRequestError("AI provider request failed.", "AI_PROVIDER_FAILED", 502);
+      const failure = new AiRequestError(
+        "AI provider request failed.",
+        typeof error?.code === "string" ? error.code : "AI_PROVIDER_FAILED",
+        Number.isInteger(error?.status) ? error.status : 502
+      );
+      failure.requestId = requestId;
+      failure.upstreamStatus = Number.isInteger(error?.upstreamStatus) ? error.upstreamStatus : null;
+      throw failure;
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener("abort", propagateAbort);
