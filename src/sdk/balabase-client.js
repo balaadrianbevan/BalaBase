@@ -129,6 +129,21 @@ export class BalaBaseClient {
       )
     });
 
+    this.functions = Object.freeze({
+      enqueue: (projectId, { functionName, payload = null, maxAttempts = 3 }, options = {}) => {
+        const name = requiredText(functionName, "Function name");
+        if (!/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(name)) throw new TypeError("Function name is invalid.");
+        if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw new TypeError("maxAttempts must be an integer from 1 to 10.");
+        return this.request(`/api/functions/projects/${encode(projectId, "Project ID")}/jobs`, {
+          ...options, method: "POST", body: { functionName: name, payload, maxAttempts }
+        });
+      },
+      listJobs: (projectId, { limit = 50 } = {}, options = {}) => {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new TypeError("Job limit must be an integer from 1 to 100.");
+        return this.request(`/api/functions/projects/${encode(projectId, "Project ID")}/jobs?limit=${limit}`, options);
+      }
+    });
+
     this.realtime = Object.freeze({
       publish: (projectId, topic, payload, type = "message") => {
         const cleanTopic = requiredText(topic, "Realtime topic");

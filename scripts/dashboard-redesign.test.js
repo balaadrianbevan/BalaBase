@@ -174,3 +174,19 @@ test("API Playground uses authenticated project-scoped database endpoints and re
  assert.match(html,/arbitrary URLs cannot be submitted/);
  assert.match(html,/function refreshPath\(\)/);
 });
+
+
+test("Functions workspace submits and inspects authenticated project-scoped queue jobs without executing user code",()=>{
+ assert.match(html,/async function renderFunctions\(\)/);
+ assert.match(html,/api\/functions\/projects\//);
+ assert.match(html,/functionName,payload:data,maxAttempts:Number\(attempts\.value\)/);
+ assert.match(html,/Customer code was not executed/);
+ assert.match(html,/Sandboxed workers, CPU\/memory\/time limits, secrets isolation/);
+});
+test("Monitoring workspace displays live health and readiness without invented telemetry",()=>{
+ assert.match(html,/async function renderObservability\(\)/);
+ assert.match(html,/fetch\(apiUrl\("\/health"\)/);
+ for(const field of ["authentication","database","fileStorage","recovery","realtime","ai","compute","observability","security"])assert.ok(html.includes("data.runtime?."+field),field);
+ assert.match(html,/does not invent traffic, latency or capacity metrics/);
+ assert.match(html,/Application log search, trace correlation, historical metrics and alert delivery are not yet exposed/);
+});

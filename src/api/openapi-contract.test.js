@@ -32,3 +32,13 @@ test("documents atomic database transactions and project AI operations", () => {
   assert.ok(spec.components.schemas.ApiKeyCreateRequest.properties.scopes.items.enum.includes("ai:use"));
   assert.equal(spec.paths["/ai/projects/{projectId}/usage"].get["x-required-scope"], "ai:use");
 });
+
+
+test("documents scoped function-job enqueue and listing operations", () => {
+  const jobs = spec.paths["/functions/projects/{projectId}/jobs"];
+  assert.equal(jobs.post["x-required-scope"], "functions:invoke");
+  assert.equal(jobs.get["x-required-scope"], "functions:read");
+  assert.deepEqual(jobs.post.security, [{ cookieAuth: [] }, { bearerApiKey: [] }]);
+  assert.equal(spec.components.schemas.FunctionJobRequest.properties.maxAttempts.maximum, 10);
+  assert.ok(spec.components.schemas.ApiKeyCreateRequest.properties.scopes.items.enum.includes("functions:invoke"));
+});
