@@ -36,6 +36,7 @@ test("reports selected providers and capability boundaries across platform phase
     realtimeEventStore: new SQLiteRealtimeEventStore(),
     aiProviderRegistry: { list: () => [{ enabled: true }, { enabled: false }] },
     functionJobQueue: new SQLiteFunctionJobQueue(),
+    functionJobWorker: { getStatus: () => ({ running: true, registeredFunctions: ["platform.health-check"] }) },
     requestMetrics: { snapshot: () => ({ series: [{ key: "GET /health" }], droppedSeries: 0 }) },
     securityAuditAnchorStore: null,
     deploymentCommitSha: "a".repeat(40),
@@ -55,6 +56,9 @@ test("reports selected providers and capability boundaries across platform phase
   assert.equal(inventory.observability.seriesCount, 1);
   assert.equal(inventory.security.externalAuditAnchorEnabled, false);
   assert.equal(inventory.compute.executesUserCode, false);
+  assert.equal(inventory.compute.worker.running, false);
+  assert.equal(inventory.compute.worker.running, true);
+  assert.deepEqual(inventory.compute.worker.registeredFunctions, ["platform.health-check"]);
 });
 
 test("fails safely when optional subsystems are unavailable", () => {
