@@ -79,3 +79,11 @@ test("API management dashboard exposes per-key request usage summaries",()=>{
 test("API management dashboard exposes the project-scoped AI generation permission",()=>{
   assert.match(html,/ai:use/);
 });
+
+
+test("API Playground is routed as a first-party authenticated dashboard workspace",()=>{
+ assert.match(html,/else if\(page==="api-playground"\)renderApiPlayground\(\)/);
+ assert.match(html,/async function renderApiPlayground\(\)/);
+ assert.match(html,/\/api\/database\/projects\//);
+ assert.match(html,/method:item\.method/);
+});
