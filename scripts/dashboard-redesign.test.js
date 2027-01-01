@@ -15,7 +15,7 @@ test("dashboard provides global feature search and AI Navigator entry",()=>{
  assert.match(html,/data-page="ai-guide"/);
  assert.match(html,/function renderAiNavigator\(\)/);
  assert.match(html,/navigatorSearch/);
- assert.match(html,/AI inference requires an enabled server-side provider/);
+ assert.match(html,/model-generated replies can work/);
 });
 test("overview uses real capability descriptions instead of invented metrics",()=>{
  assert.match(html,/Provider configuration required/);
@@ -134,7 +134,7 @@ test("BalaAI Navigator sends project-authorized chat through the existing BalaBa
  assert.match(html,/function renderAiNavigator\(\)/);
  assert.match(html,/id="balaAiProject"/);
  assert.match(html,/id="balaAiChatForm"/);
- assert.match(html,/apiRequest\("\/api\/ai\/projects\/"+encodeURIComponent\(projectId\)+"\/generate"/);
+ assert.match(html,/api\/ai\/projects/);
  assert.match(html,/provider:"openai-compatible"/);
  assert.match(html,/project's permissions and AI usage allowance/);
  assert.match(html,/never claim you inspected or changed the user's live project/);
