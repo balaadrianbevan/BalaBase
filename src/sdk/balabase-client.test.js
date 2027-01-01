@@ -362,3 +362,32 @@ await assert.rejects(
   TypeError
 );
 console.log("BalaBase realtime reconnect bounds tests passed.");
+
+
+// Cross-phase SDK preflight contracts mirror the server's bounded inputs.
+const beforeInvalidBatch = requests.length;
+assert.throws(() => client.database.batch("p1", []), TypeError);
+assert.throws(() => client.database.batch("p1", Array.from({ length: 51 }, () => ({ type: "delete", collectionId: "c1", recordId: "r1" }))), TypeError);
+assert.throws(() => client.database.batch("p1", [{ type: "update", collectionId: "c1" }]), TypeError);
+assert.equal(requests.length, beforeInvalidBatch);
+await client.database.batch("p1", [{ type: "create", collectionId: "customers", data: { name: "Ada" } }, { type: "update", collectionId: "customers", recordId: "r1", data: { active: true } }]);
+assert.equal(JSON.parse(requests.at(-1).options.body).operations.length, 2);
+const beforeOversizedUpload = requests.length;
+assert.throws(() => client.storage.uploadFile("p1", "large.bin", new Uint8Array(10 * 1024 * 1024 + 1)), TypeError);
+assert.equal(requests.length, beforeOversizedUpload);
+const beforeInvalidRealtime = realtimeRequests.length;
+assert.throws(() => realtimeClient.realtime.publish("p1", "updates", { value: "x".repeat(64 * 1024) }), TypeError);
+assert.throws(() => realtimeClient.realtime.publish("p1", "updates", {}, "bad event type"), TypeError);
+assert.equal(realtimeRequests.length, beforeInvalidRealtime);
+const conversationRequests = [];
+const conversationClient = new BalaBaseClient({ baseUrl: "https://api.balabase.example", apiKey, fetchImpl: async (url, options) => { conversationRequests.push({ url, options }); return new Response(JSON.stringify({ success: true, answer: "Transactions group writes." }), { status: 200, headers: { "content-type": "application/json" } }); } });
+const conversation = [{ role: "user", content: "What is a transaction?" }, { role: "assistant", content: "A transaction groups operations." }, { role: "user", content: "Why use one?" }];
+await conversationClient.ai.generateConversation("p1", conversation, { provider: "openai-compatible", model: "balabase-free-chat" });
+assert.deepEqual(JSON.parse(conversationRequests[0].options.body), { provider: "openai-compatible", model: "balabase-free-chat", messages: conversation });
+assert.equal(conversationRequests[0].options.headers.get("authorization"), `Bearer ${apiKey}`);
+assert.throws(() => conversationClient.ai.generateConversation("p1", [{ role: "tool", content: "not allowed" }]), TypeError);
+assert.throws(() => conversationClient.ai.generate("p1", { prompt: "x", messages: conversation }), TypeError);
+const healthClient = new BalaBaseClient({ baseUrl: "https://api.balabase.example", apiKey, fetchImpl: async (url, options) => { assert.equal(url, "https://api.balabase.example/health"); assert.equal(options.method, "GET"); return new Response(JSON.stringify({ success: true, status: "operational", readiness: { healthy: true, status: "ready", services: [] } }), { status: 200, headers: { "content-type": "application/json" } }); } });
+assert.equal((await healthClient.health.getStatus()).status, "operational");
+assert.equal((await healthClient.health.getReadiness()).status, "ready");
+console.log("BalaBase cross-phase SDK contract tests passed.");
