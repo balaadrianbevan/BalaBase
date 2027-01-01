@@ -42,6 +42,37 @@ try {
   assert.equal(keys.revoke("key-1", project.id), true);
   assert.equal(keys.revoke("key-1", project.id), false);
   assert.equal(keys.checkConnection(), true);
+
+  const rotationProject = projects.createProject({ name: "Atomic rotation", ownerUserId: "owner-1" });
+  const oldCreatedAt = Date.now();
+  keys.create({
+    id: "old-key", projectId: rotationProject.id, name: "old",
+    tokenPrefix: "bb_live_oldpref", tokenHash: "c".repeat(64),
+    scopes: ["database:read"], createdAt: oldCreatedAt
+  });
+  const rotationTime = Date.now();
+  const rotatedRecord = keys.rotate({
+    oldKeyId: "old-key", projectId: rotationProject.id, now: rotationTime,
+    record: {
+      id: "new-key", projectId: rotationProject.id, name: "old",
+      tokenPrefix: "bb_live_newpref", tokenHash: "d".repeat(64),
+      scopes: ["database:read"], createdAt: rotationTime
+    }
+  });
+  assert.equal(rotatedRecord.id, "new-key");
+  assert.ok(keys.getById("old-key", rotationProject.id).revoked_at);
+  assert.equal(keys.getByPrefix("bb_live_newpref").id, "new-key");
+  const failedRotationTime = Date.now();
+  assert.equal(keys.rotate({
+    oldKeyId: "old-key", projectId: rotationProject.id, now: failedRotationTime,
+    record: {
+      id: "second-new", projectId: rotationProject.id, name: "old",
+      tokenPrefix: "bb_live_secondpre", tokenHash: "e".repeat(64),
+      scopes: ["database:read"], createdAt: failedRotationTime
+    }
+  }), null);
+  assert.equal(keys.getById("second-new", rotationProject.id), null);
+
   projects.deleteProject(project.id, "owner-1");
   assert.equal(keys.getByPrefix("bb_live_prefix"), null);
   assert.throws(() => keys.create({
