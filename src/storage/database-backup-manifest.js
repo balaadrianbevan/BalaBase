@@ -309,7 +309,10 @@ export class DatabaseBackupManifest {
     if (entry.remoteBackup &&
         (entry.remoteBackup.objectKey !== receipt.objectKey ||
          entry.remoteBackup.sha256 !== receipt.sha256 ||
-         entry.remoteBackup.sizeBytes !== receipt.sizeBytes)) {
+         entry.remoteBackup.sizeBytes !== receipt.sizeBytes ||
+         entry.remoteBackup.ciphertextSha256 !== receipt.ciphertextSha256 ||
+         entry.remoteBackup.ciphertextSizeBytes !== receipt.ciphertextSizeBytes ||
+         JSON.stringify(entry.remoteBackup.encryption ?? null) !== JSON.stringify(receipt.encryption ?? null))) {
       throw new Error("A different remote backup receipt is already recorded.");
     }
     entry.remoteBackup = receipt;
