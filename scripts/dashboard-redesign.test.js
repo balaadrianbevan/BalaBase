@@ -250,3 +250,12 @@ test("Monitoring displays measured request volume, errors and latency aggregates
  assert.match(html,/maxDurationMs/);
  assert.match(html,/No synthetic traffic or estimated capacity is shown/);
 });
+
+
+test("Monitoring displays database transaction, storage connection and backup evidence", () => {
+ assert.match(html,/transactions\?\.committed/);
+ assert.match(html,/transactions\?\.failed/);
+ assert.match(html,/quotaConnected/);
+ assert.match(html,/fileSnapshotBytes/);
+ assert.match(html,/remoteStorageVerified/);
+});
