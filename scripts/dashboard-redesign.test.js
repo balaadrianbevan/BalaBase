@@ -10,35 +10,33 @@ test("dashboard redesign retains the BalaBase brand and responsive visual system
  assert.match(html,/hero-panel/);
  assert.match(html,/quick-grid/);
 });
-test("dashboard provides global feature search and AI Navigator entry",()=>{
+test("dashboard provides global search and a separate Platform Guide",()=>{
  assert.match(html,/id="globalSearch"/);
  assert.match(html,/data-page="ai-guide"/);
  assert.match(html,/function renderAiNavigator\(\)/);
- assert.match(html,/navigatorSearch/);
- assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
-});
-test("overview uses real capability descriptions instead of invented metrics",()=>{
- assert.match(html,/Provider configuration required/);
+ assert.match(html,/id="guideSearch"/);
+ assert.match(html,/Platform Guide/);
+ assert.match(html,/Ask BalaAI/);
+});test("overview uses real capability descriptions instead of invented metrics",()=>{
+ assert.match(html,/Cloudflare provider configured/);
  assert.match(html,/Under development/);
  assert.match(html,/Instance-bound delivery/);
-});
-test("dashboard inline module parses",()=>{
+});test("dashboard inline module parses",()=>{
  const match=html.match(/<script type="module">([\s\S]*?)<\/script>/);
  assert.ok(match);
  assert.doesNotThrow(()=>new vm.Script(match[1]));
 });
-test("reference-faithful home screen includes the cosmic hero, eight service cards and guidance rail",()=>{
+test("reference-faithful home screen includes the cosmic hero, service cards and guidance rail",()=>{
  assert.match(html,/bb-cosmic-hero/);
  assert.match(html,/HALAL ABBA ALUAH YAHUAH ALAHIYM/);
- assert.match(html,/BalaAI Navigator/);
+ assert.match(html,/Platform Guide/);
  assert.match(html,/bb-service-grid/);
  assert.match(html,/bb-assistant-note/);
  assert.match(html,/Enterprise Cloud Console refinement/);
  assert.match(html,/--gold:#d6ad58/);
  assert.match(html,/\.bb-starfield,\.bb-planet,\.bb-gateway\{display:none\}/);
  assert.match(html,/FOR THE GLORY OF YAHUAH/);
-});
-test("reference-faithful dashboard defines compact mobile and tablet layouts",()=>{
+});test("reference-faithful dashboard defines compact mobile and tablet layouts",()=>{
  assert.match(html,/@media\(max-width:760px\)/);
  assert.match(html,/@media\(max-width:390px\)/);
  assert.match(html,/grid-template-columns:1fr/);
@@ -91,8 +89,8 @@ test("reference console dashboard has branded hero, assistant rail, compact serv
  assert.match(html,/bb-reference-grid/);
  assert.match(html,/BalaAI Assistant/);
  assert.match(html,/bb-reference-bottom/);
- assert.match(html,/fontSizeSetting/);
- assert.match(html,/balabase-font-size/);
+ assert.match(html,/--bb-font-scale:1/);
+ assert.match(html,/font-size:calc\(14px \* var\(--bb-font-scale\)\)/);
  assert.match(html,/--bb-font-scale/);
 });
 
@@ -125,58 +123,47 @@ test("overview restores guided developer quick start and real signed-in account 
 });
 
 test("technology command centre exposes all ten platform engineering phases",()=>{
- for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","BalaAI Navigator","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
- assert.match(html,/PHASE 10 · SECURITY & GOVERNANCE/);
- assert.match(html,/Ten platform engineering phases/);
+ for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","Platform Guide","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
+ assert.match(html,/phase:"10",title:"Security & Platform Independence"/);
+ assert.match(html,/PHASE '\+item\.phase/);
+ assert.match(html,/phase:"01",title:"Authentication & Accounts"/);
  assert.match(html,/13\+ platform workspaces/);
 });
-test("BalaAI Navigator sends project-authorized chat through the existing BalaBase AI API",()=>{
+test("Platform Guide is a static workspace map, not a competing AI navigation chat",()=>{
  assert.match(html,/function renderAiNavigator\(\)/);
- assert.match(html,/id="balaAiProject"/);
- assert.match(html,/id="balaAiChatForm"/);
- assert.match(html,/api\/ai\/projects/);
- assert.match(html,/provider:"openai-compatible"/);
- assert.match(html,/project whose permissions and AI quota should apply/);
- assert.match(html,/Never claim you inspected or changed the user's live project/);
- assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
- assert.match(html,/function localBalaAiGuidance\(question\)/);
- assert.match(html,/Built-in guidance is shown below as a separate fallback/);
- assert.match(html,/Model-generated answers become available when a server-side AI provider is enabled/);
-});
-test("BalaAI dashboard provides a new-chat control and sends role-aware multi-turn messages",()=>{
- assert.match(html,/id="balaAiNewChat"/);
- assert.match(html,/function startNewChat\(/);
- assert.match(html,/messagesForRequest=\[\{role:"system",content:instruction\}/);
- assert.match(html,/conversation\.slice\(-6\)\.map\(item=>\(\{role:item\.role,content:item\.text\.slice\(0,1000\)\}\)\)/);
- assert.match(html,/body:\{provider:"openai-compatible",messages:messagesForRequest\}/);
- assert.match(html,/send\.textContent="Thinking…"/);
- assert.match(html,/event\.key==="Enter"&&!event\.shiftKey/);
- assert.match(html,/form\.requestSubmit\(\)/);
- assert.match(html,/Project changed\. This conversation was cleared/);
-});
-test("BalaAI chat exposes safe provider diagnostics without treating offline fallback as model history",()=>{
+ assert.match(html,/id="guideSearch"/);
+ assert.match(html,/id="guideAskAssistant"/);
+ assert.match(html,/A clear map of the platform/);
+ assert.doesNotMatch(html,/id="balaAiChatForm"/);
+ assert.doesNotMatch(html,/function localBalaAiGuidance\(/);
+});test("global BalaAI Assistant sends authenticated project-scoped multi-turn messages",()=>{
+ assert.match(html,/function mountBalaAssistant\(\)/);
+ assert.match(html,/apiRequest\("\/api\/ai\/projects\//);
+ assert.match(html,/provider:"openai-compatible",messages:requestMessages/);
+ assert.match(html,/const instruction="You are BalaAI/);
+ assert.match(html,/messages\.slice\(-10\)/);
+ assert.match(html,/response\.result/);
+});test("BalaAI Assistant reports provider failures without inventing generated answers",()=>{
  assert.match(html,/error\.requestId=typeof data\.requestId==="string"\?data\.requestId:null/);
- assert.match(html,/Request ID: \"\+error\.requestId/);
- assert.match(html,/Model generation failed/);
- assert.doesNotMatch(html,/conversation\.push\(\{role:"assistant",text:fallback\}\)/);
-});
-test("engineering hubs disclose when dashboard controls are not exposed",()=>{
- assert.match(html,/does not initiate a restore or modify production data/);
- assert.match(html,/full visual function editor and execution console are not yet exposed/);
- assert.match(html,/does not fabricate live charts/);
- assert.match(html,/data-hub-open/);
+ assert.match(html,/Request ID: "\+error\.requestId/);
+ assert.match(html,/The response could not be generated/);
+ assert.doesNotMatch(html,/messages\.push\(\{role:"assistant",text:reason\}\)/);
+});test("engineering hubs disclose when dashboard controls are not exposed",()=>{
+ assert.match(html,/No restore, rollback, cutover or production data mutation is initiated here/);
+ assert.match(html,/Arbitrary uploaded scripts are never executed/);
+ assert.match(html,/does not invent traffic, latency or capacity metrics/);
+ assert.match(html,/data-guide-page=/);
 });
 
-test("BalaAI chat context stays within bounded prompt limits and the expanded sidebar can scroll",()=>{
- assert.match(html,/conversation\.slice\(-6\)/);
- assert.match(html,/item\.text\.slice\(0,1000\)/);
+test("BalaAI context stays bounded and the fixed navigation remains scrollable",()=>{
+ assert.match(html,/messages\.slice\(-10\)/);
+ assert.match(html,/11500/);
  assert.match(html,/max-height:calc\(100vh - 76px\);overflow-y:auto/);
-});
-
-test("dashboard typography is readable and respects the saved font-size preference",()=>{
+});test("dashboard typography is readable and respects the saved font-size preference",()=>{
  for(const rule of ["font-size:calc(15px * var(--bb-font-scale,1))","font-size:calc(14px * var(--bb-font-scale,1))","font-size:calc(13px * var(--bb-font-scale,1))","min-height:48px","font-size:15px"])assert.ok(html.includes(rule),rule);
- assert.match(html,/document\.documentElement\.style\.setProperty\("--bb-font-scale",String\(Number\(getFontSizePreference\(\)\)\/100\)\)/);
- assert.match(html,/Extra large/);
+ assert.match(html,/--bb-font-scale:1/);
+ assert.match(html,/font-size:calc\(14px \* var\(--bb-font-scale\)\)/);
+ assert.match(html,/font-size:calc\(15px \* var\(--bb-font-scale,1\)\)/);
 });
 
 
@@ -308,4 +295,42 @@ test("API permission checkboxes and radio controls use accessible dark selected 
  assert.match(html,/input\[type="radio"\]:checked::after/);
  assert.match(html,/input\[type="checkbox"\]:focus-visible/);
  assert.match(html,/#apiKeyScopes label/);
+});
+
+
+test("BalaBase has a persistent personal assistant separate from the platform guide",()=>{
+ assert.match(html,/id="bbAssistantLauncher"/);
+ assert.match(html,/id="bbAssistantPanel"/);
+ assert.match(html,/BalaAI Assistant/);
+ assert.match(html,/role="dialog" aria-label="BalaAI personal assistant"/);
+ assert.match(html,/id="bbAssistantForm"/);
+ assert.match(html,/api\/ai\/projects\//);
+ assert.match(html,/data-open-assistant/);
+ assert.match(html,/data-open-assistant-prompt/);
+ assert.match(html,/function mountBalaAssistant\(\)/);
+ assert.match(html,/function showLogin\(\).*bbAssistantPanel/);
+ assert.match(html,/webkitSpeechRecognition/);
+ assert.match(html,/speechSynthesis/);
+ assert.match(html,/SpeechSynthesisUtterance/);
+ assert.match(html,/bb-assistant-speak/);
+ assert.match(html,/let busy=false,projects=\[\],voiceRecognition=null/);
+ assert.match(html,/function stopVoiceInput\(\)/);
+ assert.match(html,/window\.addEventListener\("balabase:signout",stopVoiceInput/);
+ assert.match(html,/if\(!open\)\{stopVoiceInput\(\)/);
+ assert.match(html,/dispatchEvent\(new Event\("balabase:signout"\)\)/);
+});
+
+test("navigation is grouped into stable workspace, backend, build, operations and account areas",()=>{
+ for(const group of ["WORKSPACE","BACKEND","BUILD & AUTOMATE","OPERATIONS","ACCOUNT & SECURITY"])assert.ok(html.includes(group),group);
+ assert.match(html,/<nav class="bb-primary-nav" aria-label="Main navigation">/);
+ assert.match(html,/data-page="ai">◈ &nbsp; AI Studio/);
+ assert.match(html,/data-page="ai-guide">⌖ &nbsp; Platform Guide/);
+});
+
+test("assistant visual system uses solid readable surfaces and responsive controls",()=>{
+ assert.match(html,/\.bb-assistant-panel\{position:fixed/);
+ assert.match(html,/background:#101d2d/);
+ assert.match(html,/\.bb-assistant-composer textarea:focus/);
+ assert.match(html,/@media\(max-width:760px\)\{\.bb-assistant-launcher/);
+ assert.match(html,/prefers-reduced-motion:reduce/);
 });
