@@ -1886,6 +1886,6 @@ document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&e
 document.getElementById("signOutButton").addEventListener("click",async()=>{historyReady=false;pageHistory=[];try{await apiRequest("/api/auth/logout",{method:"POST",body:{}})}catch(error){showMessage("Sign-out could not be confirmed: "+readableError(error));return}showLogin();showMessage("You have signed out.")});
 (async()=>{try{await loadCurrentUser();showDashboard()}catch(error){showLogin();if(!String(error.message).includes("401")&&!String(error.message).includes("Authentication required")&&!String(error.message).includes("Session is invalid"))showMessage(readableError(error))}})();
 </script>
-<script src="balaai-install.js" defer></script>
+<script src="balaai-install.js?v=20270102-chat-menu-fix" defer></script>
 </body>
 </html>
