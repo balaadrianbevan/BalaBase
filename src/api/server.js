@@ -103,6 +103,9 @@ import { BalaBaseAiRequestService } from "../ai/ai-request-service.js";
 import { SQLiteAiQuotaStore } from "../ai/ai-quota-store.js";
 import { SQLiteAiConversationStore } from "../ai/ai-conversation-store.js";
 import { createAiRoutes } from "./ai-routes.js";
+import { AiToolAuditStore } from "../ai/ai-tool-audit-store.js";
+import { createAiPlatformToolRuntime } from "../ai/ai-platform-tool-runtime.js";
+import { createAiToolRoutes } from "./ai-tool-routes.js";
 import { SQLiteFunctionJobQueue } from "../functions/sqlite-function-job-queue.js";
 import { SQLiteFunctionJobWorker } from "../functions/sqlite-function-job-worker.js";
 import { createPlatformFunctionHandlers } from "../functions/platform-function-handlers.js";
@@ -621,6 +624,19 @@ const aiHandler = createAiRoutes({
   usageStore: aiQuotaStore,
   apiKeys: authenticationSystem.apiKeys,
   conversationStore: aiConversationStore
+});
+const aiToolAuditStore = new AiToolAuditStore(process.env.BALABASE_AI_TOOL_AUDIT_DATABASE_PATH || "./data/balabase-ai-tool-audit.sqlite");
+const aiPlatformToolRuntime = createAiPlatformToolRuntime({
+  projectAuthorization,
+  projectStore,
+  auditStore: aiToolAuditStore
+});
+const aiToolHandler = createAiToolRoutes({
+  registry: aiPlatformToolRuntime.registry,
+  securityContextAuthenticator,
+  projectAuthorization,
+  allowedOrigins: (process.env.BALABASE_AI_ALLOWED_ORIGINS || ALLOWED_ORIGIN || "")
+    .split(",").map(value => value.trim()).filter(Boolean)
 });
 const functionJobQueue = new SQLiteFunctionJobQueue(PROJECTS_PATH);
 
@@ -1287,6 +1303,12 @@ const server = createServer(
       // AUTHENTICATED REALTIME API
       if (pathname.startsWith("/api/realtime/")) {
         await realtimeHandler(request, response);
+        return;
+      }
+
+      // AUTHENTICATED BALA AI PLATFORM TOOLS — matched before general AI routes.
+      if (pathname === "/api/ai/tools" || pathname.startsWith("/api/ai/tools/")) {
+        await aiToolHandler(request, response);
         return;
       }
 
