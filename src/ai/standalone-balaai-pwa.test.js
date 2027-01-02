@@ -10,14 +10,17 @@ test("BalaAI is independently installable without replacing BalaBase", async () 
   assert.match(html, /href="\/manifest\.webmanifest"/);
   assert.match(html, /balabase:dashboard-ready/);
   assert.equal(manifest.name, "BalaAI");
-  assert.equal(manifest.start_url, "\/?app=balaai");
+  assert.equal(manifest.start_url, "./?app=balaai");
   assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.scope, "./");
+  assert.equal(manifest.icons[0].src, "balaai-icon.svg");
   assert.ok(html.includes('data-page="ai"'));
 });
 
 test("standalone launch keeps authentication and opens the embedded assistant", async () => {
   const installer = await read("../../balaai-install.js");
   assert.match(installer, /app=balaai/);
+  assert.match(installer, /new URL\("balaai-sw\\.js"/);
   assert.match(installer, /balabase:dashboard-ready/);
   assert.match(installer, /bbAssistantLauncher/);
   assert.match(installer, /bbAssistantFullscreen/);
