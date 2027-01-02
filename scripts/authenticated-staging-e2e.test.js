@@ -54,6 +54,9 @@ test("authenticated staging E2E verifies storage quota accounting, API-key scope
   assert.ok(source.includes("let apiKeyToken = null;"));
   assert.match(source, /apiKeyToken = null/);
   assert.match(source, /BalaAI daily usage/);
+  assert.match(source, /\/api\/ai\/personal\/generate/);
+  assert.match(source, /Project-free personal BalaAI generation/);
+  assert.match(source, /personal BalaAI inference and account-scoped quota path/);
 });
 
 
