@@ -147,6 +147,24 @@ test("PostgreSQL realtime store marks a broken LISTEN connection unhealthy", asy
   await store.close();
 });
 
+test("PostgreSQL realtime listener reconnects after its LISTEN connection ends", async () => {
+  const pool = new FakePool();
+  const store = new PostgresRealtimeEventStore({
+    pool, instanceId: idA, reconnectDelayMs: 5, reconnectMaxDelayMs: 10
+  });
+  await store.start(() => {});
+  const original = pool.clients[0];
+  assert.equal(store.getStats().listening, true);
+  original.listening = false;
+  original.emit("end");
+  assert.equal(store.getStats().listening, false);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(pool.clients.length, 2);
+  assert.equal(store.getStats().listening, true);
+  await store.close();
+  assert.equal(pool.clients[1].released, true);
+});
+
 test("PostgreSQL realtime store rejects invalid and oversized events", async () => {
   const pool = new FakePool();
   const store = new PostgresRealtimeEventStore({
