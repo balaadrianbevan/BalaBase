@@ -393,3 +393,19 @@ test("BalaAI identity uses a faceted living lapis lazuli gemstone with animated 
  assert.match(html,/bbLapisPulse/);
  assert.doesNotMatch(html,/bb-leaf-stem|bbLeafUnfurl|bbAiOrbit|bbAiPulse/);
 });
+test("BalaAI lapis identity is an elongated asymmetrical crystal shard, not a circular orb",()=>{
+ assert.match(html,/viewBox="0 0 64 72"/);
+ assert.match(html,/lapis-facet-bright/);
+ assert.match(html,/M27 3 46 10 60 28 55 47 39 66 18 61 5 44 8 24 17 11Z/);
+ assert.match(html,/@keyframes bbLapisGlint/);
+ assert.match(html,/lapis-gold/);
+});
+test("sign-in guarantees a visible Overview before mounting optional assistant UI",()=>{
+ const show=html.slice(html.indexOf("function showDashboard()"),html.indexOf("function showLogin()"));
+ assert.ok(show.indexOf("startBackNavigation()")<show.indexOf("mountBalaAssistant()"));
+ assert.match(show,/let overviewReady=false/);
+ assert.match(show,/if\(!overviewReady\)/);
+ assert.match(show,/Your BalaBase workspace is ready/);
+ assert.match(show,/bbOverviewRetry/);
+ assert.ok(show.indexOf("mountBalaAssistant()")<show.indexOf('document.getElementById("startupScreen")?.classList.add("hidden")'));
+});
