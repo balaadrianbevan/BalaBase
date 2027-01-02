@@ -45,7 +45,7 @@ export class BalaBaseAiRequestService {
     }
   }
 
-  async generate({ securityContext, apiKeyToken = null, projectId = null, accountId = null, provider, prompt, messages = null, model = null, signal = null } = {}) {
+  async generate({ securityContext, apiKeyToken = null, projectId = null, accountId = null, provider, prompt, messages = null, model = null, signal = null, onChunk = null } = {}) {
     if (signal !== null && (!signal || typeof signal.aborted !== "boolean" ||
         typeof signal.addEventListener !== "function" || typeof signal.removeEventListener !== "function")) {
       throw new AiRequestError("AI cancellation signal is invalid.", "INVALID_AI_SIGNAL");
@@ -194,16 +194,32 @@ export class BalaBaseAiRequestService {
       if (controller.signal.aborted) {
         throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
       }
-      const generation = Promise.resolve().then(() => adapter.generate({
-        requestId,
-        projectId: personalAccountId === null ? projectId.trim() : null,
-        userId,
-        prompt: normalizedPrompt,
-        messages: conversation,
-        model,
-        maxOutputChars: this.limits.maxOutputChars,
-        signal: controller.signal
-      }));
+      const generation = Promise.resolve().then(async () => {
+        const providerInput = {
+          requestId,
+          projectId: personalAccountId === null ? projectId.trim() : null,
+          userId,
+          prompt: normalizedPrompt,
+          messages: conversation,
+          model,
+          maxOutputChars: this.limits.maxOutputChars,
+          signal: controller.signal
+        };
+        if (typeof onChunk === "function" && typeof adapter.stream === "function") {
+          let text = "";
+          for await (const chunk of adapter.stream(providerInput)) {
+            if (controller.signal.aborted) throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
+            if (typeof chunk !== "string" || !chunk) continue;
+            text += chunk;
+            if (text.length > this.limits.maxOutputChars) {
+              throw new AiRequestError("AI provider response exceeded the configured output limit.", "AI_OUTPUT_TOO_LARGE", 502);
+            }
+            onChunk(chunk);
+          }
+          return { text, model };
+        }
+        return adapter.generate(providerInput);
+      });
       const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => {
           timedOut = true;
