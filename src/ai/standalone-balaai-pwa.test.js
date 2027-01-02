@@ -32,7 +32,7 @@ test("offline shell is scoped to the app path and excludes API traffic", async (
   const worker = await read("../../balaai-sw.js");
   assert.match(worker, /self\.registration\.scope/);
   assert.match(worker, /request\.method!=="GET"/);
-  assert.match(worker, /api/);
+  assert.ok(worker.includes("url.pathname.split(\"/\").includes(\"api\")"));
   assert.match(worker, /request\.mode==="navigate"/);
   assert.match(worker, /const HOME=new URL/);
 });
