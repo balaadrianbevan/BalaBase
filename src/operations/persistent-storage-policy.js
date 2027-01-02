@@ -59,7 +59,8 @@ export function assessPersistentStorageConfiguration({
     })
     .map(([name]) => name);
 
-  const configured = outsidePaths.length === 0;
+  // An empty path map is not evidence that platform data is protected.
+  const configured = entries.length > 0 && outsidePaths.length === 0;
   return Object.freeze({
     required,
     configured,
@@ -72,6 +73,8 @@ export function assessPersistentStorageConfiguration({
     unclassifiedPaths: Object.freeze([]),
     reason: configured
       ? "All configured data paths are within the declared persistent data directory; the underlying mount is not verified."
-      : "One or more data paths are outside the declared persistent data directory."
+      : entries.length === 0
+        ? "No data paths were supplied, so persistent storage cannot be assessed."
+        : "One or more data paths are outside the declared persistent data directory."
   });
 }
