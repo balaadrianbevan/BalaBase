@@ -53,6 +53,14 @@ try {
     maxRequestsPerDay: 3, now: 1700, periodStart: 0
   }), { code: "AI_USAGE_OVERFLOW" });
   assert.equal(store.getUsage("project-2", 0).requests, 1);
+  // Separate physical ledgers prevent account/project identifier collisions.
+  assert.equal(store.consume({ projectId: "account_123", requestId: "project-collision", inputChars: 4, maxRequestsPerDay: 3, now: 1800, periodStart: 0 }).allowed, true);
+  assert.equal(store.consumeAccount({ accountId: "account_123", requestId: "account-request", inputChars: 9, maxRequestsPerDay: 3, now: 1801, periodStart: 0 }).allowed, true);
+  assert.equal(store.getUsage("account_123", 0).inputChars, 4);
+  assert.equal(store.getAccountUsage("account_123", 0).inputChars, 9);
+  assert.equal(store.recordAccountOutput({ accountId: "account_123", requestId: "account-request", outputChars: 12, now: 1802 }), true);
+  assert.equal(store.getAccountUsage("account_123", 0).outputChars, 12);
+  assert.equal(store.consumeAccount({ accountId: "another-account", requestId: "account-other", inputChars: 1, maxRequestsPerDay: 3, now: 1803, periodStart: 0 }).usage.requests, 1);
   assert.throws(() => store.consume({ projectId: "p", requestId: "r", inputChars: 1, maxRequestsPerDay: -1, now: 0, periodStart: 0 }), { code: "INVALID_AI_USAGE" });
   assert.equal(store.recordOutput({ projectId: "project-1", requestId: "missing", outputChars: 3 }), false);
   assert.equal(store.checkConnection(), true);
