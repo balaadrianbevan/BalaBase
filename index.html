@@ -22,7 +22,10 @@ html.balaai-standalone #dashboard #pageContent{display:none}
 html.balaai-standalone #bbAssistantLauncher{display:none!important}
 html.balaai-standalone #bbAssistantPanel{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;max-height:none!important;min-height:0!important;border:0!important;border-radius:0!important;z-index:1000!important}
 #balaAiInstallButton{border:1px solid #c99e4a;border-radius:10px;background:#10243b;color:#f8d77d;padding:10px 14px;font-weight:700;margin-top:10px;width:100%}
-#balaAiInstallStatus{font-size:11px;color:#a9bdd8;min-height:16px;margin-top:7px;line-height:1.5}\n.balaai-install-studio-mount{display:grid;gap:6px;margin-top:10px}\n#balaAiInstallStudioButton{border:1px solid #c99e4a;color:#f8d77d;background:#10243b;padding:9px 12px;border-radius:9px;font-weight:700}\n#balaAiInstallStudioStatus{font-size:11px;color:#a9bdd8;line-height:1.4;min-height:14px}
+#balaAiInstallStatus{font-size:11px;color:#a9bdd8;min-height:16px;margin-top:7px;line-height:1.5}
+.balaai-install-studio-mount{display:grid;gap:6px;margin-top:10px}
+#balaAiInstallStudioButton{border:1px solid #c99e4a;color:#f8d77d;background:#10243b;padding:9px 12px;border-radius:9px;font-weight:700}
+#balaAiInstallStudioStatus{font-size:11px;color:#a9bdd8;line-height:1.4;min-height:14px}
 html.balaai-standalone #loginScreen .login-card:after{content:"BALA AI · STANDALONE APP";display:block;color:#f4c65b;font-size:10px;letter-spacing:1.5px;margin-top:14px}
 </style>
 <title>BalaBase | Developer Platform</title>
@@ -1292,7 +1295,8 @@ async function renderRealtime(){
  const eventPath=()=>"/api/realtime/projects/"+encodeURIComponent(project.value)+"/events?topic="+encodeURIComponent(topic.value.trim());
  const close=()=>{if(realtimeSource){realtimeSource.close();realtimeSource=null}connect.disabled=false;disconnect.disabled=true};
  try{await loadProjectOptions(project)}catch(error){message.textContent=readableError(error)}
- connect.addEventListener("click",()=>{if(!project.value||!topic.value.trim()){message.textContent="Select a project and enter a topic.";return}close();events.textContent="Connecting…";realtimeSource=new EventSource(eventPath(),{withCredentials:true});realtimeSource.onopen=()=>{message.textContent="Connected. This broker delivers events only while this instance is running.";connect.disabled=true;disconnect.disabled=false};realtimeSource.onmessage=event=>{events.textContent=(events.textContent==="Connecting…"?"":events.textContent+"\n")+event.data;events.scrollTop=events.scrollHeight};realtimeSource.onerror=()=>{message.textContent="Realtime connection interrupted or unavailable. Check the project session and staging service.";close()}});
+ connect.addEventListener("click",()=>{if(!project.value||!topic.value.trim()){message.textContent="Select a project and enter a topic.";return}close();events.textContent="Connecting…";realtimeSource=new EventSource(eventPath(),{withCredentials:true});realtimeSource.onopen=()=>{message.textContent="Connected. This broker delivers events only while this instance is running.";connect.disabled=true;disconnect.disabled=false};realtimeSource.onmessage=event=>{events.textContent=(events.textContent==="Connecting…"?"":events.textContent+"
+")+event.data;events.scrollTop=events.scrollHeight};realtimeSource.onerror=()=>{message.textContent="Realtime connection interrupted or unavailable. Check the project session and staging service.";close()}});
  disconnect.addEventListener("click",close);
  document.getElementById("rtPublishForm").addEventListener("submit",async event=>{event.preventDefault();try{const payload=JSON.parse(document.getElementById("rtPayload").value);const result=await apiRequest(eventPath(),{method:"POST",body:{type:"message",payload}});message.textContent="Event accepted. Delivered to "+(result.delivered??0)+" active subscriber(s)."}catch(error){message.textContent=readableError(error)}});
 }
