@@ -4,55 +4,42 @@
  if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register(new URL("balaai-sw.js",document.currentScript?.src||location.href),{scope:new URL("./",document.currentScript?.src||location.href).pathname}).catch(error=>console.warn("BalaAI offline shell registration unavailable:",error)));}
  let installPrompt=null;
  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
- function attachInstallControl(parent,buttonId,statusId,primary=false){
-  if(!parent)return;
-  let button=document.getElementById(buttonId);
-  if(!button){
-   button=document.createElement("button");button.id=buttonId;button.type="button";button.textContent="Install BalaAI App";
-   if(!primary)button.className="secondary";
-   parent.append(button);
-  }
-  let status=document.getElementById(statusId);
-  if(!status){status=document.createElement("div");status.id=statusId;status.setAttribute("aria-live","polite");parent.append(status);}
-  if(button.dataset.installBound==="true")return;
-  button.dataset.installBound="true";
-  button.addEventListener("click",async()=>{
+ function addChatInstallMenu(){
+  const actions=document.querySelector("#bbAssistantPanel .bb-assistant-panel-head .bb-assistant-head-actions");
+  if(!actions||document.getElementById("bbAssistantMoreWrap"))return;
+  const wrap=document.createElement("div");
+  wrap.className="bb-assistant-more";
+  wrap.id="bbAssistantMoreWrap";
+  const more=document.createElement("button");
+  more.type="button";more.id="bbAssistantMore";more.textContent="⋮";
+  more.setAttribute("aria-label","More BalaAI options");
+  more.setAttribute("aria-haspopup","menu");
+  more.setAttribute("aria-expanded","false");
+  more.title="More options";
+  const menu=document.createElement("div");
+  menu.className="bb-assistant-more-menu";menu.id="bbAssistantMoreMenu";
+  menu.setAttribute("role","menu");menu.hidden=true;
+  const install=document.createElement("button");
+  install.type="button";install.id="bbAssistantInstallOption";
+  install.setAttribute("role","menuitem");
+  install.innerHTML='<span aria-hidden="true">⇩</span><span>Install BalaAI</span>';
+  const status=document.createElement("div");
+  status.id="bbAssistantInstallStatus";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+  menu.append(install,status);wrap.append(more,menu);actions.append(wrap);
+  const close=()=>{menu.hidden=true;more.setAttribute("aria-expanded","false");};
+  more.addEventListener("click",()=>{menu.hidden=!menu.hidden;more.setAttribute("aria-expanded",String(!menu.hidden));if(!menu.hidden)install.focus();});
+  install.addEventListener("click",async()=>{
    if(installPrompt){
     try{installPrompt.prompt();const choice=await installPrompt.userChoice;status.textContent=choice?.outcome==="accepted"?"BalaAI installation accepted.":"Installation was not completed.";}
     catch(error){status.textContent="The browser could not open the installation prompt. Use the browser menu to install the app.";}
-    finally{installPrompt=null;button.textContent="Install BalaAI App";}
-    return;
+    finally{installPrompt=null;}
+   }else{
+    status.textContent=/iphone|ipad|ipod/i.test(navigator.userAgent)?"On iPhone/iPad, use Share → Add to Home Screen.":"If installation is available, use your browser menu and choose Install app or Add to Home screen.";
    }
-   status.textContent=/iphone|ipad|ipod/i.test(navigator.userAgent)?"On iPhone/iPad, use Share → Add to Home Screen.":"If installation is unavailable, open your browser menu and choose Install app or Add to Home screen.";
+   close();more.focus();
   });
- }
- function addInstallControl(){
-  // The assistant header uses .bb-assistant-panel-head (not .bb-assistant-head).
-  // Keep the install action visible whenever the chat panel is open, both in
-  // the embedded dashboard and in the standalone BalaAI app.
-  const chatHeader=document.querySelector("#bbAssistantPanel .bb-assistant-panel-head");
-  if(chatHeader&&!document.getElementById("balaAiChatInstallMount")){
-   const mount=document.createElement("div");
-   mount.id="balaAiChatInstallMount";
-   mount.className="balaai-chat-install-mount";
-   chatHeader.insertAdjacentElement("afterend",mount);
-   attachInstallControl(mount,"balaAiChatInstallButton","balaAiChatInstallStatus",true);
-  }
-  const card=document.querySelector("#loginScreen .login-card");
-  if(card&&!document.getElementById("balaAiInstallButton")){
-   const mount=document.createElement("div");mount.id="balaAiLoginInstallMount";
-   const footer=card.querySelector(".footer");card.insertBefore(mount,footer||null);
-   attachInstallControl(mount,"balaAiInstallButton","balaAiInstallStatus",true);
-  }
-  const sidebarButton=document.getElementById("balaAiSidebarInstallButton");
-  const sidebarMount=sidebarButton?.parentElement;
-  if(sidebarButton&&sidebarMount&&sidebarButton.dataset.installBound!=="true")attachInstallControl(sidebarMount,"balaAiSidebarInstallButton","balaAiSidebarInstallStatus",false,sidebarButton);
-  const studio=document.querySelector("#pageContent .bb-chat-settings");
-  if(studio&&!document.getElementById("balaAiInstallStudioButton")){
-   const mount=document.createElement("div");mount.className="balaai-install-studio-mount";
-   studio.appendChild(mount);
-   attachInstallControl(mount,"balaAiInstallStudioButton","balaAiInstallStudioStatus");
-  }
+  document.addEventListener("click",event=>{if(!wrap.contains(event.target))close();});
+  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!menu.hidden){close();more.focus();}});
  }
  function openStandaloneAssistant(){
   if(!standalone)return;
@@ -63,8 +50,8 @@
   const fullscreen=document.getElementById("bbAssistantFullscreen");
   if(fullscreen&&fullscreen.getAttribute("aria-pressed")!=="true")fullscreen.click();
  }
- document.addEventListener("DOMContentLoaded",addInstallControl);
- new MutationObserver(addInstallControl).observe(document.documentElement,{childList:true,subtree:true});
- window.addEventListener("balabase:dashboard-ready",()=>{if(standalone)setTimeout(openStandaloneAssistant,80)});
+ document.addEventListener("DOMContentLoaded",addChatInstallMenu);
+ new MutationObserver(addChatInstallMenu).observe(document.documentElement,{childList:true,subtree:true});
+ window.addEventListener("balabase:dashboard-ready",()=>{addChatInstallMenu();if(standalone)setTimeout(openStandaloneAssistant,80)});
  if(standalone){window.addEventListener("load",()=>setTimeout(openStandaloneAssistant,250));}
 })();
