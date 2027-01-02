@@ -65,6 +65,14 @@ test("PostgreSQL AI quota is atomic, idempotent, isolated and concurrency-safe",
     assert.equal(concurrent.filter(result => !result.allowed).length, 27);
     assert.equal((await store.getUsage("parallel-project", 0)).requests, 5);
     assert.equal((await store.getUsage("another-project", 0)).requests, 0);
+    // Account quotas live in a separate table family, even when IDs match.
+    await store.consume({ requestId: "project-same-id", projectId: "account-same-id", inputChars: 3, maxRequestsPerDay: 5, now: 2100, periodStart: 0 });
+    const accountUse = await store.consumeAccount({ requestId: "account-same-id", accountId: "same-id", inputChars: 8, maxRequestsPerDay: 5, now: 2101, periodStart: 0 });
+    assert.equal(accountUse.allowed, true);
+    assert.equal((await store.getUsage("account-same-id", 0)).inputChars, 3);
+    assert.equal((await store.getAccountUsage("same-id", 0)).inputChars, 8);
+    assert.equal(await store.recordAccountOutput({ requestId: "account-same-id", accountId: "same-id", outputChars: 11, now: 2102 }), true);
+    assert.equal((await store.getAccountUsage("same-id", 0)).outputChars, 11);
 
     await pool.query(`INSERT INTO "${schemaName}".ai_usage_buckets
       (project_id,period_start,requests,input_chars,output_chars,updated_at)

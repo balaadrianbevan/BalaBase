@@ -231,8 +231,10 @@ test("supports account-scoped personal AI quotas without project authorization o
     registry: { get() { return { async generate(input) { providerInput = input; return { text: "Personal answer" }; } }; } },
     projectAuthorization: { async requireAccess() { authorizationCalls += 1; throw new Error("project access must not be checked"); } },
     usageStore: {
-      async consume(input) { consumed.push(input); return { allowed: true }; },
-      async recordOutput(input) { recorded.push(input); return true; }
+      async consume(input) { consumed.push({ scope: "project", ...input }); return { allowed: true }; },
+      async recordOutput(input) { recorded.push({ scope: "project", ...input }); return true; },
+      async consumeAccount(input) { consumed.push({ scope: "account", ...input }); return { allowed: true }; },
+      async recordAccountOutput(input) { recorded.push({ scope: "account", ...input }); return true; }
     }
   });
   const result = await service.generate({
@@ -243,10 +245,14 @@ test("supports account-scoped personal AI quotas without project authorization o
   });
   assert.equal(result.text, "Personal answer");
   assert.equal(authorizationCalls, 0);
-  assert.equal(consumed[0].projectId, "account-account_123");
+  assert.equal(consumed[0].scope, "account");
+  assert.equal(consumed[0].accountId, "account_123");
+  assert.equal(Object.hasOwn(consumed[0], "projectId"), false);
   assert.equal(consumed[0].userId, "account_123");
   assert.equal(providerInput.projectId, null);
-  assert.equal(recorded[0].projectId, "account-account_123");
+  assert.equal(recorded[0].scope, "account");
+  assert.equal(recorded[0].accountId, "account_123");
+  assert.equal(Object.hasOwn(recorded[0], "projectId"), false);
 });
 
 test("rejects mixed personal-account and project/API-key scopes", async () => {

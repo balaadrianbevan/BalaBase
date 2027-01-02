@@ -42,6 +42,19 @@ export class SQLiteAiQuotaStore {
       );
       CREATE INDEX IF NOT EXISTS idx_ai_usage_project_period
         ON ai_usage_events(project_id, period_start, created_at);
+      CREATE TABLE IF NOT EXISTS ai_account_usage_buckets (
+        account_id TEXT NOT NULL, period_start INTEGER NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 0, input_chars INTEGER NOT NULL DEFAULT 0,
+        output_chars INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+        PRIMARY KEY(account_id, period_start)
+      );
+      CREATE TABLE IF NOT EXISTS ai_account_usage_events (
+        request_id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+        period_start INTEGER NOT NULL, input_chars INTEGER NOT NULL,
+        output_chars INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_ai_account_usage_period
+        ON ai_account_usage_events(account_id, period_start, created_at);
     `);
   }
   getUsage(projectId, periodStart) {
@@ -119,6 +132,56 @@ export class SQLiteAiQuotaStore {
       try { this.db.exec("ROLLBACK"); } catch {}
       throw error;
     }
+  }
+  getAccountUsage(accountId, periodStart) {
+    const account = required(accountId, "account ID");
+    const period = count(periodStart, "period start");
+    const row = this.db.prepare("SELECT requests,input_chars,output_chars,updated_at FROM ai_account_usage_buckets WHERE account_id=? AND period_start=?").get(account, period);
+    return row ? { accountId: account, periodStart: period, requests: row.requests, inputChars: row.input_chars, outputChars: row.output_chars, updatedAt: row.updated_at } :
+      { accountId: account, periodStart: period, requests: 0, inputChars: 0, outputChars: 0, updatedAt: null };
+  }
+  consumeAccount({ requestId, accountId, inputChars, maxRequestsPerDay, now = Date.now(), periodStart = Math.floor(now / 86400000) * 86400000 } = {}) {
+    const account = required(accountId, "account ID"), request = required(requestId, "request ID");
+    const input = count(inputChars, "input character count"), limit = count(maxRequestsPerDay, "daily request limit");
+    const timestamp = count(now, "timestamp"), period = count(periodStart, "period start");
+    if (limit < 1) throw new AiQuotaStoreError("Daily request limit must be positive.", "INVALID_AI_LIMITS");
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const existing = this.db.prepare("SELECT account_id,period_start,input_chars FROM ai_account_usage_events WHERE request_id=?").get(request);
+      if (existing) {
+        if (existing.account_id !== account || existing.period_start !== period || existing.input_chars !== input)
+          throw new AiQuotaStoreError("Request ID is already assigned to another account or period.", "AI_USAGE_IDEMPOTENCY_CONFLICT");
+        const usage = this.getAccountUsage(account, period); this.db.exec("COMMIT");
+        return { allowed: true, duplicate: true, usage };
+      }
+      const current = this.getAccountUsage(account, period);
+      if (!Number.isSafeInteger(current.requests + 1) || !Number.isSafeInteger(current.inputChars + input))
+        throw new AiQuotaStoreError("AI account usage counter overflow.", "AI_USAGE_OVERFLOW");
+      if (current.requests + 1 > limit) {
+        this.db.exec("COMMIT"); return { allowed: false, duplicate: false, reason: "QUOTA_EXCEEDED", usage: current };
+      }
+      this.db.prepare(`INSERT INTO ai_account_usage_buckets(account_id,period_start,requests,input_chars,output_chars,updated_at)
+        VALUES(?,?,1,?,0,?) ON CONFLICT(account_id,period_start) DO UPDATE SET
+        requests=requests+1,input_chars=input_chars+excluded.input_chars,updated_at=excluded.updated_at`).run(account, period, input, timestamp);
+      this.db.prepare(`INSERT INTO ai_account_usage_events(request_id,account_id,period_start,input_chars,output_chars,created_at)
+        VALUES(?,?,?,?,0,?)`).run(request, account, period, input, timestamp);
+      const usage = this.getAccountUsage(account, period); this.db.exec("COMMIT");
+      return { allowed: true, duplicate: false, usage };
+    } catch (error) { try { this.db.exec("ROLLBACK"); } catch {} throw error; }
+  }
+  recordAccountOutput({ requestId, accountId, outputChars, now = Date.now() } = {}) {
+    const request = required(requestId, "request ID"), account = required(accountId, "account ID");
+    const output = count(outputChars, "output character count"), timestamp = count(now, "timestamp");
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const event = this.db.prepare("SELECT period_start,output_chars FROM ai_account_usage_events WHERE request_id=? AND account_id=?").get(request, account);
+      if (!event) { this.db.exec("COMMIT"); return false; }
+      const delta = output - event.output_chars, next = this.getAccountUsage(account, event.period_start).outputChars + delta;
+      if (!Number.isSafeInteger(next) || next < 0) throw new AiQuotaStoreError("AI account output counter overflow.", "AI_USAGE_OVERFLOW");
+      this.db.prepare("UPDATE ai_account_usage_events SET output_chars=? WHERE request_id=? AND account_id=?").run(output, request, account);
+      this.db.prepare("UPDATE ai_account_usage_buckets SET output_chars=?,updated_at=? WHERE account_id=? AND period_start=?").run(next, timestamp, account, event.period_start);
+      this.db.exec("COMMIT"); return true;
+    } catch (error) { try { this.db.exec("ROLLBACK"); } catch {} throw error; }
   }
   checkConnection() { try { this.db.prepare("SELECT 1").get(); return true; } catch { return false; } }
   close() { this.db.close(); }
