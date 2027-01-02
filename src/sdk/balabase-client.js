@@ -57,30 +57,30 @@ export class BalaBaseClient {
     this.fetch = fetchImpl;
 
     this.database = Object.freeze({
-      listCollections: projectId => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections`
+      listCollections: (projectId, options = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections`, options
       ),
-      createCollection: (projectId, body) => this.request(
+      createCollection: (projectId, body, options = {}) => this.request(
         `/api/database/projects/${encode(projectId, "Project ID")}/collections`,
-        { method: "POST", body }
+        { ...options, method: "POST", body }
       ),
-      listRecords: (projectId, collectionId) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records`
+      listRecords: (projectId, collectionId, options = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records`, options
       ),
-      createRecord: (projectId, collectionId, body, options = {}) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records${options.contractId ? `?contractId=${encode(options.contractId, "Data contract ID")}` : ""}`,
-        { method: "POST", body }
+      createRecord: (projectId, collectionId, body, { contractId, ...options } = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records${contractId ? `?contractId=${encode(contractId, "Data contract ID")}` : ""}`,
+        { ...options, method: "POST", body }
       ),
-      getRecord: (projectId, collectionId, recordId) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`
+      getRecord: (projectId, collectionId, recordId, options = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`, options
       ),
-      updateRecord: (projectId, collectionId, recordId, body, options = {}) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}${options.contractId ? `?contractId=${encode(options.contractId, "Data contract ID")}` : ""}`,
-        { method: "PATCH", body }
+      updateRecord: (projectId, collectionId, recordId, body, { contractId, ...options } = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}${contractId ? `?contractId=${encode(contractId, "Data contract ID")}` : ""}`,
+        { ...options, method: "PATCH", body }
       ),
-      deleteRecord: (projectId, collectionId, recordId) => this.request(
+      deleteRecord: (projectId, collectionId, recordId, options = {}) => this.request(
         `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`,
-        { method: "DELETE" }
+        { ...options, method: "DELETE" }
       ),
       batch: (projectId, operations, options = {}) => {
         if (!Array.isArray(operations) || operations.length < 1 || operations.length > MAX_DATABASE_BATCH_OPERATIONS) {
@@ -159,13 +159,13 @@ export class BalaBaseClient {
     });
 
     this.storage = Object.freeze({
-      getQuota: projectId => this.request(
-        `/api/storage/projects/${encode(projectId, "Project ID")}/quota`
+      getQuota: (projectId, options = {}) => this.request(
+        `/api/storage/projects/${encode(projectId, "Project ID")}/quota`, options
       ),
-      listFiles: projectId => this.request(
-        `/api/storage/projects/${encode(projectId, "Project ID")}/files`
+      listFiles: (projectId, options = {}) => this.request(
+        `/api/storage/projects/${encode(projectId, "Project ID")}/files`, options
       ),
-      uploadFile: (projectId, filename, content, contentType = "application/octet-stream") => {
+      uploadFile: (projectId, filename, content, contentType = "application/octet-stream", options = {}) => {
         const name = requiredText(filename, "Filename");
         if (!(typeof content === "string" || content instanceof ArrayBuffer ||
             ArrayBuffer.isView(content) || (typeof Blob !== "undefined" && content instanceof Blob))) {
@@ -182,6 +182,7 @@ export class BalaBaseClient {
         return this.request(
           `/api/storage/projects/${encode(projectId, "Project ID")}/files`,
           {
+            ...options,
             method: "POST",
             body: content,
             headers: {
@@ -192,13 +193,13 @@ export class BalaBaseClient {
           }
         );
       },
-      downloadFile: (projectId, fileId) => this.request(
+      downloadFile: (projectId, fileId, options = {}) => this.request(
         `/api/storage/projects/${encode(projectId, "Project ID")}/files/${encode(fileId, "File ID")}`,
-        { responseType: "arrayBuffer" }
+        { ...options, responseType: "arrayBuffer" }
       ),
-      deleteFile: (projectId, fileId) => this.request(
+      deleteFile: (projectId, fileId, options = {}) => this.request(
         `/api/storage/projects/${encode(projectId, "Project ID")}/files/${encode(fileId, "File ID")}`,
-        { method: "DELETE" }
+        { ...options, method: "DELETE" }
       )
     });
 
@@ -259,7 +260,7 @@ export class BalaBaseClient {
     });
 
     this.realtime = Object.freeze({
-      publish: (projectId, topic, payload, type = "message") => {
+      publish: (projectId, topic, payload, type = "message", options = {}) => {
         const cleanTopic = requiredText(topic, "Realtime topic");
         const cleanType = requiredText(type, "Event type");
         if (cleanTopic.length > 128) throw new TypeError("Realtime topic must be at most 128 characters.");
@@ -270,7 +271,7 @@ export class BalaBaseClient {
         if (payloadBytes > MAX_REALTIME_PAYLOAD_BYTES) throw new TypeError("Realtime payload exceeds the 64 KiB event limit.");
         return this.request(
           `/api/realtime/projects/${encode(projectId, "Project ID")}/events?topic=${encodeURIComponent(cleanTopic)}`,
-          { method: "POST", body: { type: cleanType, payload } }
+          { ...options, method: "POST", body: { type: cleanType, payload } }
         );
       },
       subscribe: (projectId, topic, options = {}) => this.#subscribeRealtime(projectId, topic, options),
