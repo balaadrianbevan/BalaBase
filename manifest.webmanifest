@@ -1,10 +1,10 @@
 {
-  "id": "/balaai",
+  "id": "./",
   "name": "BalaAI",
   "short_name": "BalaAI",
   "description": "Your independent AI companion, built on BalaBase.",
-  "start_url": "/?app=balaai",
-  "scope": "/",
+  "start_url": "./?app=balaai",
+  "scope": "./",
   "display": "standalone",
   "display_override": [
     "standalone",
@@ -19,7 +19,7 @@
   ],
   "icons": [
     {
-      "src": "/balaai-icon.svg",
+      "src": "balaai-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

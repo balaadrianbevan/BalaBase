@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#101827">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="/balaai-icon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="balaai-icon.svg">
 <meta name="description" content="BalaAI — your independent AI companion, built on BalaBase.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BalaAI">
@@ -1631,6 +1631,6 @@ document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&e
 document.getElementById("signOutButton").addEventListener("click",async()=>{historyReady=false;pageHistory=[];try{await apiRequest("/api/auth/logout",{method:"POST",body:{}})}catch(error){showMessage("Sign-out could not be confirmed: "+readableError(error));return}showLogin();showMessage("You have signed out.")});
 (async()=>{try{await loadCurrentUser();showDashboard()}catch(error){showLogin();if(!String(error.message).includes("401")&&!String(error.message).includes("Authentication required")&&!String(error.message).includes("Session is invalid"))showMessage(readableError(error))}})();
 </script>
-<script src="/balaai-install.js" defer></script>
+<script src="balaai-install.js" defer></script>
 </body>
 </html>
