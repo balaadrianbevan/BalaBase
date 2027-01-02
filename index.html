@@ -4,6 +4,27 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#101827">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/balaai-icon.svg">
+<meta name="description" content="BalaAI — your independent AI companion, built on BalaBase.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BalaAI">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+html.balaai-standalone,html.balaai-standalone body{min-height:100%;background:#061326}
+html.balaai-standalone #dashboard .topbar,
+html.balaai-standalone #dashboard .sidebar,
+html.balaai-standalone #dashboard #sidebarBackdrop,
+html.balaai-standalone #dashboard .bottom-footer{display:none!important}
+html.balaai-standalone #dashboard .layout{min-height:100dvh}
+html.balaai-standalone #dashboard .main{width:100%;max-width:none;padding:0;min-height:100dvh}
+html.balaai-standalone #dashboard #pageContent{display:none}
+html.balaai-standalone #bbAssistantLauncher{display:none!important}
+html.balaai-standalone #bbAssistantPanel{position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;max-height:none!important;min-height:0!important;border:0!important;border-radius:0!important;z-index:1000!important}
+#balaAiInstallButton{border:1px solid #c99e4a;border-radius:10px;background:#10243b;color:#f8d77d;padding:10px 14px;font-weight:700;margin-top:10px;width:100%}
+#balaAiInstallStatus{font-size:11px;color:#a9bdd8;min-height:16px;margin-top:7px;line-height:1.5}
+html.balaai-standalone #loginScreen .login-card:after{content:"BALA AI · STANDALONE APP";display:block;color:#f4c65b;font-size:10px;letter-spacing:1.5px;margin-top:14px}
+</style>
 <title>BalaBase | Developer Platform</title>
 <script>
 // GitHub Pages is a static host. Send visitors to the same-origin BalaBase
@@ -1595,6 +1616,7 @@ function showDashboard(){
   document.getElementById("bbOverviewProjects")?.addEventListener("click",()=>openPage("projects"));
  }
  try{mountBalaAssistant()}catch(error){console.error("BalaAI assistant could not be mounted.",error)}
+  window.dispatchEvent(new Event("balabase:dashboard-ready"));
  document.getElementById("startupScreen")?.classList.add("hidden");
 }
 function showLogin(){document.getElementById("startupScreen")?.classList.add("hidden");historyReady=false;pageHistory=[];window.dispatchEvent(new Event("balabase:signout"));window.speechSynthesis?.cancel?.();document.getElementById("bbAssistantPanel")?.remove();document.getElementById("bbAssistantLauncher")?.remove();dashboard.classList.add("hidden");loginScreen.classList.remove("hidden");currentUser=null}
@@ -1609,5 +1631,6 @@ document.addEventListener("keydown",event=>{if((event.ctrlKey||event.metaKey)&&e
 document.getElementById("signOutButton").addEventListener("click",async()=>{historyReady=false;pageHistory=[];try{await apiRequest("/api/auth/logout",{method:"POST",body:{}})}catch(error){showMessage("Sign-out could not be confirmed: "+readableError(error));return}showLogin();showMessage("You have signed out.")});
 (async()=>{try{await loadCurrentUser();showDashboard()}catch(error){showLogin();if(!String(error.message).includes("401")&&!String(error.message).includes("Authentication required")&&!String(error.message).includes("Session is invalid"))showMessage(readableError(error))}})();
 </script>
+<script src="/balaai-install.js" defer></script>
 </body>
 </html>
