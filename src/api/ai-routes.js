@@ -425,7 +425,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
           signal: cancellation.signal,
           onChunk: streamResponse ? chunk => {
             if (!response.destroyed && !response.writableEnded) {
-              response.write("data: " + JSON.stringify({ type: "delta", text: chunk }) + "\\n\\n");
+              response.write("data: " + JSON.stringify({ type: "delta", text: chunk }) + "\n\n");
             }
           } : null
         });
@@ -433,7 +433,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
           if (!response.destroyed && !response.writableEnded) {
             response.write("data: " + JSON.stringify({ type: "done", result: {
               requestId: result.requestId, provider: result.provider, model: result.model, usage: result.usage
-            }}) + "\\n\\n");
+            }}) + "\n\n");
             response.end();
           }
         } else {
@@ -453,7 +453,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
             type: "error",
             error: error?.status >= 500 ? "The AI request could not be completed." : error.message,
             code: error?.code || "AI_REQUEST_FAILED"
-          }) + "\\n\\n");
+          }) + "\n\n");
           response.end();
         }
       } finally {
