@@ -94,7 +94,7 @@ function validateInput(schema, input) {
 export class AiToolRegistry {
   #tools = new Map();
 
-  constructor({ authorize, audit = async () => {}, timeoutMs = 10000 } = {}) {
+  constructor({ authorize, audit, timeoutMs = 10000 } = {}) {
     if (typeof authorize !== "function" || typeof audit !== "function" ||
         !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
       throw new TypeError("AI tool authorization, audit and timeout configuration are required.");
@@ -203,7 +203,6 @@ export class AiToolRegistry {
       controller.abort(new Error("Tool execution timed out."));
       rejectTimeout(new AiToolRegistryError("AI tool execution timed out.", "TOOL_TIMEOUT", 504));
     }, this.timeoutMs);
-    timer.unref?.();
     try {
       const execution = Promise.resolve().then(() => tool.execute(Object.freeze({
         input: Object.freeze({ ...input }),
