@@ -1153,10 +1153,16 @@ async function renderProjects(){
         }catch(error){message.textContent=readableError(error)}
         finally{save.disabled=false}
       }));
-      list.querySelectorAll("[data-open-ai]").forEach(button=>button.addEventListener("click",()=>openPage("ai")));\n      list.querySelectorAll("[data-open-builder]").forEach(button=>button.addEventListener("click",()=>{balaAiBuilderProjectId=button.dataset.projectId;openPage("bala-ai-builder")}));
+      list.querySelectorAll("[data-open-ai]").forEach(button=>button.addEventListener("click",()=>openPage("ai")));
+      list.querySelectorAll("[data-open-builder]").forEach(button=>button.addEventListener("click",()=>{balaAiBuilderProjectId=button.dataset.projectId;openPage("bala-ai-builder")}));
     }catch(error){list.textContent=readableError(error)}
   }
-  document.getElementById("startBalaAiProject").addEventListener("click",async()=>{\n    const button=document.getElementById("startBalaAiProject");button.disabled=true;message.textContent="Opening your BALA AI project…";\n    try{const response=await apiRequest("/api/projects");const projects=Array.isArray(response.projects)?response.projects:[];let project=projects.find(item=>String(item.name||"").trim().toLowerCase()==="bala ai");if(!project){const created=await apiRequest("/api/projects",{method:"POST",body:{name:"BALA AI"}});project=created.project;}if(!project?.id)throw new Error("BALA AI project could not be identified.");balaAiBuilderProjectId=project.id;openPage("bala-ai-builder");}\n    catch(error){message.textContent=readableError(error)}finally{button.disabled=false}\n  });\n  document.getElementById("projectCreateForm").addEventListener("submit",async event=>{
+  document.getElementById("startBalaAiProject").addEventListener("click",async()=>{
+    const button=document.getElementById("startBalaAiProject");button.disabled=true;message.textContent="Opening your BALA AI project…";
+    try{const response=await apiRequest("/api/projects");const projects=Array.isArray(response.projects)?response.projects:[];let project=projects.find(item=>String(item.name||"").trim().toLowerCase()==="bala ai");if(!project){const created=await apiRequest("/api/projects",{method:"POST",body:{name:"BALA AI"}});project=created.project;}if(!project?.id)throw new Error("BALA AI project could not be identified.");balaAiBuilderProjectId=project.id;openPage("bala-ai-builder");}
+    catch(error){message.textContent=readableError(error)}finally{button.disabled=false}
+  });
+  document.getElementById("projectCreateForm").addEventListener("submit",async event=>{
     event.preventDefault();
     const input=document.getElementById("newProjectName");
     const name=input.value.trim();
