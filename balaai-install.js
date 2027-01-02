@@ -10,6 +10,7 @@
   if(button.dataset.installBound==="true")return;
   button.id=buttonId;button.type="button";button.dataset.installBound="true";
   if(!existingButton){button.textContent="Install BalaAI App";if(!primary)button.className="secondary";}
+  if(!button.isConnected)parent.append(button);
   const status=document.getElementById(statusId)||document.createElement("div");status.id=statusId;status.setAttribute("aria-live","polite");
   if(!status.isConnected)parent.append(status);
   button.addEventListener("click",async()=>{
