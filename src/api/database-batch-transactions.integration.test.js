@@ -36,6 +36,21 @@ try{
  const afterFailure=database.getWriteTransactionStats().transactionManager;
  assert.equal(afterFailure.rolledBack,beforeFailure.rolledBack+1);assert.equal(afterFailure.pending,0);
  assert.equal((await database.listRecords("owner-1","project-1",collection.id)).length,2);
+ const contractAwareHandler=createDatabaseRoutes({database,securityContextAuthenticator:authenticator,projectAuthorization:authorization,dataContractStore:{
+  getContract(projectId,contractId){return projectId==="project-1"&&contractId==="customer-v1"?{id:contractId,status:"active",schema:{type:"object",required:["name"],properties:{name:{type:"string",minLength:3}},additionalProperties:false}}:null;}
+ }});
+ const countBeforeContractFailure=(await database.listRecords("owner-1","project-1",collection.id)).length;
+ const contractFailure=await send(contractAwareHandler,makeRequest(endpoint,"POST",{operations:[
+  {type:"create",collectionId:collection.id,data:{name:"Atomic rollback"}},
+  {type:"create",collectionId:collection.id,data:{name:"x"},contractId:"customer-v1"}
+ ]}));
+ assert.equal(contractFailure.statusCode,422);assert.equal(contractFailure.body.code,"DATA_CONTRACT_VALIDATION_FAILED");
+ assert.equal((await database.listRecords("owner-1","project-1",collection.id)).length,countBeforeContractFailure);
+ const contractSuccess=await send(contractAwareHandler,makeRequest(endpoint,"POST",{operations:[
+  {type:"create",collectionId:collection.id,data:{name:"Mina"},contractId:"customer-v1"}
+ ]}));
+ assert.equal(contractSuccess.statusCode,200);assert.equal(contractSuccess.body.count,1);
+ console.log("PASS: contract failures roll back atomic batches and valid contract writes commit");
  const invalid=await send(handler,makeRequest(endpoint,"POST",{operations:[]}));
  assert.equal(invalid.statusCode,400);assert.equal(invalid.body.code,"INVALID_TRANSACTION_OPERATIONS");
  const deniedHandler=createDatabaseRoutes({database,securityContextAuthenticator:authenticator,projectAuthorization:{async requireAccess(){const e=new Error("Denied");e.name="ProjectAuthorizationError";e.code="PERMISSION_DENIED";throw e;}}});
