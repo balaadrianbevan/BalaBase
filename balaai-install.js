@@ -5,11 +5,17 @@
  let installPrompt=null;
  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
  function attachInstallControl(parent,buttonId,statusId,primary=false){
-  if(!parent||document.getElementById(buttonId))return;
-  const button=document.createElement("button");button.id=buttonId;button.type="button";button.textContent="Install BalaAI App";
-  if(!primary)button.className="secondary";
-  const status=document.createElement("div");status.id=statusId;status.setAttribute("aria-live","polite");
-  parent.append(button,status);
+  if(!parent)return;
+  let button=document.getElementById(buttonId);
+  if(!button){
+   button=document.createElement("button");button.id=buttonId;button.type="button";button.textContent="Install BalaAI App";
+   if(!primary)button.className="secondary";
+   parent.append(button);
+  }
+  let status=document.getElementById(statusId);
+  if(!status){status=document.createElement("div");status.id=statusId;status.setAttribute("aria-live","polite");parent.append(status);}
+  if(button.dataset.installBound==="true")return;
+  button.dataset.installBound="true";
   button.addEventListener("click",async()=>{
    if(installPrompt){
     try{installPrompt.prompt();const choice=await installPrompt.userChoice;status.textContent=choice?.outcome==="accepted"?"BalaAI installation accepted.":"Installation was not completed.";}
