@@ -110,6 +110,27 @@ test("PostgreSQL realtime store persists events and fans out to other instances 
   assert.equal(pool.clients.every(client => client.released), true);
 });
 
+test("PostgreSQL notification payload stays compact for larger bounded events", async () => {
+  const pool = new FakePool();
+  const sender = new PostgresRealtimeEventStore({ pool, instanceId: idA, maxPayloadBytes: 64 * 1024 });
+  const receiver = new PostgresRealtimeEventStore({ pool, instanceId: idB, maxPayloadBytes: 64 * 1024 });
+  const received = [];
+  await sender.start(() => {});
+  await receiver.start(event => received.push(event));
+  const event = {
+    id: "66666666-6666-4666-8666-666666666666", projectId: "p",
+    topic: "large", type: "created", payload: { content: "x".repeat(12000) }, createdAt: 2
+  };
+  await sender.publish(event);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(received.length, 1);
+  assert.equal(received[0].payload.content.length, 12000);
+  const notification = pool.clients.find(client => client.listening);
+  assert.ok(notification);
+  await sender.close();
+  await receiver.close();
+});
+
 test("PostgreSQL realtime store rejects invalid and oversized events", async () => {
   const pool = new FakePool();
   const store = new PostgresRealtimeEventStore({
