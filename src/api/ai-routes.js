@@ -446,6 +446,17 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         }
       } catch (error) {
         if (!streamResponse) throw error;
+        if (typeof error?.requestId === "string" && typeof logger?.error === "function") {
+          // Stream failures must be diagnosable without logging prompts, identities,
+          // cookies, credentials, or upstream response bodies.
+          logger.error(JSON.stringify({
+            event: "balabase.ai.generation_failed",
+            requestId: error.requestId,
+            code: typeof error.code === "string" ? error.code : "AI_REQUEST_FAILED",
+            status: Number.isInteger(error.status) ? error.status : 500,
+            upstreamStatus: Number.isInteger(error.upstreamStatus) ? error.upstreamStatus : null
+          }));
+        }
         if (!response.destroyed && !response.writableEnded) {
           if (!response.headersSent) {
             response.writeHead(Number.isInteger(error?.status) ? error.status : 500, {
@@ -457,7 +468,8 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
           response.write("data: " + JSON.stringify({
             type: "error",
             error: error?.status >= 500 ? "The AI request could not be completed." : error.message,
-            code: error?.code || "AI_REQUEST_FAILED"
+            code: error?.code || "AI_REQUEST_FAILED",
+            ...(typeof error?.requestId === "string" ? { requestId: error.requestId } : {})
           }) + "\n\n");
           response.end();
         }
