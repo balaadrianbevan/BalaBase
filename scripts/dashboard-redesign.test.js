@@ -315,7 +315,7 @@ test("BalaBase has a persistent personal assistant separate from the platform gu
  assert.match(html,/SpeechSynthesisUtterance/);
  assert.match(html,/bb-assistant-speak/);
  assert.match(html,/let busy=false,projects=\[\],voiceRecognition=null,callMode=false/);
- assert.match(html,/id="bbAssistantCall"/);\n assert.match(html,/function setCallMode\(active\)/);\n assert.match(html,/function startCallListening\(\)/);\n assert.match(html,/function speakCallReply\(text\)/);\n assert.match(html,/function stopVoiceInput\(\)/);
+ assert.match(html,/id="bbAssistantCall"/);\n assert.match(html,/function setCallMode\(active\)/);\n assert.match(html,/function startCallListening\(\)/);\n assert.match(html,/function speakCallReply\(text\)/);\n assert.match(html,/callSpeaking=true/);\n assert.match(html,/!callSpeaking/);\n assert.match(html,/function stopVoiceInput\(\)/);
  assert.match(html,/window\.addEventListener\("balabase:signout",\(\)=>\{setCallMode\(false\);stopVoiceInput\(\)\}/);
  assert.match(html,/if\(!open\)\{setCallMode\(false\);stopVoiceInput\(\)/);
  assert.match(html,/dispatchEvent\(new Event\("balabase:signout"\)\)/);
