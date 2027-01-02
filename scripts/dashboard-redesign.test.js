@@ -412,3 +412,5 @@ test("sign-in guarantees a visible Overview before mounting optional assistant U
  assert.match(show,/bbOverviewRetry/);
  assert.ok(show.indexOf("mountBalaAssistant()")<show.indexOf('document.getElementById("startupScreen")?.classList.add("hidden")'));
 });
+
+test("Lapis BalaAI workspace supports full-screen mode and advanced voice controls",()=>{assert.match(html,/Lapis Intelligence workspace refinement/);assert.match(html,/id="bbAssistantFullscreen"/);assert.match(html,/function setFullscreen\(fullscreen\)/);assert.match(html,/id="bbAssistantVoiceDialog"/);assert.match(html,/id="bbAssistantVoiceRate"/);assert.match(html,/id="bbAssistantVoicePitch"/);assert.match(html,/id="bbAssistantVoiceVolume"/);assert.match(html,/voiceSettings\.voiceURI/);assert.match(html,/recognition\.lang=voiceSettings\.language/);assert.match(html,/bb-assistant-panel\.is-fullscreen/)});
