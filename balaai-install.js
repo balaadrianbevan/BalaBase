@@ -4,12 +4,15 @@
  if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register(new URL("balaai-sw.js",document.currentScript?.src||location.href),{scope:new URL("./",document.currentScript?.src||location.href).pathname}).catch(error=>console.warn("BalaAI offline shell registration unavailable:",error)));}
  let installPrompt=null;
  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
- function attachInstallControl(parent,buttonId,statusId,primary=false){
-  if(!parent||document.getElementById(buttonId))return;
-  const button=document.createElement("button");button.id=buttonId;button.type="button";button.textContent="Install BalaAI App";
-  if(!primary)button.className="secondary";
-  const status=document.createElement("div");status.id=statusId;status.setAttribute("aria-live","polite");
-  parent.append(button,status);
+ function attachInstallControl(parent,buttonId,statusId,primary=false,existingButton=null){
+  if(!parent)return;
+  const button=existingButton||document.getElementById(buttonId)||document.createElement("button");
+  if(button.dataset.installBound==="true")return;
+  button.id=buttonId;button.type="button";button.dataset.installBound="true";
+  if(!existingButton){button.textContent="Install BalaAI App";if(!primary)button.className="secondary";}
+  if(!button.isConnected)parent.append(button);
+  const status=document.getElementById(statusId)||document.createElement("div");status.id=statusId;status.setAttribute("aria-live","polite");
+  if(!status.isConnected)parent.append(status);
   button.addEventListener("click",async()=>{
    if(installPrompt){
     try{installPrompt.prompt();const choice=await installPrompt.userChoice;status.textContent=choice?.outcome==="accepted"?"BalaAI installation accepted.":"Installation was not completed.";}
@@ -27,6 +30,9 @@
    const footer=card.querySelector(".footer");card.insertBefore(mount,footer||null);
    attachInstallControl(mount,"balaAiInstallButton","balaAiInstallStatus",true);
   }
+  const sidebarButton=document.getElementById("balaAiSidebarInstallButton");
+  const sidebarMount=sidebarButton?.parentElement;
+  if(sidebarButton&&sidebarMount&&sidebarButton.dataset.installBound!=="true")attachInstallControl(sidebarMount,"balaAiSidebarInstallButton","balaAiSidebarInstallStatus",false,sidebarButton);
   const studio=document.querySelector("#pageContent .bb-chat-settings");
   if(studio&&!document.getElementById("balaAiInstallStudioButton")){
    const mount=document.createElement("div");mount.className="balaai-install-studio-mount";
