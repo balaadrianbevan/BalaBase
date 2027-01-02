@@ -210,6 +210,8 @@ const MIGRATION_SHARDS_JSON =
 const MIGRATION_SOURCE_SHARD_ID =
   process.env.BALABASE_MIGRATION_SOURCE_SHARD_ID;
 
+const DATA_CONTRACTS_DATABASE_PATH = process.env.BALABASE_DATA_CONTRACTS_DATABASE_PATH || "./data/balabase-data-contracts.sqlite";
+
 const MIGRATION_HISTORY_PATH =
   process.env.BALABASE_MIGRATION_HISTORY_PATH ||
   "./data/balabase-migration-history.sqlite";
@@ -242,6 +244,7 @@ const persistentStorageAssessment = assessPersistentStorageConfiguration({
     realtimeEvents: REALTIME_EVENTS_DATABASE_PATH,
     migrationRecoveryAudit: MIGRATION_RECOVERY_AUDIT_PATH,
     migrationHistory: MIGRATION_HISTORY_PATH,
+    dataContracts: DATA_CONTRACTS_DATABASE_PATH,
     backups: process.env.BALABASE_BACKUP_DIRECTORY || "./data/backups",
     backupManifest: process.env.BALABASE_BACKUP_MANIFEST_PATH || "./data/backup-manifest.json",
     restoreAuthorization: process.env.BALABASE_RESTORE_AUTHORIZATION_DATABASE_PATH || "./data/balabase-restore-authorization.sqlite",
@@ -504,6 +507,8 @@ const authenticationHandler =
 const projectStore =
   authenticationSystem.projectStore;
 
+const dataContractStore = new SQLiteDataContractStore(DATA_CONTRACTS_DATABASE_PATH);
+
 const projectAuthorization =
   authenticationSystem.projectAuthorization;
 
@@ -532,7 +537,8 @@ const projectHandler =
     projectStore,
     securityContextAuthenticator,
     projectAuthorization,
-    apiKeys: authenticationSystem.apiKeys
+    apiKeys: authenticationSystem.apiKeys,
+    contractStore: dataContractStore
   });
 
 // DATABASE API
@@ -1458,6 +1464,10 @@ async function shutdown(signal) {
       [
         "Authentication",
         () => authenticationSystem.close()
+      ],
+      [
+        "Data contract registry",
+        () => dataContractStore.close()
       ],
 
       [
