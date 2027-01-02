@@ -48,3 +48,17 @@ test("install icon and fallback guidance are present", async () => {
   const html = await read("../../index.html");
   assert.match(html, /#balaAiInstallStudioButton/);
 });
+
+
+test("dashboard has a persistent BalaAI install action and distinct chat sender styles", async () => {
+ const html=await read("../../index.html");
+ const installer=await read("../../balaai-install.js");
+ assert.match(html,/id="balaAiSidebarInstallButton"/);
+ assert.match(html,/Install BalaAI/);
+ assert.match(installer,/balaAiSidebarInstallButton/);
+ assert.match(html,/\.bb-chat-message\.user/);
+ assert.match(html,/\.bb-chat-message\.assistant/);
+ assert.match(html,/role==="assistant"\?"assistant":"user"/);
+ assert.match(html,/Your message/);
+ assert.match(html,/BalaAI message/);
+});
