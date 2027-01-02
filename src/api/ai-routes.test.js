@@ -4,18 +4,19 @@ import { EventEmitter } from "node:events";
 import { createAiRoutes } from "./ai-routes.js";
 import { BalaBaseSecurityContext } from "../security/security-context.js";
 
-function request(url, { method = "POST", body = null, origin = "https://console.example", token = "valid-session-token-123456789", apiKey = null, contentType = "application/json" } = {}) {
+function request(url, { method = "POST", body = null, origin = "https://console.example", token = "valid-session-token-123456789", apiKey = null, contentType = "application/json", accept = "application/json" } = {}) {
   const req = new EventEmitter();
   req.url = url; req.method = method;
-  req.headers = { origin, cookie: token ? `balabase_session=${encodeURIComponent(token)}` : "", authorization: apiKey ? `Bearer ${apiKey}` : "", "content-type": contentType };
+  req.headers = { origin, cookie: token ? `balabase_session=${encodeURIComponent(token)}` : "", authorization: apiKey ? `Bearer ${apiKey}` : "", "content-type": contentType, accept };
   req[Symbol.asyncIterator] = async function* () { if (body !== null) yield Buffer.from(JSON.stringify(body)); };
   return req;
 }
 function response() {
   return {
-    statusCode: null, headers: {}, body: null,
-    writeHead(status, headers) { this.statusCode = status; this.headers = headers; },
-    end(value) { this.body = value; },
+    statusCode: null, headers: {}, body: null, chunks: [], headersSent: false, writableEnded: false,
+    writeHead(status, headers) { this.statusCode = status; this.headers = headers; this.headersSent = true; },
+    write(value) { this.chunks.push(value); return true; },
+    end(value) { this.body = value; this.writableEnded = true; },
     destroy() { this.destroyed = true; }
   };
 }
@@ -556,4 +557,29 @@ test("personal BalaAI route rejects API-key-only and untrusted account identitie
     body: { provider: "test", prompt: "hello" }
   }), noIdentity);
   assert.equal(noIdentity.statusCode, 401);
+});
+
+
+test("streams authenticated AI deltas as server-sent events", async () => {
+  const streaming = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate(input) {
+      assert.equal(typeof input.onChunk, "function");
+      input.onChunk("Hello ");
+      input.onChunk("world");
+      return { requestId: "req-stream", provider: "test", model: "test-model", text: "Hello world", usage: { outputChars: 11 } };
+    } }
+  });
+  const res = response();
+  await streaming(request("/api/ai/projects/project-1/generate", {
+    accept: "text/event-stream", body: { provider: "test", prompt: "hello" }
+  }), res);
+  assert.equal(res.statusCode, 200);
+  assert.match(res.headers["Content-Type"], /text\/event-stream/);
+  const events = res.chunks.join("");
+  assert.match(events, /"type":"delta","text":"Hello "/);
+  assert.match(events, /"type":"delta","text":"world"/);
+  assert.match(events, /"type":"done"/);
+  assert.equal(res.writableEnded, true);
 });

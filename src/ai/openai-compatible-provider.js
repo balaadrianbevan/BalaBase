@@ -186,6 +186,113 @@ export function createOpenAiCompatibleProvider({
       });
     },
 
+    async *stream({ prompt, messages = null, model: requestedModel, maxOutputChars, signal } = {}) {
+      const selectedModel = requestedModel || model;
+      const normalizedMessages = messages === null
+        ? (typeof prompt === "string" && prompt.trim() ? [{ role: "user", content: prompt }] : null)
+        : messages;
+      if (!Array.isArray(normalizedMessages) || normalizedMessages.length < 1 || normalizedMessages.length > 12 ||
+          normalizedMessages.some(message => !message || typeof message !== "object" ||
+            !["system", "user", "assistant"].includes(message.role) ||
+            typeof message.content !== "string" || !message.content.trim()) ||
+          normalizedMessages.reduce((total, message) => total + message.content.length, 0) > 12000 ||
+          typeof maxOutputChars !== "number" || !Number.isSafeInteger(maxOutputChars) || maxOutputChars < 1 ||
+          (requestedModel !== null && requestedModel !== undefined &&
+            (typeof requestedModel !== "string" || !MODEL_PATTERN.test(requestedModel)))) {
+        throw new OpenAiCompatibleProviderError("AI provider request is invalid.", "INVALID_AI_PROVIDER_REQUEST", 400);
+      }
+      let response;
+      try {
+        response = await fetchImpl(completionsUrl, {
+          method: "POST",
+          redirect: "error",
+          headers: { ...headers, Accept: "text/event-stream" },
+          body: JSON.stringify({
+            model: selectedModel,
+            messages: normalizedMessages,
+            max_tokens: Math.max(1, Math.ceil(maxOutputChars / 3)),
+            stream: true
+          }),
+          signal
+        });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw new OpenAiCompatibleProviderError("AI provider could not be reached.", "AI_PROVIDER_UNREACHABLE", 502);
+      }
+      if (!response?.ok) {
+        const status = response?.status === 429 ? 429 : response?.status === 401 || response?.status === 403 ? 503 : 502;
+        const error = new OpenAiCompatibleProviderError("AI provider rejected the generation request.", "AI_PROVIDER_HTTP_ERROR", status);
+        error.upstreamStatus = Number.isInteger(response?.status) ? response.status : null;
+        throw error;
+      }
+      if (!response.body || typeof response.body.getReader !== "function") {
+        throw new OpenAiCompatibleProviderError("AI provider does not support streaming responses.", "AI_STREAM_UNSUPPORTED", 502);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let pending = "";
+      let receivedBytes = 0;
+      let outputChars = 0;
+      let finished = false;
+      const consumeLine = line => {
+        if (!line.startsWith("data:")) return null;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") {
+          if (data === "[DONE]") finished = true;
+          return null;
+        }
+        let payload;
+        try { payload = JSON.parse(data); } catch {
+          throw new OpenAiCompatibleProviderError("AI provider returned an invalid streaming event.", "INVALID_AI_PROVIDER_RESPONSE", 502);
+        }
+        const content = payload?.choices?.[0]?.delta?.content;
+        if (typeof content === "string") return content;
+        if (Array.isArray(content)) return content.map(part => typeof part?.text === "string" ? part.text : "").join("");
+        return null;
+      };
+      try {
+        while (!finished) {
+          if (signal?.aborted) throw signal.reason || new Error("AI request cancelled.");
+          const { done, value } = await reader.read();
+          if (done) break;
+          receivedBytes += value.byteLength;
+          if (receivedBytes > MAX_RESPONSE_BYTES) {
+            throw new OpenAiCompatibleProviderError("AI provider response exceeded the size limit.", "AI_PROVIDER_RESPONSE_TOO_LARGE", 502);
+          }
+          pending += decoder.decode(value, { stream: true });
+          let newline;
+          while ((newline = pending.indexOf("\n")) >= 0) {
+            const line = pending.slice(0, newline).replace(/\r$/, "");
+            pending = pending.slice(newline + 1);
+            const chunk = consumeLine(line);
+            if (chunk) {
+              outputChars += chunk.length;
+              if (outputChars > maxOutputChars) {
+                throw new OpenAiCompatibleProviderError("AI provider response exceeded the configured output limit.", "AI_OUTPUT_TOO_LARGE", 502);
+              }
+              yield chunk;
+            }
+            if (finished) break;
+          }
+        }
+        pending += decoder.decode();
+        if (!finished && pending.trim()) {
+          const chunk = consumeLine(pending.trim());
+          if (chunk) {
+            outputChars += chunk.length;
+            if (outputChars > maxOutputChars) throw new OpenAiCompatibleProviderError("AI provider response exceeded the configured output limit.", "AI_OUTPUT_TOO_LARGE", 502);
+            yield chunk;
+          }
+        }
+        if (outputChars === 0) {
+          throw new OpenAiCompatibleProviderError("AI provider returned no generated text.", "INVALID_AI_PROVIDER_RESPONSE", 502);
+        }
+      } finally {
+        if (!finished) await reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    },
+
     async checkHealth() {
       try {
         const response = await fetchImpl(modelsUrl, {

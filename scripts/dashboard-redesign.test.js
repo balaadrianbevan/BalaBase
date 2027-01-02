@@ -402,10 +402,10 @@ test("BalaAI identity uses a faceted living lapis lazuli gemstone with animated 
  assert.match(html,/bbLapisPulse/);
  assert.doesNotMatch(html,/bb-leaf-stem|bbLeafUnfurl|bbAiOrbit|bbAiPulse/);
 });
-test("BalaAI lapis identity is an elongated asymmetrical crystal shard, not a circular orb",()=>{
- assert.match(html,/viewBox="0 0 64 72"/);
- assert.match(html,/lapis-facet-bright/);
- assert.match(html,/M27 3 46 10 60 28 55 47 39 66 18 61 5 44 8 24 17 11Z/);
+test("BalaAI call identity uses a faceted metallic gemstone sigil",()=>{
+ assert.match(html,/viewBox="0 0 100 100"/);
+ assert.match(html,/id="bbNthMetal"/);
+ assert.match(html,/M50 4 88 27 88 73 50 96 12 73 12 27Z/);
  assert.match(html,/@keyframes bbLapisGlint/);
  assert.match(html,/lapis-gold/);
 });
@@ -490,4 +490,31 @@ test("Overview adds responsive, real workspace shortcuts without fabricated usag
  assert.match(html,/data-home-page="storage"/);
  assert.match(html,/@media\(max-width:980px\)\{\.bb-overview-spotlight/);
  assert.match(html,/@media\(max-width:520px\)\{\.bb-overview-spotlight/);
+});
+
+
+test("BalaAI voice call uses pause-based turn detection, speaks replies and allows a spoken interruption",()=>{
+ assert.match(html,/callSilenceTimer=setTimeout\(\(\)=>\{if\(voiceRecognition===recognition\)\{try\{recognition\.stop\(\)/);
+ assert.match(html,/function speakCallReply\(text\)/);
+ assert.match(html,/window\.speechSynthesis\.speak\(utterance\)/);
+ assert.match(html,/id="bbAssistantInterrupt"/);
+ assert.match(html,/startCallListening\(\)\}\);/);
+});
+test("BalaAI streams generated text into the conversation as provider deltas arrive",()=>{
+ assert.match(html,/async function apiStreamRequest\(path/);
+ assert.match(html,/Accept":"text\/event-stream"/);
+ assert.match(html,/event\.type==="delta"/);
+ assert.match(html,/answerNode\.textContent=answer/);
+ assert.match(html,/status\.textContent="BalaAI is responding…"/);
+});
+test("BalaAI mobile header keeps its main actions on one scrollable row",()=>{
+ assert.match(html,/flex-wrap:nowrap;overflow-x:auto/);
+ assert.match(html,/bb-assistant-head-actions::-webkit-scrollbar/);
+ assert.match(html,/bbAssistantCall:after\{content:"Call"/);
+});
+test("BalaAI call emblem is an original faceted Nth-metal-inspired lapis alloy sigil",()=>{
+ assert.match(html,/Original Nth-metal-inspired BalaAI identity/);
+ assert.match(html,/linearGradient id="bbNthMetal"/);
+ assert.match(html,/fill="#f4d88c"/);
+ assert.doesNotMatch(html,/DC Comics|Injustice|Nth Metal logo/);
 });
