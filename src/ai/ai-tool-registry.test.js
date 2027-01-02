@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { AiToolRegistry, AiToolRegistryError } from "./ai-tool-registry.js";
 
 function fixture({ authorize = async () => ({ authorized: true, userId: "user-1" }),
-  audit = null, timeoutMs = 1000 } = {}) {
+  audit = null, verifyConfirmation = async ({ token }) => token === "valid-confirmation-token", timeoutMs = 1000 } = {}) {
   const events = [];
-  const registry = new AiToolRegistry({ authorize, audit: audit ?? (event => events.push(event)), timeoutMs });
+  const registry = new AiToolRegistry({ authorize, audit: audit ?? (event => events.push(event)), verifyConfirmation, timeoutMs });
   return { registry, events };
 }
 function register(registry, overrides = {}) {
@@ -107,7 +107,7 @@ test("requires explicit confirmation for write and destructive tools", async () 
     name: "database.delete-record", input, projectId: "p1"
   }), { code: "TOOL_CONFIRMATION_REQUIRED" });
   const result = await registry.execute({
-    name: "database.delete-record", input, projectId: "p1", confirmed: true
+    name: "database.delete-record", input, projectId: "p1", confirmationToken: "valid-confirmation-token"
   });
   assert.equal(result.name, "database.delete-record");
 });
@@ -117,7 +117,7 @@ test("does not run when authorization is denied, even after confirmation", async
   register(registry, { name: "database.write-record", risk: "write" });
   await assert.rejects(registry.execute({
     name: "database.write-record", input: { collection: "orders" },
-    projectId: "p1", confirmed: true
+    projectId: "p1", confirmationToken: "valid-confirmation-token"
   }), { code: "AI_TOOL_ACCESS_DENIED" });
 });
 
@@ -188,6 +188,20 @@ test("requires confirmation for writes by default", async () => {
   assert.equal(registry.get("database.inspect").requiresConfirmation, true);
 });
 
-test("requires an explicit audit adapter at construction", () => {
-  assert.throws(() => new AiToolRegistry({ authorize: async () => ({ authorized: true, userId: "user-1" }) }), /authorization, audit and timeout configuration are required/);
+test("requires explicit audit and confirmation verification adapters at construction", () => {
+  const authorize = async () => ({ authorized: true, userId: "user-1" });
+  const audit = async () => {};
+  assert.throws(() => new AiToolRegistry({ authorize, audit }), /authorization, audit and timeout configuration are required/);
+  assert.throws(() => new AiToolRegistry({ authorize, verifyConfirmation: async () => true }), /authorization, audit and timeout configuration are required/);
+});
+
+test("rejects client booleans and invalid confirmation tokens for write tools", async () => {
+  const { registry } = fixture();
+  register(registry, { risk: "write" });
+  await assert.rejects(registry.execute({
+    name: "database.inspect", input: { collection: "orders" }, projectId: "p1", confirmed: true
+  }), { code: "TOOL_CONFIRMATION_REQUIRED" });
+  await assert.rejects(registry.execute({
+    name: "database.inspect", input: { collection: "orders" }, projectId: "p1", confirmationToken: "forged-token-value-123456"
+  }), { code: "TOOL_CONFIRMATION_REQUIRED" });
 });
