@@ -170,16 +170,17 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
   return async function aiRoutes(request, response) {
     try {
       const url = new URL(request.url, "http://localhost");
+      const personalRequest = url.pathname === "/api/ai/personal/generate";
       const conversationRoute = conversationRouteFromPath(url.pathname);
       const usageProjectId = projectIdFromPath(url.pathname, "usage");
       const providerStatusProjectId = projectIdFromPath(url.pathname, "providers");
-      const projectId = conversationRoute?.projectId || usageProjectId || providerStatusProjectId || projectIdFromPath(url.pathname, "generate");
-      if (!projectId) { sendJSON(response, 404, { success: false, error: "AI endpoint not found.", code: "ENDPOINT_NOT_FOUND" }); return; }
+      const projectId = personalRequest ? null : (conversationRoute?.projectId || usageProjectId || providerStatusProjectId || projectIdFromPath(url.pathname, "generate"));
+      if (!projectId && !personalRequest) { sendJSON(response, 404, { success: false, error: "AI endpoint not found.", code: "ENDPOINT_NOT_FOUND" }); return; }
       const usageRequest = usageProjectId !== null;
       const providerStatusRequest = providerStatusProjectId !== null;
-      const allowedMethods = conversationRoute
+      const allowedMethods = personalRequest ? ["POST"] : (conversationRoute
         ? (conversationRoute.conversationId === null ? ["GET", "POST"] : ["GET", "PATCH", "DELETE"])
-        : (usageRequest || providerStatusRequest ? ["GET"] : ["POST"]);
+        : (usageRequest || providerStatusRequest ? ["GET"] : ["POST"]));
       if (!allowedMethods.includes(request.method)) {
         sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: allowedMethods.join(", ") });
         return;
@@ -188,8 +189,8 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       const token = sessionCookiePresent ? cookieToken(request) : null;
       const apiKeyToken = sessionCookiePresent ? null : bearerToken(request);
       const origin = request.headers.origin;
-      if (conversationRoute && !sessionCookiePresent) {
-        sendJSON(response, 401, { success: false, error: "Conversation history requires an authenticated user session.", code: "UNAUTHENTICATED" });
+      if ((conversationRoute || personalRequest) && !sessionCookiePresent) {
+        sendJSON(response, 401, { success: false, error: "This AI feature requires an authenticated user session.", code: "UNAUTHENTICATED" });
         return;
       }
       if (sessionCookiePresent && !token) {
@@ -227,6 +228,10 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         }
       } else if (!apiKeys || typeof apiKeys.verify !== "function") {
         sendJSON(response, 401, { success: false, error: "Invalid API key.", code: "INVALID_API_KEY" });
+        return;
+      }
+      if (personalRequest && (!token || typeof securityContext?.userId !== "string" || !securityContext.userId)) {
+        sendJSON(response, 401, { success: false, error: "A trusted account identity is required for personal AI chat.", code: "UNAUTHENTICATED" });
         return;
       }
       if (providerStatusRequest) {
@@ -401,6 +406,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       try {
         const result = await service.generate({
           securityContext, apiKeyToken, projectId,
+          accountId: personalRequest ? securityContext.userId : null,
           provider: body.provider, prompt: body.prompt, messages: body.messages,
           model: body.model === undefined ? null : body.model,
           signal: cancellation.signal
