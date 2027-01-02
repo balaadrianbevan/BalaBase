@@ -178,11 +178,11 @@ export class PostgresRealtimeEventStore {
     if (this.listenerClient) return false;
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
-      const client = await this.pool.connect();
       if (this.lastSequence === null) {
         // Establish a baseline before LISTEN; catch-up after LISTEN closes the race.
         this.lastSequence = await this.latestSequence();
       }
+      const client = await this.pool.connect();
       if (this.closed) {
         client.release?.();
         return false;
