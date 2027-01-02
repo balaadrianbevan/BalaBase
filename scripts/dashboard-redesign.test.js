@@ -349,3 +349,11 @@ test("BalaAI launcher uses the custom intelligence emblem instead of the generic
  assert.match(html,/bb-assistant-launcher-mark\" aria-hidden=\"true\"><svg/);
  assert.match(html,/bb-assistant-launcher-mark svg\{display:block;width:22px;height:22px/);
 });
+
+
+test("BalaAI send button follows message input and does not remain locked when no project is selected",()=>{
+ assert.match(html,/function updateSendState\(\)\{send\.disabled=busy\|\|!input\.value\.trim\(\)\}/);
+ assert.match(html,/input\.addEventListener\("input",updateSendState\)/);
+ assert.match(html,/You can write a message, but create a project in Projects before sending it/);
+ assert.match(html,/if\(!projectId\)\{status\.textContent="Select a project first\.";return\}/);
+});
