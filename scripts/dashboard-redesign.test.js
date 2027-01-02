@@ -226,7 +226,8 @@ test("Analytics workspace reads real project API keys, file metadata, storage qu
 
 
 test("Functions workspace exposes only trusted tasks and renders inspectable job results",()=>{
- const section=html.slice(html.indexOf("async function renderFunctions()"),html.indexOf("\nasync function ",html.indexOf("async function renderFunctions()")+30));
+ const section=html.slice(html.indexOf("async function renderFunctions()"),html.indexOf("
+async function ",html.indexOf("async function renderFunctions()")+30));
  assert.match(section,/platform\.health-check/);
  assert.match(section,/platform\.project-storage-report/);
  assert.match(section,/platform\.ai-provider-status/);
@@ -316,7 +317,12 @@ test("BalaBase has a persistent personal assistant separate from the platform gu
  assert.match(html,/bb-assistant-speak/);
  assert.match(html,/let busy=false,projects=\[\],voiceRecognition=null,callMode=false/);
  assert.match(html,/id="bbAssistantCall"/);
- assert.match(html,/function setCallMode\(active\)/);\n assert.match(html,/function startCallListening\(\)/);\n assert.match(html,/function speakCallReply\(text\)/);\n assert.match(html,/callSpeaking=true/);\n assert.match(html,/!callSpeaking/);\n assert.match(html,/function stopVoiceInput\(\)/);
+ assert.match(html,/function setCallMode\(active\)/);
+ assert.match(html,/function startCallListening\(\)/);
+ assert.match(html,/function speakCallReply\(text\)/);
+ assert.match(html,/callSpeaking=true/);
+ assert.match(html,/!callSpeaking/);
+ assert.match(html,/function stopVoiceInput\(\)/);
  assert.match(html,/window\.addEventListener\("balabase:signout",\(\)=>\{setCallMode\(false\);stopVoiceInput\(\)\}/);
  assert.match(html,/if\(!open\)\{setCallMode\(false\);stopVoiceInput\(\)/);
  assert.match(html,/dispatchEvent\(new Event\("balabase:signout"\)\)/);
