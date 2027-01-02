@@ -974,7 +974,8 @@ document.getElementById("verifyPhoneButton").addEventListener("click",async()=>{
 async function loadCurrentUser(){const result=await apiRequest("/api/auth/me");if(!result.user)throw new Error("BalaBase did not return an authenticated account.");currentUser=result.user}
 function formatDate(value){if(!value)return "Not available";const date=new Date(value);if(Number.isNaN(date.getTime()))return "Not available";return date.toLocaleDateString("en-UG",{year:"numeric",month:"long",day:"numeric"})}
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,character=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character])}
-const modules={projects:{icon:"▦",title:"Projects & Applications",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database Engine",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"Object & File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime & Events",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"APIs & Credentials",description:"Manage project API keys, permissions and request usage."},"api-playground":{icon:"⌘",title:"API Playground",description:"Build and run authenticated project-scoped database API requests."},ai:{icon:"✧",title:"BalaAI Studio",description:"Build AI applications using connected models."},"ai-guide":{icon:"⌖",title:"Platform Guide",description:"A structured map of BalaBase workspaces and developer workflows."},hosting:{icon:"◎",title:"Hosting & Deployments",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},recovery:{icon:"⟲",title:"Backup & Recovery",description:"Explore backup integrity, restore readiness and disaster recovery."},functions:{icon:"⌘",title:"Functions & Jobs",description:"Explore asynchronous jobs and backend automation."},sdk:{icon:"⌁",title:"SDKs & Documentation",description:"Explore BalaBase API contracts and client integration."},observability:{icon:"◉",title:"Monitoring & Logs",description:"Explore service health, request metrics and operational visibility."},security:{icon:"⬡",title:"Security Centre",description:"Review identity, project permissions, API scopes and security controls."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
+let balaAiBuilderProjectId=null;
+const modules={"bala-ai-builder":{icon:"✧",title:"BALA AI App Builder",description:"Develop and prepare your BALA AI application for publishing."},projects:{icon:"▦",title:"Projects & Applications",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database Engine",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"Object & File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime & Events",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"APIs & Credentials",description:"Manage project API keys, permissions and request usage."},"api-playground":{icon:"⌘",title:"API Playground",description:"Build and run authenticated project-scoped database API requests."},ai:{icon:"✧",title:"BalaAI Studio",description:"Build AI applications using connected models."},"ai-guide":{icon:"⌖",title:"Platform Guide",description:"A structured map of BalaBase workspaces and developer workflows."},hosting:{icon:"◎",title:"Hosting & Deployments",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},recovery:{icon:"⟲",title:"Backup & Recovery",description:"Explore backup integrity, restore readiness and disaster recovery."},functions:{icon:"⌘",title:"Functions & Jobs",description:"Explore asynchronous jobs and backend automation."},sdk:{icon:"⌁",title:"SDKs & Documentation",description:"Explore BalaBase API contracts and client integration."},observability:{icon:"◉",title:"Monitoring & Logs",description:"Explore service health, request metrics and operational visibility."},security:{icon:"⬡",title:"Security Centre",description:"Review identity, project permissions, API scopes and security controls."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
 function renderModule(page){
  const module=modules[page];
  if(!module){
@@ -1089,7 +1090,7 @@ async function renderAiStudio(){
   document.getElementById("bbNewChat").addEventListener("click",newChat);
   document.getElementById("bbChatSearch").addEventListener("input",renderList);
   projectSelect.addEventListener("change",()=>{const chat=active();if(chat&&chat.messages.length&&chat.projectId!==projectSelect.value){status.textContent="This conversation belongs to its original project. Start a new chat to use a different project.";projectSelect.value=chat.projectId;return}if(chat)chat.projectId=projectSelect.value;updateSendState();persist();});
-  async function loadProjects(){try{const response=await apiRequest("/api/projects");projects=Array.isArray(response.projects)?response.projects:[];projectSelect.innerHTML='<option value="">Personal chat · no project required</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("");updateSendState();status.textContent="Ready · start a personal chat now. Project context is optional.";}catch(error){projectSelect.innerHTML='<option value="">Projects unavailable</option>';status.textContent=readableError(error);updateSendState()}}
+  async function loadProjects(){try{const response=await apiRequest("/api/projects");projects=Array.isArray(response.projects)?response.projects:[];projectSelect.innerHTML='<option value="">Personal chat · no project required</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("");if(balaAiBuilderProjectId&&projects.some(project=>project.id===balaAiBuilderProjectId))projectSelect.value=balaAiBuilderProjectId;updateSendState();status.textContent="Ready · start a personal chat now. Project context is optional.";}catch(error){projectSelect.innerHTML='<option value="">Projects unavailable</option>';status.textContent=readableError(error);updateSendState()}}
   await loadProjects();
   if(chats.length){activeChatId=chats[0].id;projectSelect.value=active()?.projectId||"";renderList();renderMessages()}else{projectSelect.value="";renderList();renderMessages()}
   document.querySelectorAll("[data-chat-prompt]").forEach(button=>button.addEventListener("click",()=>{input.value=button.dataset.chatPrompt;updateSendState();input.focus()}));
@@ -1105,7 +1106,7 @@ async function renderProjects(){
     <h1 class="welcome">Projects</h1>
     <div class="subtext">Create, view and rename your BalaBase applications.</div>
     <section class="panel-message" style="text-align:left;max-width:900px;margin:20px auto">
-      <h2>Create a project</h2>
+      <h2>Start a dedicated AI application</h2><p>Open a separate project for BALA AI without changing the BalaBase platform itself.</p><button class="primary" id="startBalaAiProject" type="button">＋ Create / open BALA AI project</button><div style="height:18px"></div><h2>Create a project</h2>
       <form id="projectCreateForm" style="display:grid;gap:10px">
         <label for="newProjectName">Project name</label>
         <input id="newProjectName" maxlength="100" required placeholder="My application" style="width:100%;padding:12px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
@@ -1136,7 +1137,7 @@ async function renderProjects(){
             <input name="name" maxlength="100" required value="${escapeHTML(project.name||"")}" aria-label="New project name" style="width:100%;padding:10px;border-radius:8px;border:1px solid #526174;background:#101827;color:inherit">
             <button class="secondary" type="submit">Save name</button>
           </form>
-          <button class="secondary" type="button" data-open-ai style="margin-top:10px">Open AI Studio</button>
+          <button class="secondary" type="button" data-open-builder data-project-id="${escapeHTML(project.id)}" style="margin-top:10px">Open project workspace</button><button class="secondary" type="button" data-open-ai style="margin:10px 0 0 8px">Open AI Studio</button>
         </article>`).join("");
       list.querySelectorAll(".project-rename-form").forEach(form=>form.addEventListener("submit",async event=>{
         event.preventDefault();
@@ -1152,10 +1153,10 @@ async function renderProjects(){
         }catch(error){message.textContent=readableError(error)}
         finally{save.disabled=false}
       }));
-      list.querySelectorAll("[data-open-ai]").forEach(button=>button.addEventListener("click",()=>openPage("ai")));
+      list.querySelectorAll("[data-open-ai]").forEach(button=>button.addEventListener("click",()=>openPage("ai")));\n      list.querySelectorAll("[data-open-builder]").forEach(button=>button.addEventListener("click",()=>{balaAiBuilderProjectId=button.dataset.projectId;openPage("bala-ai-builder")}));
     }catch(error){list.textContent=readableError(error)}
   }
-  document.getElementById("projectCreateForm").addEventListener("submit",async event=>{
+  document.getElementById("startBalaAiProject").addEventListener("click",async()=>{\n    const button=document.getElementById("startBalaAiProject");button.disabled=true;message.textContent="Opening your BALA AI project…";\n    try{const response=await apiRequest("/api/projects");const projects=Array.isArray(response.projects)?response.projects:[];let project=projects.find(item=>String(item.name||"").trim().toLowerCase()==="bala ai");if(!project){const created=await apiRequest("/api/projects",{method:"POST",body:{name:"BALA AI"}});project=created.project;}if(!project?.id)throw new Error("BALA AI project could not be identified.");balaAiBuilderProjectId=project.id;openPage("bala-ai-builder");}\n    catch(error){message.textContent=readableError(error)}finally{button.disabled=false}\n  });\n  document.getElementById("projectCreateForm").addEventListener("submit",async event=>{
     event.preventDefault();
     const input=document.getElementById("newProjectName");
     const name=input.value.trim();
@@ -1174,6 +1175,50 @@ async function renderProjects(){
 }
 
 
+
+async function renderBalaAiBuilder(){
+  pageContent.innerHTML=`
+   <div style="max-width:1120px;margin:0 auto">
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+     <div><div class="bb-chat-kicker">INDEPENDENT APPLICATION PROJECT</div><h1 class="welcome">BALA AI</h1><div class="subtext">A separate AI application built on BalaBase — develop here, test safely, and prepare for publishing.</div></div>
+     <span style="border:1px solid var(--border);border-radius:999px;padding:8px 13px;color:var(--muted)">Development · Not published</span>
+    </div>
+    <section class="panel-message" style="text-align:left;margin:18px 0">
+     <label for="balaAiProjectSelect">BalaBase project</label>
+     <select id="balaAiProjectSelect" style="display:block;width:100%;max-width:520px;padding:12px;margin-top:8px;background:#101827;color:inherit;border:1px solid var(--border);border-radius:9px"><option>Loading projects…</option></select>
+     <p id="balaAiBuilderStatus" role="status" aria-live="polite">Loading your project…</p>
+     <div style="display:flex;flex-wrap:wrap;gap:10px"><button class="primary" id="balaAiOpenStudio" type="button" style="width:auto">Open BalaAI Studio ↗</button><button class="secondary" id="balaAiOpenProjects" type="button">Back to Projects</button></div>
+    </section>
+    <section class="section">
+     <h2 class="section-title">Application workspace</h2>
+     <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+      <article class="card"><h3>01 · Product definition</h3><p>Define BALA AI's audience, assistant behavior, interface and core use cases.</p><span class="badge">Workspace ready</span></article>
+      <article class="card"><h3>02 · AI engine</h3><p>Connect BalaBase AI providers, conversations, usage limits and model settings.</p><span class="badge">Platform integration in progress</span></article>
+      <article class="card"><h3>03 · Tools & plugins</h3><p>Add permission-scoped tools, connected plugins, confirmations and action audit trails.</p><span class="badge">Security work in progress</span></article>
+      <article class="card"><h3>04 · Voice experience</h3><p>Build Call BALA AI with voice input, spoken responses and real-time conversation.</p><span class="badge">Voice prototype in progress</span></article>
+      <article class="card"><h3>05 · Testing</h3><p>Run functional, security, accessibility and cross-device tests before release.</p><span class="badge">Not yet verified</span></article>
+      <article class="card"><h3>06 · Publish</h3><p>Prepare a public app build, deployment target, domain and release checks.</p><span class="badge">Publishing not enabled yet</span></article>
+     </div>
+    </section>
+    <section class="panel-message" style="text-align:left;margin:20px 0">
+     <h2>Publishing path</h2>
+     <p>This workspace is the dedicated project entry point. The existing project record is created in BalaBase under your signed-in account. Source-file editing, build artifacts, deployment automation and public publishing still need to be connected and tested; this page does not claim the app is already deployed.</p>
+     <button class="secondary" id="balaAiOpenHosting" type="button">View Hosting & Deployments</button>
+    </section>
+   </div>`;
+  const select=document.getElementById("balaAiProjectSelect"),status=document.getElementById("balaAiBuilderStatus");
+  try{
+   const response=await apiRequest("/api/projects"),projects=Array.isArray(response.projects)?response.projects:[];
+   select.innerHTML=projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join("")||'<option value="">No projects found</option>';
+   let chosen=projects.find(project=>project.id===balaAiBuilderProjectId)||projects.find(project=>String(project.name||"").trim().toLowerCase()==="bala ai");
+   if(chosen){balaAiBuilderProjectId=chosen.id;select.value=chosen.id;status.textContent="Connected to project "+(chosen.name||"BALA AI")+" · "+chosen.id;}
+   else{status.textContent="No BALA AI project exists yet. Create it from Projects & Apps.";select.innerHTML='<option value="">No BALA AI project</option>'}
+  }catch(error){status.textContent=readableError(error);select.innerHTML='<option value="">Projects unavailable</option>'}
+  select.addEventListener("change",()=>{balaAiBuilderProjectId=select.value;const project=select.selectedOptions[0];status.textContent=project&&project.value?"Selected project: "+project.textContent:"Select a project.";});
+  document.getElementById("balaAiOpenStudio").addEventListener("click",()=>openPage("ai"));
+  document.getElementById("balaAiOpenProjects").addEventListener("click",()=>openPage("projects"));
+  document.getElementById("balaAiOpenHosting").addEventListener("click",()=>openPage("hosting"));
+}
 
 let realtimeSource=null;
 function selectedProjectOptions(projects){return projects.length?'<option value="">Select a project</option>'+projects.map(project=>'<option value="'+escapeHTML(project.id)+'">'+escapeHTML(project.name||project.id)+'</option>').join(""):'<option value="">No projects available</option>'}
@@ -1442,7 +1487,7 @@ function updateNavigation(page){document.querySelectorAll(".nav-button[data-page
 function closeSidebar(){const sidebar=document.getElementById("sidebar"),backdrop=document.getElementById("sidebarBackdrop"),menu=document.getElementById("menuButton");sidebar.classList.remove("open");backdrop.classList.remove("open");menu.setAttribute("aria-expanded","false");menu.setAttribute("aria-label","Open navigation menu")}
 function toggleSidebar(){const sidebar=document.getElementById("sidebar"),backdrop=document.getElementById("sidebarBackdrop"),menu=document.getElementById("menuButton"),opening=!sidebar.classList.contains("open");sidebar.classList.toggle("open",opening);backdrop.classList.toggle("open",opening);menu.setAttribute("aria-expanded",String(opening));menu.setAttribute("aria-label",opening?"Close navigation menu":"Open navigation menu")}
 const pageViewCache=new Map();
-function renderPageContent(page){if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="ai")renderAiStudio();else if(page==="ai-guide")renderAiNavigator();else if(page==="database")renderDatabase();else if(page==="storage")renderStorage();else if(page==="realtime")renderRealtime();else if(page==="apis")renderApiManagement();else if(page==="api-playground")renderApiPlayground();else if(page==="functions")renderFunctions();else if(page==="observability")renderObservability();else if(page==="recovery")renderRecovery();else if(page==="analytics")renderAnalytics();else renderModule(page)}
+function renderPageContent(page){if(page==="overview")renderOverview();else if(page==="projects")renderProjects();else if(page==="bala-ai-builder")renderBalaAiBuilder();else if(page==="ai")renderAiStudio();else if(page==="ai-guide")renderAiNavigator();else if(page==="database")renderDatabase();else if(page==="storage")renderStorage();else if(page==="realtime")renderRealtime();else if(page==="apis")renderApiManagement();else if(page==="api-playground")renderApiPlayground();else if(page==="functions")renderFunctions();else if(page==="observability")renderObservability();else if(page==="recovery")renderRecovery();else if(page==="analytics")renderAnalytics();else renderModule(page)}
 function showPage(page){const previous=currentPage;if(previous&&previous!==page&&pageContent.childNodes.length&&previous!=="realtime"){const saved=document.createDocumentFragment();while(pageContent.firstChild)saved.appendChild(pageContent.firstChild);pageViewCache.set(previous,saved)}if(realtimeSource){realtimeSource.close();realtimeSource=null}currentPage=page;updateNavigation(page);const cached=pageViewCache.get(page);if(cached){pageContent.replaceChildren(cached);pageViewCache.delete(page)}else{renderPageContent(page)}closeSidebar()}
 function openPage(page){if(!modules[page]&&page!=="overview")return;if(page===currentPage){showPage(page);return}pageHistory.push(currentPage);history.pushState({balaBase:true,page},"",location.pathname+location.search+"#"+page);showPage(page)}
 function startBackNavigation(){pageHistory=[];historyReady=true;history.replaceState({balaBase:true,guard:true,page:"overview"},"",location.pathname+location.search+"#overview");history.pushState({balaBase:true,page:"overview"},"",location.pathname+location.search+"#overview");showPage("overview")}
