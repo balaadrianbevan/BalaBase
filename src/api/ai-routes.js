@@ -395,6 +395,8 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         return;
       }
       const body = await readBody(request);
+      const streamResponse = typeof request.headers.accept === "string" &&
+        request.headers.accept.split(",").some(value => value.trim().startsWith("text/event-stream"));
       const cancellation = new AbortController();
       const onRequestAborted = () => {
         cancellation.abort();
@@ -407,14 +409,53 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       request.once?.("aborted", onRequestAborted);
       response.once?.("close", onResponseClosed);
       try {
+        if (streamResponse) {
+          response.writeHead(200, {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-store, no-transform",
+            "X-Content-Type-Options": "nosniff",
+            "X-Accel-Buffering": "no"
+          });
+        }
         const result = await service.generate({
           securityContext, apiKeyToken, projectId,
           accountId: personalRequest ? personalAccountId : null,
           provider: body.provider, prompt: body.prompt, messages: body.messages,
           model: body.model === undefined ? null : body.model,
-          signal: cancellation.signal
+          signal: cancellation.signal,
+          onChunk: streamResponse ? chunk => {
+            if (!response.destroyed && !response.writableEnded) {
+              response.write("data: " + JSON.stringify({ type: "delta", text: chunk }) + "\\n\\n");
+            }
+          } : null
         });
-        sendJSON(response, 200, { success: true, result });
+        if (streamResponse) {
+          if (!response.destroyed && !response.writableEnded) {
+            response.write("data: " + JSON.stringify({ type: "done", result: {
+              requestId: result.requestId, provider: result.provider, model: result.model, usage: result.usage
+            }}) + "\\n\\n");
+            response.end();
+          }
+        } else {
+          sendJSON(response, 200, { success: true, result });
+        }
+      } catch (error) {
+        if (!streamResponse) throw error;
+        if (!response.destroyed && !response.writableEnded) {
+          if (!response.headersSent) {
+            response.writeHead(Number.isInteger(error?.status) ? error.status : 500, {
+              "Content-Type": "text/event-stream; charset=utf-8",
+              "Cache-Control": "no-store, no-transform",
+              "X-Content-Type-Options": "nosniff"
+            });
+          }
+          response.write("data: " + JSON.stringify({
+            type: "error",
+            error: error?.status >= 500 ? "The AI request could not be completed." : error.message,
+            code: error?.code || "AI_REQUEST_FAILED"
+          }) + "\\n\\n");
+          response.end();
+        }
       } finally {
         request.removeListener?.("aborted", onRequestAborted);
         response.removeListener?.("close", onResponseClosed);
