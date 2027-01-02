@@ -43,4 +43,6 @@ test("install icon and fallback guidance are present", async () => {
   assert.match(icon, /<svg/);
   assert.match(installer, /Add to Home Screen/);
   assert.match(installer, /beforeinstallprompt/);
+  assert.match(installer, /balaAiInstallStudioButton/);
+  assert.match(installer, /#pageContent \.bb-chat-settings/);
 });
