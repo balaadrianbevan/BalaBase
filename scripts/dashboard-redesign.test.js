@@ -518,3 +518,12 @@ test("BalaAI call emblem is an original faceted Nth-metal-inspired lapis alloy s
  assert.match(html,/fill="#f4d88c"/);
  assert.doesNotMatch(html,/DC Comics|Injustice|Nth Metal logo/);
 });
+
+
+test("dashboard and BalaAI share a visible faceted lapis-and-gold Nth-metal-inspired insignia",()=>{
+ assert.match(html,/class="bb-brand-mark bb-nth-mark"/);
+ assert.match(html,/class="bb-assistant-brand-mark bb-nth-mark"/);
+ assert.match(html,/class="bb-nth-emblem" viewBox="0 0 100 100"/);
+ assert.match(html,/stroke="#f4d88c"/);
+ assert.match(html,/\.bb-brand-mark\.bb-nth-mark:before/);
+});
