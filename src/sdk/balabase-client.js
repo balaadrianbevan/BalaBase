@@ -75,7 +75,7 @@ export class BalaBaseClient {
         `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`, options
       ),
       updateRecord: (projectId, collectionId, recordId, body, { contractId, ...options } = {}) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}${options.contractId ? `?contractId=${encode(options.contractId, "Data contract ID")}` : ""}`,
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}${contractId ? `?contractId=${encode(contractId, "Data contract ID")}` : ""}`,
         { ...options, method: "PATCH", body }
       ),
       deleteRecord: (projectId, collectionId, recordId, options = {}) => this.request(
