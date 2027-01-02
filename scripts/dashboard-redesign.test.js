@@ -402,12 +402,14 @@ test("BalaAI identity uses a faceted living lapis lazuli gemstone with animated 
  assert.match(html,/bbLapisPulse/);
  assert.doesNotMatch(html,/bb-leaf-stem|bbLeafUnfurl|bbAiOrbit|bbAiPulse/);
 });
-test("BalaAI call identity uses a faceted metallic gemstone sigil",()=>{
- assert.match(html,/viewBox="0 0 100 100"/);
- assert.match(html,/id="bbNthMetal"/);
- assert.match(html,/M50 4 88 27 88 73 50 96 12 73 12 27Z/);
+test("BalaAI call identity reuses the exact faceted lapis lazuli brand emblem",()=>{
+ const callStage=html.slice(html.indexOf('id="bbAssistantCallStage"'),html.indexOf('id="bbAssistantThread"'));
+ const brandMark=html.match(/<svg class="bb-ai-core-mark" viewBox="0 0 64 72"[\s\S]*?<\/svg>/);
+ assert.ok(brandMark,"shared BalaAI lapis mark exists");
+ assert.ok(callStage.includes(brandMark[0]),"call stage uses the same SVG markup as the assistant brand");
+ assert.match(callStage,/class="lapis-body"/);
+ assert.match(callStage,/class="lapis-gold"/);
  assert.match(html,/@keyframes bbLapisGlint/);
- assert.match(html,/lapis-gold/);
 });
 test("sign-in guarantees a visible Overview before mounting optional assistant UI",()=>{
  const show=html.slice(html.indexOf("function showDashboard()"),html.indexOf("function showLogin()"));
@@ -512,10 +514,13 @@ test("BalaAI mobile header keeps its main actions on one scrollable row",()=>{
  assert.match(html,/bb-assistant-head-actions::-webkit-scrollbar/);
  assert.match(html,/bbAssistantCall:after\{content:"Call"/);
 });
-test("BalaAI call emblem is an original faceted Nth-metal-inspired lapis alloy sigil",()=>{
- assert.match(html,/Original Nth-metal-inspired BalaAI identity/);
- assert.match(html,/linearGradient id="bbNthMetal"/);
- assert.match(html,/fill="#f4d88c"/);
+test("BalaAI call emblem shares the original faceted lapis lazuli mark",()=>{
+ const callStage=html.slice(html.indexOf('id="bbAssistantCallStage"'),html.indexOf('id="bbAssistantThread"'));
+ assert.match(callStage,/class="bb-ai-core-mark"/);
+ assert.match(callStage,/class="lapis-body"/);
+ assert.match(callStage,/class="lapis-facet"/);
+ assert.match(callStage,/class="lapis-gold"/);
+ assert.doesNotMatch(callStage,/linearGradient id="bbNthMetal"/);
  assert.doesNotMatch(html,/DC Comics|Injustice|Nth Metal logo/);
 });
 

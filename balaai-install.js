@@ -27,6 +27,9 @@
    const footer=card.querySelector(".footer");card.insertBefore(mount,footer||null);
    attachInstallControl(mount,"balaAiInstallButton","balaAiInstallStatus",true);
   }
+  const sidebarButton=document.getElementById("balaAiSidebarInstallButton");
+  const sidebarMount=sidebarButton?.parentElement;
+  if(sidebarButton&&sidebarMount&&sidebarButton.dataset.installBound!=="true")attachInstallControl(sidebarMount,"balaAiSidebarInstallButton","balaAiSidebarInstallStatus",false,sidebarButton);
   const studio=document.querySelector("#pageContent .bb-chat-settings");
   if(studio&&!document.getElementById("balaAiInstallStudioButton")){
    const mount=document.createElement("div");mount.className="balaai-install-studio-mount";
