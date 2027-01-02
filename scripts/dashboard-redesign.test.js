@@ -365,12 +365,28 @@ test("BalaBase displays a branded startup screen while the authenticated session
 });
 test("BalaAI launcher and assistant header use the animated orbital intelligence-core emblem",()=>{
  assert.match(html,/bb-ai-core-mark/);
- assert.match(html,/@keyframes bbAiOrbit/);
- assert.match(html,/@keyframes bbAiPulse/);
+ assert.match(html,/bb-leaf-stem/);
+ assert.match(html,/@keyframes bbLeafUnfurl/);
+ assert.match(html,/@keyframes bbDewShimmer/);
+ assert.doesNotMatch(html,/@keyframes bbAiOrbit|@keyframes bbAiPulse/);
  assert.match(html,/prefers-reduced-motion:reduce/);
 });
 test("BalaAI send control follows typed input and displays an explicit sending state",()=>{
  assert.match(html,/function updateAssistantSendState\(\)/);
  assert.match(html,/input\.addEventListener\("input",updateAssistantSendState\)/);
  assert.match(html,/send\.textContent=busy\?"Sending…":"Send"/);
+});
+
+test("successful sign-in always renders Overview before dismissing the startup screen",()=>{
+ const show=html.slice(html.indexOf("function showDashboard()"),html.indexOf("function showLogin()"));
+ assert.match(show,/pageContent\.replaceChildren\(\)/);
+ assert.match(show,/currentPage=""/);
+ assert.match(show,/startBackNavigation\(\)/);
+ assert.ok(show.indexOf("startBackNavigation()")<show.indexOf('classList.add("hidden")'));
+});
+test("BalaAI identity uses an organic living leaf mark rather than an orb, star, wave or gear",()=>{
+ assert.match(html,/bb-leaf-stem/);
+ assert.match(html,/bb-leaf-vein/);
+ assert.match(html,/bbLeafUnfurl/);
+ assert.doesNotMatch(html,/bbAiOrbit|bbAiPulse|bb-ai-core-mark[^<]*orb/);
 });
