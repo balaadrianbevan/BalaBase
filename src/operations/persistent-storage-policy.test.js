@@ -32,6 +32,19 @@ test("allows required storage when every path is inside the declared directory",
   assert.deepEqual(result.outsidePaths, []);
 });
 
+test("does not treat an empty path map as configured persistent storage", () => {
+  const result = assessPersistentStorageConfiguration({
+    directory: "/var/data/balabase",
+    required: true,
+    paths: {}
+  });
+  assert.equal(result.status, "misconfigured");
+  assert.equal(result.configured, false);
+  assert.equal(result.pathCount, 0);
+  assert.equal(result.outsidePathCount, 0);
+  assert.match(result.reason, /No data paths were supplied/);
+});
+
 test("identifies paths outside the declared directory", () => {
   const result = assessPersistentStorageConfiguration({
     directory: "/var/data/balabase",
