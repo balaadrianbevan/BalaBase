@@ -74,3 +74,42 @@ test("unsubscribe and close are idempotent and closed broker rejects work", () =
   assert.throws(() => broker.publish({ projectId: "p1", topic: "events", payload: {} }), { code: "BROKER_CLOSED" });
   assert.deepEqual(broker.getStats(), { closed: true, topics: 0, subscribers: 0, publishedEvents: 0, deliveredEvents: 0, failedDeliveries: 0, durableReplayEnabled: false });
 });
+
+
+test("shared broker publishes once, receives remote events and replays from the shared store", async () => {
+  const sharedEvents = [];
+  let receiver;
+  const sharedEventStore = {
+    async start(listener) { receiver = listener; },
+    async publish(event) { sharedEvents.push(event); },
+    async listAfter({ projectId, topic, afterEventId = null, limit = 500 }) {
+      const start = afterEventId
+        ? sharedEvents.findIndex(event => event.id === afterEventId) + 1
+        : 0;
+      return sharedEvents.filter(event => event.projectId === projectId && event.topic === topic).slice(start, start + limit);
+    }
+  };
+  const broker = new RealtimeEventBroker({ sharedEventStore });
+  await sharedEventStore.start(event => broker.receiveSharedEvent(event));
+  const received = [];
+  broker.subscribe({ projectId: "shared-project", topic: "events", listener: event => received.push(event) });
+  const published = await broker.publishAsync({
+    projectId: "shared-project", topic: "events", type: "created", payload: { id: "one" }
+  });
+  assert.equal(sharedEvents.length, 1);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].id, published.event.id);
+  const replay = await broker.replayAsync({ projectId: "shared-project", topic: "events" });
+  assert.equal(replay.length, 1);
+  assert.equal(replay[0].id, published.event.id);
+  const remote = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    projectId: "shared-project", topic: "events", type: "updated",
+    payload: { id: "two" }, createdAt: Date.now()
+  };
+  broker.receiveSharedEvent(remote);
+  assert.equal(received.length, 2);
+  assert.equal(received[1].id, remote.id);
+  assert.equal(broker.getStats().multiInstance, true);
+  broker.close();
+});
