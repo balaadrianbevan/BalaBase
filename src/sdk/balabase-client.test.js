@@ -419,10 +419,15 @@ await client.storage.downloadFile("p1", "file-1", unifiedOptions);
 await client.storage.deleteFile("p1", "file-1", unifiedOptions);
 await client.ai.getDailyUsage("p1", unifiedOptions);
 await client.realtime.publish("p1", "events", { ok: true }, "created", unifiedOptions);
-for (const request of requests.slice(unifiedStart)) {
-  assert.equal(request.options.signal, unifiedController.signal);
+const unifiedRequests = requests.slice(unifiedStart);
+for (const request of unifiedRequests) {
+  assert.ok(request.options.signal instanceof AbortSignal);
   assert.equal(request.options.signal.aborted, false);
   assert.equal(request.options.headers.get("authorization"), `Bearer ${apiKey}`);
+}
+unifiedController.abort();
+for (const request of unifiedRequests) {
+  assert.equal(request.options.signal.aborted, true, "external cancellation reaches every SDK request");
 }
 assert.match(requests[unifiedStart + 4].url, /contractId=contract-1$/);
 assert.match(requests[unifiedStart + 5].url, /contractId=contract-1$/);
