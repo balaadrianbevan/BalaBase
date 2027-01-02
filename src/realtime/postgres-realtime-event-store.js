@@ -148,7 +148,7 @@ export class PostgresRealtimeEventStore {
       [event.id, event.projectId, event.topic, event.type, payload, event.createdAt]);
       await client.query(`DELETE FROM ${SCHEMA}."realtime_events"
         WHERE sequence < COALESCE((SELECT sequence FROM ${SCHEMA}."realtime_events"
-          ORDER BY sequence DESC OFFSET $1 LIMIT 1), 0)`, [this.retentionLimit]);
+          ORDER BY sequence DESC OFFSET $1 LIMIT 1), 0)`, [this.retentionLimit - 1]);
       await client.query("SELECT pg_notify($1, $2)", [CHANNEL, JSON.stringify({
         originId: this.instanceId,
         event: { ...event, payload: JSON.parse(payload) }
