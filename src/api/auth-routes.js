@@ -111,7 +111,8 @@ function setSessionCookie(response, token, secureCookies) {
     `${cookieName}=${token}`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Strict",
+    secureCookies ? "SameSite=None" : "SameSite=Strict",
+    ...(secureCookies ? ["Partitioned"] : []),
     `Max-Age=${SESSION_MAX_AGE}`
   ];
 
@@ -128,15 +129,15 @@ function refreshCookieName(secureCookies) {
 
 function setRefreshCookie(response, token, secureCookies) {
   appendCookie(response, [
-    `${refreshCookieName(secureCookies)}=${token}`, `Path=${secureCookies ? "/" : "/api/auth"}`, "HttpOnly", "SameSite=Strict",
-    "Max-Age=2592000", ...(secureCookies ? ["Secure"] : [])
+    `${refreshCookieName(secureCookies)}=${token}`, `Path=${secureCookies ? "/" : "/api/auth"}`, "HttpOnly", secureCookies ? "SameSite=None" : "SameSite=Strict",
+    ...(secureCookies ? ["Partitioned"] : []), "Max-Age=2592000", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
 
 function clearRefreshCookie(response, secureCookies) {
   appendCookie(response, [
-    `${refreshCookieName(secureCookies)}=`, `Path=${secureCookies ? "/" : "/api/auth"}`, "HttpOnly", "SameSite=Strict",
-    "Max-Age=0", ...(secureCookies ? ["Secure"] : [])
+    `${refreshCookieName(secureCookies)}=`, `Path=${secureCookies ? "/" : "/api/auth"}`, "HttpOnly", secureCookies ? "SameSite=None" : "SameSite=Strict",
+    ...(secureCookies ? ["Partitioned"] : []), "Max-Age=0", ...(secureCookies ? ["Secure"] : [])
   ].join("; "));
 }
 
@@ -147,7 +148,8 @@ function clearSessionCookie(response, secureCookies) {
     `${cookieName}=`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Strict",
+    secureCookies ? "SameSite=None" : "SameSite=Strict",
+    ...(secureCookies ? ["Partitioned"] : []),
     "Max-Age=0"
   ];
 
