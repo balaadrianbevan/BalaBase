@@ -55,6 +55,10 @@ let projectId;
 
 test("Connect to the SQLite project store", () => {
   assert.equal(store.checkConnection().success, true);
+  assert.equal(store.db.prepare("PRAGMA synchronous").get().synchronous, 2);
+  assert.equal(store.db.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
+  assert.equal(store.db.prepare("PRAGMA wal_autocheckpoint").get().wal_autocheckpoint, 1000);
+  assert.equal(Object.values(store.db.prepare("PRAGMA quick_check(1)").get())[0], "ok");
 });
 
 test("Create a project with its owner", () => {
