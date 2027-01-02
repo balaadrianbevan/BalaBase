@@ -258,6 +258,7 @@ export class PostgresRealtimeEventStore {
       shared: true,
       closed: this.closed,
       listening: this.listenerConnected,
+      retentionLimit: this.retentionLimit,
       receivedNotifications: this.receivedNotifications,
       failedNotifications: this.failedNotifications,
       reconnectAttempts: this.reconnectAttempt,
