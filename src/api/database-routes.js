@@ -212,7 +212,11 @@ async function validateRecordContract(dataContractStore, projectId, contractId, 
 }
 
 function validateContractId(value) {
-  if (typeof value !== "string" || !value.trim() || value.length > 128 || /[\\/\\\\\\u0000-\\u001f\\u007f]/.test(value)) {
+  if (typeof value !== "string" || !value.trim() || value.length > 128 ||
+      value.split("").some(character => {
+        const code = character.charCodeAt(0);
+        return character === "/" || character === "\\" || code < 32 || code === 127;
+      })) {
     throw new DatabaseRouteError("Invalid data contract ID.", 400, "INVALID_IDENTIFIER");
   }
   return value.trim();
