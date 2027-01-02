@@ -19,7 +19,7 @@ export class AiToolAuditStore {
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS ai_tool_audit_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        event TEXT NOT NULL CHECK(event IN ('started','succeeded','failed')),
+        event TEXT NOT NULL CHECK(event IN ('started','completed','failed')),
         tool TEXT NOT NULL,
         user_id TEXT NOT NULL,
         project_id TEXT NOT NULL,
