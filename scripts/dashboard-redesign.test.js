@@ -335,3 +335,25 @@ test("assistant visual system uses solid readable surfaces and responsive contro
  assert.match(html,/@media\(max-width:760px\)\{\.bb-assistant-launcher/);
  assert.match(html,/prefers-reduced-motion:reduce/);
 });
+
+
+test("BalaAI assistant exposes a project-scoped provider connection check",()=>{
+ assert.match(html,/id="bbAssistantCheckProvider"/);
+ assert.match(html,/Check connection/);
+ assert.match(html,/api\/ai\/projects\/"\+encodeURIComponent\(project\.value\)\+"\/providers/);
+ assert.match(html,/AI provider connected/);
+});
+
+
+test("BalaAI launcher uses the custom intelligence emblem instead of the generic sparkle",()=>{
+ assert.match(html,/bb-assistant-launcher-mark\" aria-hidden=\"true\"><svg/);
+ assert.match(html,/bb-assistant-launcher-mark svg\{display:block;width:22px;height:22px/);
+});
+
+
+test("BalaAI send button follows message input and does not remain locked when no project is selected",()=>{
+ assert.match(html,/function updateSendState\(\)\{send\.disabled=busy\|\|!input\.value\.trim\(\)\}/);
+ assert.match(html,/input\.addEventListener\("input",updateSendState\)/);
+ assert.match(html,/You can write a message, but create a project in Projects before sending it/);
+ assert.match(html,/if\(!projectId\)\{status\.textContent="Select a project first\.";return\}/);
+});
