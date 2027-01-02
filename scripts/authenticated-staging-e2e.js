@@ -232,6 +232,19 @@ try {
   expectStatus(aiUsage, 200, "Project BalaAI usage");
   assert(Number.isSafeInteger(aiUsage.body?.usage?.requests) && Number.isSafeInteger(aiUsage.body?.usage?.dailyLimit), "BalaAI usage response did not include valid daily counters.");
 
+  // One bounded real inference call verifies the account-scoped path end to
+  // end. The configured Cloudflare Workers AI model is on its Free allocation;
+  // requests beyond that daily allocation fail closed rather than billing.
+  const personalAi = await jsonRequest("/api/ai/personal/generate", "POST", {
+    provider: "openai-compatible",
+    messages: [{ role: "user", content: "Reply with the exact words: BALABASE PERSONAL AI VERIFIED." }]
+  });
+  expectStatus(personalAi, 200, "Project-free personal BalaAI generation");
+  assert(typeof personalAi.body?.result?.text === "string" &&
+    personalAi.body.result.text.trim().length > 0 &&
+    personalAi.body.result.text.length <= 24000,
+    "Personal BalaAI did not return a bounded non-empty response.");
+
   const functionJobsPath = `/api/functions/projects/${encodeURIComponent(projectId)}/jobs`;
   const healthTaskQueued = await request(functionJobsPath, {
     method: "POST",
@@ -435,6 +448,7 @@ try {
   console.log("PASS: file upload, list, exact content download, and quota accounting");
   console.log("PASS: project API-key scope enforcement and usage analytics");
   console.log("PASS: BalaAI daily usage reporting and provider readiness task");
+  console.log("PASS: real project-free personal BalaAI inference and account-scoped quota path");
   console.log("PASS: allowlisted function execution, scoped job inspection, storage report and worker health checks");
 } catch (error) {
   failure = error;
