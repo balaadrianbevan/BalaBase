@@ -125,7 +125,7 @@ test("overview restores guided developer quick start and real signed-in account 
 test("technology command centre exposes all ten platform engineering phases",()=>{
  for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","Platform Guide","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
  assert.match(html,/phase:"10",title:"Security & Platform Independence"/);
- assert.match(html,/PHASE \+item\.phase/);
+ assert.match(html,/PHASE '\+item\.phase/);
  assert.match(html,/phase:"01",title:"Authentication & Accounts"/);
  assert.match(html,/13\+ platform workspaces/);
 });
