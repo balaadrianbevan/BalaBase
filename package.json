@@ -165,7 +165,7 @@
     "test:runtime-provider-inventory": "node --test src/operations/runtime-provider-inventory.test.js",
     "test:remote-restore-server-integration": "node --test src/api/remote-restore-server-integration.test.js",
     "test:postgres-ai-quota-integration": "node --test src/ai/postgres-ai-quota-store.integration.test.js",
-    "test:dashboard-redesign": "node --test scripts/dashboard-redesign.test.js",
+    "test:dashboard-redesign": "node --test scripts/dashboard-redesign.test.js scripts/bala-ai-project-workspace.test.js",
     "test:function-job-worker": "node --test src/functions/sqlite-function-job-worker.test.js",
     "test:platform-function-handlers": "node --test src/functions/platform-function-handlers.test.js",
     "test:ai-cloudflare-worker": "node --test workers/balaai/index.test.js",

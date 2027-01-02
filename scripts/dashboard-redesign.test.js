@@ -448,3 +448,18 @@ test("registered dashboard modules always render a visible fallback workspace",(
  assert.match(html,/full management controls are not yet exposed/);
  assert.match(html,/no simulated status or unimplemented controls/);
 });
+
+test("BALA AI has a dedicated project-first app builder and publishing workspace",()=>{
+ assert.match(html,/id="startBalaAiProject"/);
+ assert.match(html,/name:"BALA AI"/);
+ assert.match(html,/bala-ai-builder/);
+ assert.match(html,/function renderBalaAiBuilder\(\)/);
+ assert.match(html,/data-open-builder/);
+ assert.match(html,/Publishing not enabled yet/);
+ assert.match(html,/balaAiBuilderProjectId/);
+});
+test("BALA AI builder carries the selected project into BalaAI Studio",()=>{
+ assert.match(html,/if\(balaAiBuilderProjectId&&projects\.some\(project=>project\.id===balaAiBuilderProjectId\)\)projectSelect\.value=balaAiBuilderProjectId/);
+ assert.match(html,/Open BalaAI Studio/);
+ assert.match(html,/View Hosting & Deployments/);
+});
