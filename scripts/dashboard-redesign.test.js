@@ -343,3 +343,9 @@ test("BalaAI assistant exposes a project-scoped provider connection check",()=>{
  assert.match(html,/api\/ai\/projects\/"\+encodeURIComponent\(project\.value\)\+"\/providers/);
  assert.match(html,/AI provider connected/);
 });
+
+
+test("BalaAI launcher uses the custom intelligence emblem instead of the generic sparkle",()=>{
+ assert.match(html,/bb-assistant-launcher-mark\" aria-hidden=\"true\"><svg/);
+ assert.match(html,/bb-assistant-launcher-mark svg\{display:block;width:22px;height:22px/);
+});
