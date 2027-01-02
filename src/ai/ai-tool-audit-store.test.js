@@ -11,10 +11,10 @@ test("persists minimal AI tool lifecycle audit events without request input fiel
  try{
   const store=new AiToolAuditStore(file);
   assert.equal(store.record({event:"started",tool:"project.describe",userId:"user-1",projectId:"project-1",risk:"read"}),true);
-  assert.equal(store.record({event:"succeeded",tool:"project.describe",userId:"user-1",projectId:"project-1",risk:"read"}),true);
+  assert.equal(store.record({event:"completed",tool:"project.describe",userId:"user-1",projectId:"project-1",risk:"read"}),true);
   const rows=store.listRecent("project-1");
   assert.equal(rows.length,2);
-  assert.equal(rows[0].event,"succeeded");
+  assert.equal(rows[0].event,"completed");
   assert.equal(rows[0].tool,"project.describe");
   assert.equal(Object.hasOwn(rows[0],"input"),false);
   store.close();
