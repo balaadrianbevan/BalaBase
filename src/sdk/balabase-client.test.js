@@ -399,3 +399,67 @@ await client.database.updateRecord("p1", "customers", "record-1", { email: "upda
 assert.equal(requests.at(-1).url, "https://api.balabase.example/api/database/projects/p1/collections/customers/records/record-1?contractId=contract-1");
 
 console.log("BalaBase SDK data contract enforcement tests passed.");
+
+
+// All SDK convenience APIs accept the same AbortSignal and timeout options.
+const unifiedController = new AbortController();
+const unifiedOptions = { signal: unifiedController.signal, timeoutMs: 4321 };
+const unifiedStart = requests.length;
+await client.database.listCollections("p1", unifiedOptions);
+await client.database.createCollection("p1", { name: "events" }, unifiedOptions);
+await client.database.listRecords("p1", "events", unifiedOptions);
+await client.database.getRecord("p1", "events", "r1", unifiedOptions);
+await client.database.createRecord("p1", "events", { ok: true }, { ...unifiedOptions, contractId: "contract-1" });
+await client.database.updateRecord("p1", "events", "r1", { ok: false }, { ...unifiedOptions, contractId: "contract-1" });
+await client.database.deleteRecord("p1", "events", "r1", unifiedOptions);
+await client.storage.getQuota("p1", unifiedOptions);
+await client.storage.listFiles("p1", unifiedOptions);
+await client.storage.uploadFile("p1", "note.txt", "safe", "text/plain", unifiedOptions);
+await client.storage.downloadFile("p1", "file-1", unifiedOptions);
+await client.storage.deleteFile("p1", "file-1", unifiedOptions);
+await client.ai.getDailyUsage("p1", unifiedOptions);
+await client.realtime.publish("p1", "events", { ok: true }, "created", unifiedOptions);
+for (const request of requests.slice(unifiedStart)) {
+  assert.ok(request.options.signal instanceof AbortSignal);
+  assert.equal(request.options.signal.aborted, false);
+  assert.equal(request.options.headers.get("authorization"), `Bearer ${apiKey}`);
+}
+assert.match(requests[unifiedStart + 4].url, /contractId=contract-1$/);
+assert.match(requests[unifiedStart + 5].url, /contractId=contract-1$/);
+
+// Verify external cancellation while requests are still in flight. The SDK
+// intentionally forwards cancellation through its own timeout controller.
+const cancellationController = new AbortController();
+const cancellationSignals = [];
+const cancellationClient = new BalaBaseClient({
+  baseUrl: "https://api.balabase.example",
+  apiKey,
+  fetchImpl: async (_url, options) => {
+    cancellationSignals.push(options.signal);
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        options.signal.removeEventListener("abort", onAbort);
+        const error = new Error("Request aborted.");
+        error.name = "AbortError";
+        reject(error);
+      };
+      if (options.signal.aborted) onAbort();
+      else options.signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+});
+const pendingCancellations = [
+  cancellationClient.database.listCollections("p1", { signal: cancellationController.signal }),
+  cancellationClient.database.listRecords("p1", "events", { signal: cancellationController.signal }),
+  cancellationClient.storage.listFiles("p1", { signal: cancellationController.signal }),
+  cancellationClient.ai.getDailyUsage("p1", { signal: cancellationController.signal }),
+  cancellationClient.realtime.publish("p1", "events", { ok: true }, "created", { signal: cancellationController.signal })
+];
+const cancellationResults = Promise.allSettled(pendingCancellations);
+await new Promise(resolve => setImmediate(resolve));
+cancellationController.abort();
+const cancellationOutcomes = await cancellationResults;
+assert.equal(cancellationOutcomes.length, 5);
+assert.ok(cancellationOutcomes.every(result => result.status === "rejected"));
+assert.equal(cancellationSignals.length, 5);
+assert.ok(cancellationSignals.every(signal => signal.aborted));

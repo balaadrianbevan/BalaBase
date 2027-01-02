@@ -90,6 +90,14 @@ test("times out slow providers and aborts their signal", async () => {
   assert.equal(signal.aborted, true);
 });
 
+test("enforces provider timeout even when the provider never settles", async () => {
+  const pending = fixture({ generate: () => new Promise(() => {}) });
+  await assert.rejects(
+    pending.service.generate({ projectId: "p1", provider: "local", prompt: "hello" }),
+    { code: "AI_PROVIDER_TIMEOUT", status: 504 }
+  );
+});
+
 test("propagates client cancellation to the provider and returns a cancellation error", async () => {
   let providerSignal;
   const pending = fixture({ generate: ({ signal }) => {

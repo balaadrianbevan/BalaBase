@@ -210,7 +210,6 @@ export class BalaBaseAiRequestService {
           reject(new AiRequestError("AI provider request timed out.", "AI_PROVIDER_TIMEOUT", 504));
           controller.abort(new Error("AI provider request timed out."));
         }, this.limits.timeoutMs);
-        timer.unref?.();
       });
       const result = await Promise.race([generation, timeout, cancellation]);
       if (!result || typeof result.text !== "string") {
