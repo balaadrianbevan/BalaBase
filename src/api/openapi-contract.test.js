@@ -77,3 +77,12 @@ test("documents owner-only atomic API key rotation", () => {
   assert.ok(rotate.responses["409"]);
   assert.match(rotate.description, /same transaction/);
 });
+
+
+test("documents project-free personal AI as authenticated account-scoped generation", () => {
+  const personal = spec.paths["/ai/personal/generate"].post;
+  assert.deepEqual(personal.security, [{ cookieAuth: [] }]);
+  assert.equal(personal["x-account-scoped-quota"], true);
+  assert.ok(personal.responses["401"]);
+  assert.equal(personal.parameters, undefined);
+});
