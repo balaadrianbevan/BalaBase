@@ -493,7 +493,7 @@ export function createProjectRoutes(options = {}) {
         const pid = decodeProjectId(contractMatch[1]);
         const cid = contractMatch[2] ? decodeProjectId(contractMatch[2]) : null;
         const validatePath = contractMatch[3] === "validate";
-        const write = method === "POST" || method === "PUT" || method === "DELETE";
+        const write = (method === "POST" && !validatePath) || method === "PUT" || method === "DELETE";
         const access = await projectAuthorization.requireAccess({securityContext,projectId:pid,permission:write?PERMISSIONS.PROJECT_UPDATE:PERMISSIONS.PROJECT_READ});
         if(method==="GET"&&!cid){sendJSON(response,200,{success:true,contracts:contractStore.listContracts(pid)});return;}
         if(method==="POST"&&!cid){const body=await readJSON(request);if(Object.keys(body).length!==2||!Object.hasOwn(body,"name")||!Object.hasOwn(body,"schema"))throw new ProjectRouteError("Supply only a contract name and schema.",400,"INVALID_CONTRACT_FIELDS");try{assertJsonDataContractSchema(body.schema)}catch(e){throw new ProjectRouteError(e.message,400,"INVALID_CONTRACT_SCHEMA")}const item=contractStore.createContract({projectId:pid,name:body.name,schema:body.schema,createdBy:access.userId});sendJSON(response,201,{success:true,contract:item});return;}

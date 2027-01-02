@@ -87,6 +87,7 @@ import {
 import {
   createProjectRoutes
 } from "./project-routes.js";
+import { SQLiteDataContractStore } from "../contracts/sqlite-data-contract-store.js";
 
 import {
   createFileStorageRoutes
