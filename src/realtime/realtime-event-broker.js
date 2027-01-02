@@ -261,7 +261,7 @@ export class RealtimeEventBroker {
       deliveredEvents: this.deliveredEvents,
       failedDeliveries: this.failedDeliveries,
       durableReplayEnabled: this.sharedEventStore !== null || this.eventStore !== null,
-      multiInstance: this.sharedEventStore !== null
+      ...(this.sharedEventStore ? { multiInstance: true } : {})
     });
   }
 
