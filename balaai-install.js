@@ -31,7 +31,7 @@
   }
   const sidebarButton=document.getElementById("balaAiSidebarInstallButton");
   const sidebarMount=sidebarButton?.parentElement;
-  if(sidebarButton&&sidebarMount&&!document.getElementById("balaAiSidebarInstallStatus"))attachInstallControl(sidebarMount,"balaAiSidebarInstallButton","balaAiSidebarInstallStatus",false,sidebarButton);
+  if(sidebarButton&&sidebarMount&&sidebarButton.dataset.installBound!=="true")attachInstallControl(sidebarMount,"balaAiSidebarInstallButton","balaAiSidebarInstallStatus",false,sidebarButton);
   const studio=document.querySelector("#pageContent .bb-chat-settings");
   if(studio&&!document.getElementById("balaAiInstallStudioButton")){
    const mount=document.createElement("div");mount.className="balaai-install-studio-mount";
