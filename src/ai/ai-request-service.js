@@ -152,13 +152,9 @@ export class BalaBaseAiRequestService {
     const requestId = randomUUID();
     let quota;
     try {
-      quota = await this.usageStore.consume({
-        requestId,
-        projectId: quotaProjectId,
-        userId,
-        inputChars,
-        maxRequestsPerDay: this.limits.maxRequestsPerDay
-      });
+      quota = personalAccountId !== null
+        ? await this.usageStore.consumeAccount({ requestId, accountId: personalAccountId, inputChars, maxRequestsPerDay: this.limits.maxRequestsPerDay })
+        : await this.usageStore.consume({ requestId, projectId: quotaProjectId, userId, inputChars, maxRequestsPerDay: this.limits.maxRequestsPerDay });
     } catch {
       throw new AiRequestError("AI usage limits could not be verified.", "AI_QUOTA_UNAVAILABLE", 503);
     }
@@ -239,11 +235,9 @@ export class BalaBaseAiRequestService {
       }
       if (typeof this.usageStore.recordOutput === "function") {
         try {
-          const recorded = await this.usageStore.recordOutput({
-            requestId,
-            projectId: quotaProjectId,
-            outputChars: result.text.length
-          });
+          const recorded = personalAccountId !== null
+            ? await this.usageStore.recordAccountOutput({ requestId, accountId: personalAccountId, outputChars: result.text.length })
+            : await this.usageStore.recordOutput({ requestId, projectId: quotaProjectId, outputChars: result.text.length });
           if (recorded !== true) {
             throw new Error("AI output usage record was not persisted.");
           }
