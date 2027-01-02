@@ -109,6 +109,7 @@ test("PostgreSQL realtime store persists events and fans out to other instances 
     projectId: "another-project", topic: "orders.created", afterEventId: event.id
   }), error => error.code === "REPLAY_CURSOR_NOT_FOUND");
   assert.equal(first.getStats().listening, true);
+  assert.equal(first.getStats().retentionLimit, 100000);
   await first.close();
   await second.close();
   assert.equal(pool.ended, false, "the store must not close the shared authentication pool");
