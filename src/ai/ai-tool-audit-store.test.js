@@ -25,7 +25,7 @@ test("rejects malformed audit events and unbounded queries",()=>{
  const dir=mkdtempSync(path.join(tmpdir(),"balabase-ai-tool-audit-"));
  try{
   const store=new AiToolAuditStore(path.join(dir,"audit.sqlite"));
-  assert.throws(()=>store.record({event:"started",tool:"project.describe",userId:"user-1",projectId:"project-1",risk:"read",input:{secret:"x"}}));
+  assert.throws(()=>store.record({event:"invalid",tool:"project.describe",userId:"user-1",projectId:"project-1",risk:"read"}));
   assert.throws(()=>store.listRecent("project-1",101));
   store.close();
  }finally{rmSync(dir,{recursive:true,force:true})}
