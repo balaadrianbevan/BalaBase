@@ -1156,6 +1156,69 @@
           }
         }
       }
+    },
+    "/ai/personal/generate": {
+      "post": {
+        "summary": "Generate a personal BalaAI response without a project",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "provider",
+                  "prompt"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12000
+                  },
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "AI generation result"
+          },
+          "400": {
+            "description": "Invalid AI request"
+          },
+          "401": {
+            "description": "An authenticated account session is required"
+          },
+          "403": {
+            "description": "The request origin is not allowed"
+          },
+          "429": {
+            "description": "AI usage quota exceeded"
+          },
+          "503": {
+            "description": "No enabled AI provider is available"
+          }
+        },
+        "x-required-scope": "ai:use",
+        "x-account-scoped-quota": true
+      }
     }
   },
   "components": {
