@@ -112,19 +112,23 @@ export class PostgresRealtimeEventStore {
     try {
       client.on("notification", notification => {
         if (notification?.channel !== CHANNEL || typeof notification.payload !== "string") return;
-        try {
-          const envelope = JSON.parse(notification.payload);
-          if (!envelope || envelope.originId === this.instanceId) return;
-          const event = envelope.event;
+        let envelope;
+        try { envelope = JSON.parse(notification.payload); }
+        catch { this.failedNotifications++; return; }
+        if (!envelope || envelope.originId === this.instanceId ||
+            typeof envelope.eventId !== "string" || !UUID.test(envelope.eventId)) return;
+        this.receivedNotifications++;
+        Promise.resolve().then(async () => {
+          // PostgreSQL NOTIFY payloads are limited to roughly 8 KiB. Send only
+          // the UUID and load the validated event from durable shared history.
+          const result = await this.pool.query(`SELECT event_id, project_id, topic, event_type, payload_json, created_at
+            FROM ${SCHEMA}."realtime_events" WHERE event_id = $1`, [envelope.eventId]);
+          const row = result.rows?.[0];
+          if (!row) return; // A retention race is recovered by SSE replay.
+          const event = mapRow(row);
           validateEvent(event, this.maxPayloadBytes);
-          this.receivedNotifications++;
-          Promise.resolve(onEvent(mapRow({
-            event_id: event.id, project_id: event.projectId, topic: event.topic,
-            event_type: event.type, payload_json: event.payload, created_at: event.createdAt
-          }))).catch(() => { this.failedNotifications++; });
-        } catch {
-          this.failedNotifications++;
-        }
+          await onEvent(event);
+        }).catch(() => { this.failedNotifications++; });
       });
       await client.query(`LISTEN ${CHANNEL}`);
       this.listenerClient = client;
@@ -151,7 +155,7 @@ export class PostgresRealtimeEventStore {
           ORDER BY sequence DESC OFFSET $1 LIMIT 1), 0)`, [this.retentionLimit - 1]);
       await client.query("SELECT pg_notify($1, $2)", [CHANNEL, JSON.stringify({
         originId: this.instanceId,
-        event: { ...event, payload: JSON.parse(payload) }
+        eventId: event.id
       })]);
       await client.query("COMMIT");
       return true;
