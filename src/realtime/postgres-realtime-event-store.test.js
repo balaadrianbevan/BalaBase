@@ -6,6 +6,14 @@ import { PostgresRealtimeEventStore } from "./postgres-realtime-event-store.js";
 class FakePool {
   constructor() { this.rows = []; this.clients = []; this.sequence = 0; this.ended = false; }
   async query(sql, values = []) {
+    if (sql.includes("WHERE sequence > $1 AND sequence <= $2")) {
+      const rows = this.rows.filter(row => row.sequence > values[0] && row.sequence <= values[1])
+        .sort((a, b) => a.sequence - b.sequence).slice(0, values[2]);
+      return { rows };
+    }
+    if (sql.includes("MAX(sequence)")) {
+      return { rows: [{ sequence: this.sequence }] };
+    }
     if (sql.includes("WHERE event_id = $1")) {
       // The notification lookup supplies only the event ID, while replay
       // cursor validation supplies event ID + project + topic. Model both
