@@ -244,3 +244,47 @@ test("cancels an oversized Fetch Web ReadableStream before buffering the full re
   );
   assert.equal(cancelled, true);
 });
+
+
+test("streams incremental text deltas from bounded SSE events", async () => {
+  let sent;
+  const bytes = new TextEncoder().encode([
+    'data: {"choices":[{"delta":{"content":"First "}}]}',
+    'data: {"choices":[{"delta":{"content":"second 😀"}}]}',
+    "data: [DONE]",
+    ""
+  ].join("\n\n"));
+  const provider = createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async (_url, options) => {
+      sent = JSON.parse(options.body);
+      assert.equal(options.headers.Accept, "text/event-stream");
+      return {
+        ok: true, status: 200,
+        body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } })
+      };
+    }
+  });
+  const chunks = [];
+  for await (const chunk of provider.stream({ prompt: "hello", maxOutputChars: 40 })) chunks.push(chunk);
+  assert.equal(sent.stream, true);
+  assert.deepEqual(chunks, ["First ", "second 😀"]);
+});
+
+test("rejects malformed SSE events and enforces the streamed output limit", async () => {
+  const makeProvider = data => createOpenAiCompatibleProvider({
+    ...config,
+    fetchImpl: async () => ({
+      ok: true, status: 200,
+      body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode(data)); controller.close(); } })
+    })
+  });
+  const malformed = makeProvider("data: not-json\n\n");
+  await assert.rejects(async () => {
+    for await (const _chunk of malformed.stream({ prompt: "hello", maxOutputChars: 20 })) {}
+  }, { code: "INVALID_AI_PROVIDER_RESPONSE" });
+  const oversized = makeProvider('data: {"choices":[{"delta":{"content":"too long"}}]}\n\ndata: [DONE]\n\n');
+  await assert.rejects(async () => {
+    for await (const _chunk of oversized.stream({ prompt: "hello", maxOutputChars: 3 })) {}
+  }, { code: "AI_OUTPUT_TOO_LARGE" });
+});
