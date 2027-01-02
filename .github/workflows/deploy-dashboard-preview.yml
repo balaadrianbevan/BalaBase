@@ -34,7 +34,7 @@ jobs:
           cp index.html site/index.html
           cp balaai-install.js site/balaai-install.js
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Upload authenticated dashboard
         uses: actions/upload-pages-artifact@v3
         with:
