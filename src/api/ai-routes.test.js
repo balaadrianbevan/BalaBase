@@ -415,3 +415,92 @@ test("requires a trusted user session for cloud conversation history", async () 
   await historyHandler(request("/api/ai/projects/project-1/conversations", { method: "GET", token: null }), denied);
   assert.equal(denied.statusCode, 401);
 });
+
+
+test("reports enabled AI provider health only to an authorized project session", async () => {
+  const checks = [];
+  const providersHandler = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess(input) {
+      assert.equal(input.projectId, "project-1");
+      assert.equal(input.permission, "ai:use");
+      return { authorized: true, userId: "owner-1" };
+    } },
+    service: {
+      registry: {
+        list() {
+          return [{ name: "openai-compatible", enabled: true }, { name: "disabled", enabled: false }];
+        },
+        get(name) {
+          checks.push(name);
+          return { async checkHealth() { return name === "openai-compatible"; } };
+        }
+      },
+      async generate() { return {}; }
+    }
+  });
+  const res = response();
+  await providersHandler(request("/api/ai/projects/project-1/providers", { method: "GET" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    success: true,
+    providers: [
+      { name: "openai-compatible", enabled: true, healthy: true },
+      { name: "disabled", enabled: false, healthy: null }
+    ],
+    healthyProviderCount: 1
+  });
+  assert.deepEqual(checks, ["openai-compatible"]);
+});
+
+test("provider diagnostics deny unauthorized projects and API-key-only callers", async () => {
+  const denied = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess() { throw new Error("denied"); } },
+    service: { registry: { list() { return []; }, get() {} }, async generate() { return {}; } }
+  });
+  const forbidden = response();
+  await denied(request("/api/ai/projects/project-1/providers", { method: "GET" }), forbidden);
+  assert.equal(forbidden.statusCode, 403);
+  assert.equal(JSON.parse(forbidden.body).code, "AI_ACCESS_DENIED");
+
+  const apiKeyOnly = response();
+  const req = request("/api/ai/projects/project-1/providers", {
+    method: "GET", token: null, apiKey: "bb_live_test_key"
+  });
+  delete req.headers.origin;
+  await denied(req, apiKeyOnly);
+  assert.equal(apiKeyOnly.statusCode, 401);
+});
+
+test("provider diagnostics return an unhealthy state without exposing upstream errors", async () => {
+  const diagnostics = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    projectAuthorization: { async requireAccess() { return { authorized: true, userId: "owner-1" }; } },
+    service: {
+      registry: {
+        list() { return [{ name: "openai-compatible", enabled: true }]; },
+        get() { return { async checkHealth() { throw new Error("private endpoint and secret"); } }; }
+      },
+      async generate() { return {}; }
+    }
+  });
+  const res = response();
+  await diagnostics(request("/api/ai/projects/project-1/providers", { method: "GET" }), res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.body).providers, [
+    { name: "openai-compatible", enabled: true, healthy: false }
+  ]);
+  assert.equal(res.body.includes("private endpoint"), false);
+  assert.equal(res.body.includes("secret"), false);
+});
+
+test("provider diagnostics accept GET only", async () => {
+  const res = response();
+  await handler(request("/api/ai/projects/project-1/providers", { method: "POST", body: {} }), res);
+  assert.equal(res.statusCode, 405);
+  assert.equal(res.headers.Allow, "GET");
+});

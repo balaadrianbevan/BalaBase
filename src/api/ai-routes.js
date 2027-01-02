@@ -172,12 +172,14 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       const url = new URL(request.url, "http://localhost");
       const conversationRoute = conversationRouteFromPath(url.pathname);
       const usageProjectId = projectIdFromPath(url.pathname, "usage");
-      const projectId = conversationRoute?.projectId || usageProjectId || projectIdFromPath(url.pathname, "generate");
+      const providerStatusProjectId = projectIdFromPath(url.pathname, "providers");
+      const projectId = conversationRoute?.projectId || usageProjectId || providerStatusProjectId || projectIdFromPath(url.pathname, "generate");
       if (!projectId) { sendJSON(response, 404, { success: false, error: "AI endpoint not found.", code: "ENDPOINT_NOT_FOUND" }); return; }
       const usageRequest = usageProjectId !== null;
+      const providerStatusRequest = providerStatusProjectId !== null;
       const allowedMethods = conversationRoute
         ? (conversationRoute.conversationId === null ? ["GET", "POST"] : ["GET", "PATCH", "DELETE"])
-        : (usageRequest ? ["GET"] : ["POST"]);
+        : (usageRequest || providerStatusRequest ? ["GET"] : ["POST"]);
       if (!allowedMethods.includes(request.method)) {
         sendJSON(response, 405, { success: false, error: "Method not allowed.", code: "METHOD_NOT_ALLOWED" }, { Allow: allowedMethods.join(", ") });
         return;
@@ -225,6 +227,53 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         }
       } else if (!apiKeys || typeof apiKeys.verify !== "function") {
         sendJSON(response, 401, { success: false, error: "Invalid API key.", code: "INVALID_API_KEY" });
+        return;
+      }
+      if (providerStatusRequest) {
+        // Provider diagnostics are deliberately session-only. They expose no
+        // endpoint, credential, model configuration, or upstream error detail.
+        if (!token) {
+          sendJSON(response, 401, { success: false, error: "Provider diagnostics require an authenticated user session.", code: "UNAUTHENTICATED" });
+          return;
+        }
+        if (!projectAuthorization || typeof projectAuthorization.requireAccess !== "function") {
+          sendJSON(response, 503, { success: false, error: "Project authorization is unavailable.", code: "PROJECT_AUTHORIZATION_UNAVAILABLE" });
+          return;
+        }
+        let access;
+        try {
+          access = await projectAuthorization.requireAccess({ securityContext, projectId, permission: "ai:use" });
+        } catch {
+          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" });
+          return;
+        }
+        if (!access || access.authorized !== true || typeof access.userId !== "string" || !access.userId) {
+          sendJSON(response, 403, { success: false, error: "AI access is not authorized.", code: "AI_ACCESS_DENIED" });
+          return;
+        }
+        const registry = service.registry;
+        if (!registry || typeof registry.list !== "function" || typeof registry.get !== "function") {
+          sendJSON(response, 503, { success: false, error: "AI provider diagnostics are unavailable.", code: "AI_PROVIDER_DIAGNOSTICS_UNAVAILABLE" });
+          return;
+        }
+        const providers = await Promise.all(registry.list().map(async entry => {
+          if (entry?.enabled !== true || typeof entry.name !== "string") {
+            return { name: entry?.name || "unknown", enabled: false, healthy: null };
+          }
+          let healthy = false;
+          try {
+            const adapter = registry.get(entry.name);
+            healthy = typeof adapter.checkHealth === "function" && await adapter.checkHealth() === true;
+          } catch {
+            healthy = false;
+          }
+          return { name: entry.name, enabled: true, healthy };
+        }));
+        sendJSON(response, 200, {
+          success: true,
+          providers,
+          healthyProviderCount: providers.filter(item => item.enabled && item.healthy === true).length
+        });
         return;
       }
       if (conversationRoute) {

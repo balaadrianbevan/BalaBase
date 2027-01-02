@@ -183,3 +183,67 @@ test("forwards file-content backup hooks to the registered database target", asy
   assert.equal(received.inspectAdditionalHealth, inspectAdditionalHealth);
   await runtime.close();
 });
+
+
+test("suite waits for every active target before closing in reverse order", async () => {
+  const events = [];
+  const runtime = await createDatabaseBackupSuiteRuntime({
+    enabled: true,
+    targets: [target("core"), target("users")],
+    createRuntime: async ({ databasePath }) => {
+      const name = databasePath.endsWith("core.sqlite") ? "core" : "users";
+      return {
+        scheduler: {
+          async waitForIdle() { events.push(`idle:${name}`); return true; }
+        },
+        async close() { events.push(`close:${name}`); return true; },
+        getStatus: () => ({ remoteRequired: false })
+      };
+    }
+  });
+  assert.equal(await runtime.close(), true);
+  assert.deepEqual(events, ["idle:core", "idle:users", "close:users", "close:core"]);
+  assert.equal(await runtime.close(), false);
+});
+
+test("suite refuses to close while a backup is active and allows a safe retry", async () => {
+  let idle = false;
+  let closeCalls = 0;
+  const runtime = await createDatabaseBackupSuiteRuntime({
+    enabled: true,
+    targets: [target("core")],
+    createRuntime: async () => ({
+      scheduler: { async waitForIdle() { return idle; } },
+      async close() { closeCalls += 1; },
+      getStatus: () => ({ remoteRequired: false })
+    })
+  });
+  await assert.rejects(runtime.close(), /still active/);
+  assert.equal(closeCalls, 0);
+  idle = true;
+  assert.equal(await runtime.close(), true);
+  assert.equal(closeCalls, 1);
+});
+
+test("concurrent backup-suite close calls share one shutdown operation", async () => {
+  let closeCalls = 0;
+  let releaseClose;
+  const closeGate = new Promise(resolve => { releaseClose = resolve; });
+  const runtime = await createDatabaseBackupSuiteRuntime({
+    enabled: true,
+    targets: [target("core")],
+    createRuntime: async () => ({
+      scheduler: { async waitForIdle() { return true; } },
+      async close() { closeCalls += 1; await closeGate; },
+      getStatus: () => ({ remoteRequired: false })
+    })
+  });
+  const first = runtime.close();
+  const second = runtime.close();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(closeCalls, 1);
+  releaseClose();
+  assert.equal(await first, true);
+  assert.equal(await second, true);
+  assert.equal(await runtime.close(), false);
+});

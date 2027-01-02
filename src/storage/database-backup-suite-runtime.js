@@ -95,7 +95,19 @@ export async function createDatabaseBackupSuiteRuntime(options = {}) {
   }
 
   let closed = false;
+  let closing = null;
   const policy = Object.freeze({ enabled: true });
+
+  async function waitForIdle() {
+    const results = await Promise.all(runtimes.map(async ({ runtime }) => {
+      const wait = typeof runtime.waitForIdle === "function"
+        ? runtime.waitForIdle
+        : runtime.scheduler?.waitForIdle;
+      if (typeof wait !== "function") return true;
+      return wait.call(typeof runtime.waitForIdle === "function" ? runtime : runtime.scheduler);
+    }));
+    return results.every(result => result !== false);
+  }
   return Object.freeze({
     policy,
     async checkConnection() {
@@ -126,19 +138,28 @@ export async function createDatabaseBackupSuiteRuntime(options = {}) {
         targets: results
       };
     },
-    async waitForIdle() {
-      await Promise.all(runtimes.map(({ runtime }) => runtime.scheduler?.waitForIdle?.()));
-      return true;
-    },
+    waitForIdle,
     async close() {
       if (closed) return false;
-      closed = true;
-      const errors = [];
-      for (const entry of [...runtimes].reverse()) {
-        try { await entry.runtime.close(); } catch (error) { errors.push(error); }
+      if (closing) return closing;
+      closing = (async () => {
+        const idle = await waitForIdle();
+        if (!idle) {
+          throw new Error("Backup suite cannot close while one or more backup targets are still active.");
+        }
+        const errors = [];
+        for (const entry of [...runtimes].reverse()) {
+          try { await entry.runtime.close(); } catch (error) { errors.push(error); }
+        }
+        closed = true;
+        if (errors.length) throw new AggregateError(errors, "One or more database backup targets failed to close.");
+        return true;
+      })();
+      try {
+        return await closing;
+      } finally {
+        closing = null;
       }
-      if (errors.length) throw new AggregateError(errors, "One or more database backup targets failed to close.");
-      return true;
     },
     getStatus() {
       return {
