@@ -111,8 +111,10 @@ export function buildRuntimeProviderInventory(services = {}) {
     realtime: {
       broker: providerName(realtimeBroker),
       eventStore: providerName(realtimeEventStore),
-      transport: "server-sent-events",
-      multiInstance: false,
+      transport: realtimeBrokerStats.multiInstance === true
+        ? "postgres-listen-notify+server-sent-events"
+        : "server-sent-events",
+      multiInstance: realtimeBrokerStats.multiInstance === true,
       durableReplayEnabled: realtimeBrokerStats.durableReplayEnabled === true,
       publishedEvents: safeCount(realtimeBrokerStats.publishedEvents),
       deliveredEvents: safeCount(realtimeBrokerStats.deliveredEvents),
