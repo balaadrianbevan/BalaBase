@@ -95,7 +95,7 @@ No phase is declared complete by this document.
 This work is based directly on the current `main` commit. The integration branch is a single-parent change set; CI and operational acceptance gates remain mandatory before merge or production use.
 
 
-### Phase 7: opt-in PostgreSQL shared realtime
+### Phase 6: opt-in PostgreSQL shared realtime
 
 `src/realtime/postgres-realtime-event-store.js` adds a shared PostgreSQL event
 history and cross-instance `LISTEN/NOTIFY` fan-out. The realtime broker supports
