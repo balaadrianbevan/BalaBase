@@ -487,17 +487,20 @@ export function createProjectRoutes(options = {}) {
         throw new ProjectRouteError("API key endpoint not found.", 404, "API_KEY_ENDPOINT_NOT_FOUND");
       }
 
-      const contractMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/contracts(?:\/([^/]+)(?:\/(validate))?)?$/);
+      const contractMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/contracts(?:\/([^/]+)(?:\/(validate|revisions))?)?$/);
       if (contractMatch) {
         if (!contractStore) throw new ProjectRouteError("Data contract registry is unavailable.", 503, "CONTRACT_REGISTRY_UNAVAILABLE");
         const pid = decodeProjectId(contractMatch[1]);
         const cid = contractMatch[2] ? decodeProjectId(contractMatch[2]) : null;
-        const validatePath = contractMatch[3] === "validate";
-        const write = (method === "POST" && !validatePath) || method === "PUT" || method === "DELETE";
+        const actionPath = contractMatch[3] || null;
+        const validatePath = actionPath === "validate";
+        const revisionsPath = actionPath === "revisions";
+        const write = (method === "POST" && !validatePath && !revisionsPath) || method === "PUT" || method === "DELETE";
         const access = await projectAuthorization.requireAccess({securityContext,projectId:pid,permission:write?PERMISSIONS.PROJECT_UPDATE:PERMISSIONS.PROJECT_READ});
         if(method==="GET"&&!cid){sendJSON(response,200,{success:true,contracts:contractStore.listContracts(pid)});return;}
         if(method==="POST"&&!cid){const body=await readJSON(request);if(Object.keys(body).length!==2||!Object.hasOwn(body,"name")||!Object.hasOwn(body,"schema"))throw new ProjectRouteError("Supply only a contract name and schema.",400,"INVALID_CONTRACT_FIELDS");try{assertJsonDataContractSchema(body.schema)}catch(e){throw new ProjectRouteError(e.message,400,"INVALID_CONTRACT_SCHEMA")}const item=contractStore.createContract({projectId:pid,name:body.name,schema:body.schema,createdBy:access.userId});sendJSON(response,201,{success:true,contract:item});return;}
-        if(method==="GET"&&cid&&!validatePath){const item=contractStore.getContract(pid,cid);if(!item)throw new ProjectRouteError("Data contract not found.",404,"CONTRACT_NOT_FOUND");sendJSON(response,200,{success:true,contract:item});return;}
+        if(method==="GET"&&cid&&revisionsPath){const revisions=contractStore.listRevisions(pid,cid);sendJSON(response,200,{success:true,projectId:pid,contractId:cid,revisions});return;}
+        if(method==="GET"&&cid&&!actionPath){const item=contractStore.getContract(pid,cid);if(!item)throw new ProjectRouteError("Data contract not found.",404,"CONTRACT_NOT_FOUND");sendJSON(response,200,{success:true,contract:item});return;}
         if(method==="POST"&&cid&&validatePath){const body=await readJSON(request);if(Object.keys(body).length!==1||!Object.hasOwn(body,"data"))throw new ProjectRouteError("Supply only data to validate.",400,"INVALID_CONTRACT_VALIDATION_FIELDS");const item=contractStore.getContract(pid,cid);if(!item||item.status!=="active")throw new ProjectRouteError("Active data contract not found.",404,"CONTRACT_NOT_FOUND");sendJSON(response,200,{success:true,contract:{id:item.id,version:item.version},validation:validateJsonDataContract(body.data,item.schema)});return;}
         if(method==="PUT"&&cid&&!validatePath){const body=await readJSON(request);if(Object.keys(body).length!==2||!Object.hasOwn(body,"schema")||!Object.hasOwn(body,"expectedVersion")||!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion<1)throw new ProjectRouteError("Supply schema and positive expectedVersion.",400,"INVALID_CONTRACT_UPDATE_FIELDS");try{assertJsonDataContractSchema(body.schema)}catch(e){throw new ProjectRouteError(e.message,400,"INVALID_CONTRACT_SCHEMA")}const item=contractStore.updateContract({projectId:pid,contractId:cid,schema:body.schema,expectedVersion:body.expectedVersion,updatedBy:access.userId});sendJSON(response,200,{success:true,contract:item});return;}
         if(method==="DELETE"&&cid&&!validatePath){sendJSON(response,200,{success:true,result:contractStore.archiveContract(pid,cid,access.userId)});return;}
@@ -655,7 +658,7 @@ export function createProjectRoutes(options = {}) {
       }
 
       if (error.name === "DataContractStoreError") {
-        const status=error.code==="CONTRACT_NOT_FOUND"?404:error.code==="CONTRACT_VERSION_CONFLICT"||error.code==="CONTRACT_NAME_CONFLICT"?409:error.code.includes("INVALID")?400:500;
+        const status=error.code==="CONTRACT_NOT_FOUND"?404:error.code==="CONTRACT_VERSION_CONFLICT"||error.code==="CONTRACT_NAME_CONFLICT"||error.code==="CONTRACT_ARCHIVED"?409:error.code.includes("INVALID")?400:500;
         sendJSON(response,status,{success:false,error:status>=500?"The data contract operation could not be completed.":error.message,code:error.code||"DATA_CONTRACT_ERROR"});return;
       }
 
