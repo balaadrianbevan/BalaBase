@@ -5,7 +5,20 @@ import { PostgresRealtimeEventStore } from "./postgres-realtime-event-store.js";
 
 class FakePool {
   constructor() { this.rows = []; this.clients = []; this.sequence = 0; this.ended = false; }
-  async query() { return { rows: [], rowCount: 0 }; }
+  async query(sql, values = []) {
+    if (sql.includes("SELECT sequence")) {
+      const row = this.rows.find(item => item.event_id === values[0] &&
+        item.project_id === values[1] && item.topic === values[2]);
+      return { rows: row ? [{ sequence: row.sequence }] : [] };
+    }
+    if (sql.includes("SELECT event_id")) {
+      const rows = this.rows.filter(row => row.project_id === values[0] &&
+        row.topic === values[1] && row.sequence > values[2])
+        .sort((a, b) => a.sequence - b.sequence).slice(0, values[3]);
+      return { rows };
+    }
+    return { rows: [], rowCount: 0 };
+  }
   async connect() {
     const client = new EventEmitter();
     client.listening = false;
