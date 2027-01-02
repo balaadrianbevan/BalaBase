@@ -22,5 +22,5 @@ test("BALA AI has its own project workspace with project selection and AI Studio
 test("BALA AI workspace makes publishing status explicit instead of claiming an unbuilt deployment", () => {
   assert.match(html, /Development · Not published/);
   assert.match(html, /Publishing not enabled yet/);
-  assert.match(html, /source-file editing, build artifacts, deployment automation and public publishing still need to be connected and tested/);
+  assert.match(html, /Source-file editing, build artifacts, deployment automation and public publishing still need to be connected and tested/);
 });
