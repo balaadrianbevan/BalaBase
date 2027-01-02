@@ -504,3 +504,51 @@ test("provider diagnostics accept GET only", async () => {
   assert.equal(res.statusCode, 405);
   assert.equal(res.headers.Allow, "GET");
 });
+
+
+test("generates personal BalaAI responses for an authenticated account without project authorization", async () => {
+  const calls = [];
+  const personal = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: {
+      async authenticateSession() { return Object.freeze({ userId: "account_123", trusted: true }); }
+    },
+    projectAuthorization: {
+      async requireAccess() { throw new Error("personal chat must not require a project"); }
+    },
+    service: {
+      async generate(input) {
+        calls.push(input);
+        return { provider: input.provider, text: "Personal response" };
+      }
+    }
+  });
+  const res = response();
+  await personal(request("/api/ai/personal/generate", {
+    body: { provider: "test-provider", prompt: "Hello BalaAI" }
+  }), res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(JSON.parse(res.body).result.text, "Personal response");
+  assert.equal(calls[0].accountId, "account_123");
+  assert.equal(calls[0].projectId, null);
+});
+
+test("personal BalaAI route rejects API-key-only and untrusted account identities", async () => {
+  const personal = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate() { throw new Error("must not generate"); } }
+  });
+  const noSession = response();
+  const apiKeyRequest = request("/api/ai/personal/generate", {
+    token: null, apiKey: "bb_live_test_key", body: { provider: "test", prompt: "hello" }
+  });
+  await personal(apiKeyRequest, noSession);
+  assert.equal(noSession.statusCode, 401);
+
+  const noIdentity = response();
+  await personal(request("/api/ai/personal/generate", {
+    body: { provider: "test", prompt: "hello" }
+  }), noIdentity);
+  assert.equal(noIdentity.statusCode, 401);
+});
