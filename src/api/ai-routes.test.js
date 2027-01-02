@@ -530,7 +530,7 @@ test("generates personal BalaAI responses for an authenticated account without p
   const res = response();
   await personal(request("/api/ai/personal/generate", {
     token: "valid-session-token-123456789012",
-    body: { provider: "test-provider", prompt: "Hello BalaAI" }
+    body: { provider: "test-provider", messages: [{ role: "user", content: "Hello BalaAI" }] }
   }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(JSON.parse(res.body).result.text, "Personal response");
