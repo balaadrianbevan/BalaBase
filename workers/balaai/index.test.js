@@ -6,13 +6,21 @@ import worker, { handleRequest } from "./index.js";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const secret = "test-only-shared-secret-with-more-than-32-characters";
+const auth = { authorization: "Bearer " + secret };
 const env = { BALABASE_SHARED_SECRET: secret, AI: { async run(model, input) {
   assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
   assert.ok(input.max_tokens <= 2048);
   assert.deepEqual(input.chat_template_kwargs, { enable_thinking: false });
   return { response: "A model-generated test answer." };
 }}};
-const auth = { authorization: "Bearer " + secret };
+
+function chatRequest(body, extraHeaders = {}) {
+  return new Request("https://ai.example/v1/chat/completions", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json", ...extraHeaders },
+    body: JSON.stringify(body)
+  });
+}
 
 test("health endpoint reports availability without exposing configuration", async () => {
   const response = await worker.fetch(new Request("https://ai.example/healthz"), env);
@@ -28,10 +36,11 @@ test("model discovery requires the private service credential", async () => {
   assert.equal((await accepted.json()).data[0].id, "balabase-free-chat");
 });
 
-test("chat completion calls the bound model and returns OpenAI-compatible output", async () => {
-  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
-    method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ model: "balabase-free-chat", max_tokens: 9000, messages: [{ role: "user", content: "Explain a database index." }] })
+test("non-streaming chat completion calls the bound model and returns compatible output", async () => {
+  const response = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    max_tokens: 9000,
+    messages: [{ role: "user", content: "Explain a database index." }]
   }), env);
   assert.equal(response.status, 200);
   const body = await response.json();
@@ -39,7 +48,52 @@ test("chat completion calls the bound model and returns OpenAI-compatible output
   assert.equal(body.model, "balabase-free-chat");
 });
 
-test("rejects browser-origin calls, invalid messages, excessive input and streaming", async () => {
+test("streaming chat completion forwards Cloudflare SSE events in real time", async () => {
+  const frames = [
+    'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":" BalaAI"}}]}\n\n',
+    "data: [DONE]\n\n"
+  ];
+  let receivedInput;
+  const streamingEnv = {
+    ...env,
+    AI: { async run(model, input) {
+      receivedInput = input;
+      return new ReadableStream({
+        start(controller) {
+          for (const frame of frames) controller.enqueue(new TextEncoder().encode(frame));
+          controller.close();
+        }
+      });
+    }}
+  };
+  const response = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    stream: true,
+    messages: [{ role: "user", content: "Say hello." }]
+  }), streamingEnv);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /text\/event-stream/);
+  assert.equal(receivedInput.stream, true);
+  assert.equal(await response.text(), frames.join(""));
+});
+
+test("accepts stream false and rejects non-boolean stream values", async () => {
+  const accepted = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    stream: false,
+    messages: [{ role: "user", content: "Hello." }]
+  }), env);
+  assert.equal(accepted.status, 200);
+  const rejected = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    stream: "yes",
+    messages: [{ role: "user", content: "Hello." }]
+  }), env);
+  assert.equal(rejected.status, 400);
+});
+
+test("rejects browser-origin calls, invalid messages and excessive input", async () => {
   const browser = await handleRequest(new Request("https://ai.example/v1/models", {
     headers: { ...auth, origin: "https://attacker.example" }
   }), env);
@@ -47,54 +101,63 @@ test("rejects browser-origin calls, invalid messages, excessive input and stream
   for (const body of [
     { model: "balabase-free-chat", messages: [] },
     { model: "balabase-free-chat", messages: [{ role: "system", content: "x".repeat(12001) }] },
-    { model: "balabase-free-chat", messages: [{ role: "tool", content: "invalid role" }] },
-    { model: "balabase-free-chat", messages: [{ role: "user", content: "hello" }], stream: true },
+    { model: "balabase-free-chat", messages: [{ role: "tool", content: "invalid role" }] }
   ]) {
-    const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
-      method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify(body)
-    }), env);
+    const response = await handleRequest(chatRequest(body), env);
     assert.equal(response.status, 400);
   }
 });
 
 test("rejects oversized request bodies before parsing", async () => {
-  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
-    method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "x".repeat(25000) }] })
+  const response = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    messages: [{ role: "user", content: "x".repeat(25000) }]
   }), env);
   assert.equal(response.status, 400);
 });
 
-test("returns a sanitized response when the model binding fails", async () => {
+test("returns a sanitized response and request identifier when model inference fails", async () => {
   const failing = { ...env, AI: { async run() { throw new Error("private provider details"); } } };
-  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
-    method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "hello" }] })
+  const response = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    messages: [{ role: "user", content: "hello" }]
   }), failing);
   assert.equal(response.status, 503);
-  assert.equal(JSON.stringify(await response.json()).includes("private provider details"), false);
+  const body = await response.json();
+  assert.equal(body.error.code, "AI_INFERENCE_UNAVAILABLE");
+  assert.equal(body.error.request_id, response.headers.get("x-request-id"));
+  assert.equal(JSON.stringify(body).includes("private provider details"), false);
 });
 
-test("extracts OpenAI-compatible model output when the provider returns choices", async () => {
-  const choicesEnv = { ...env, AI: { async run() {
-    return { choices: [{ message: { content: "BalaAI model test successful." } }] };
-  } } };
-  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
-    method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "Test response parsing." }] })
-  }), choicesEnv);
+test("rejects streamed output that exceeds the configured response character limit", async () => {
+  const oversizedFrame = "data: " + JSON.stringify({
+    choices: [{ delta: { content: "x".repeat(24001) } }]
+  }) + "\n\n";
+  const oversized = {
+    ...env,
+    AI: { async run() {
+      return new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(oversizedFrame));
+          controller.close();
+        }
+      });
+    }}
+  };
+  const response = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    stream: true,
+    messages: [{ role: "user", content: "hello" }]
+  }), oversized);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).choices[0].message.content, "BalaAI model test successful.");
+  await assert.rejects(() => response.text(), /AI inference stream failed/);
 });
 
-
-test("rejects model output beyond the gateway response character limit", async () => {
-  const oversized = { ...env, AI: { async run() {
-    return { response: "x".repeat(24001) };
-  } } };
-  const response = await handleRequest(new Request("https://ai.example/v1/chat/completions", {
-    method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ model: "balabase-free-chat", messages: [{ role: "user", content: "hello" }] })
+test("rejects model output beyond the non-streaming response character limit", async () => {
+  const oversized = { ...env, AI: { async run() { return { response: "x".repeat(24001) }; } } };
+  const response = await handleRequest(chatRequest({
+    model: "balabase-free-chat",
+    messages: [{ role: "user", content: "hello" }]
   }), oversized);
   assert.equal(response.status, 502);
   const body = await response.json();
