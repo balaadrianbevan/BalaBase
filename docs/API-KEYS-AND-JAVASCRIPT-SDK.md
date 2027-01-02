@@ -100,10 +100,12 @@ const jobs = await client.functions.listJobs("PROJECT_ID", { limit: 25 });
 
 - `POST /api/ai/personal/generate` — generate a personal BalaAI response using the authenticated account session; no project is required.
 - Personal requests use account-scoped daily usage accounting and do not grant access to project data or project APIs.
+- Send `Accept: text/event-stream` to receive incremental Server-Sent Events instead of the buffered JSON response. Events use `data: {"type":"delta","text":"..."}` for text chunks, followed by a `done` event containing request/model/usage metadata; an `error` event reports a sanitized failure. The existing JSON response remains the default.
 
 ## Project AI API
 
 - `POST /api/ai/projects/{projectId}/generate` — generate a response using an enabled, operator-configured provider; requires `ai:use`.
+- The project generation endpoint supports the same optional `Accept: text/event-stream` response format; authentication, project permission checks and usage accounting are unchanged.
 - `GET /api/ai/projects/{projectId}/usage` — read daily usage for the project; project API keys also require `ai:use`.
 
 ## Bearer authentication
