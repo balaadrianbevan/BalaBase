@@ -211,13 +211,17 @@ async function validateRecordContract(dataContractStore, projectId, contractId, 
   if (!result.valid) throw new DatabaseRouteError("Record data does not satisfy the selected data contract.", 422, "DATA_CONTRACT_VALIDATION_FAILED");
 }
 
+function validateContractId(value) {
+  if (typeof value !== "string" || !value.trim() || value.length > 128 || /[\\/\\\\\\u0000-\\u001f\\u007f]/.test(value)) {
+    throw new DatabaseRouteError("Invalid data contract ID.", 400, "INVALID_IDENTIFIER");
+  }
+  return value.trim();
+}
 function getWriteContractId(searchParams) {
   const values = searchParams.getAll("contractId");
   if (values.length > 1 || [...searchParams.keys()].some(key => key !== "contractId")) throw new DatabaseRouteError("Only one contractId query parameter is supported for record writes.", 400, "INVALID_QUERY");
   if (values.length === 0) return null;
-  const value = values[0];
-  if (typeof value !== "string" || !value.trim() || value.length > 128) throw new DatabaseRouteError("Invalid data contract ID.", 400, "INVALID_IDENTIFIER");
-  return value;
+  return validateContractId(values[0]);
 }
 function getRequiredPermission(method, collectionId, recordId, pathname) {
   if (!collectionId) {
@@ -459,7 +463,7 @@ export function createDatabaseRoutes(options = {}) {
               required.some(key => !Object.prototype.hasOwnProperty.call(operation, key))) {
             throw new DatabaseRouteError("Transaction operation fields are invalid.", 400, "INVALID_TRANSACTION_OPERATION");
           }
-          if (operation.contractId !== undefined) validateId(operation.contractId, "data contract ID");
+          if (operation.contractId !== undefined) operation.contractId = validateContractId(operation.contractId);
           validateId(operation.collectionId, "collection ID");
           if (operation.type !== "create") validateId(operation.recordId, "record ID");
           if (operation.type !== "delete" &&
