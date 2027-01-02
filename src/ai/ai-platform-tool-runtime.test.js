@@ -17,9 +17,9 @@ test("registers only the trusted read-only project description capability",async
  assert.equal(tools[0].name,"project.describe");
  assert.equal(tools[0].risk,"read");
  const result=await runtime.registry.execute({name:"project.describe",input:{},securityContext:{trusted:true},projectId:"project-1"});
- assert.deepEqual(result,{id:"project-1",name:"BALA AI",createdAt:10,updatedAt:20});
+ assert.deepEqual(result,{name:"project.describe",result:{id:"project-1",name:"BALA AI",createdAt:10,updatedAt:20}});
  assert.equal(JSON.stringify(result).includes("private-owner"),false);
- assert.deepEqual(audit.map(item=>item.event),["started","succeeded"]);
+ assert.deepEqual(audit.map(item=>item.event),["started","completed"]);
 });
 
 test("denies project tool execution when trusted project authorization fails",async()=>{
