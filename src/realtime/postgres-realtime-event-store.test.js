@@ -165,6 +165,49 @@ test("PostgreSQL realtime listener reconnects after its LISTEN connection ends",
   assert.equal(pool.clients[1].released, true);
 });
 
+test("PostgreSQL realtime listener retries transient reconnect failures with bounded backoff", async () => {
+  const pool = new FakePool();
+  const connect = pool.connect.bind(pool);
+  let failNextReconnect = false;
+  pool.connect = async () => {
+    if (failNextReconnect) {
+      failNextReconnect = false;
+      throw new Error("temporary pool connection failure");
+    }
+    return connect();
+  };
+  const store = new PostgresRealtimeEventStore({
+    pool, instanceId: idA, reconnectDelayMs: 5, reconnectMaxDelayMs: 10
+  });
+  await store.start(() => {});
+  const original = pool.clients[0];
+  original.listening = false;
+  failNextReconnect = true;
+  original.emit("end");
+  await new Promise(resolve => setTimeout(resolve, 35));
+  assert.equal(pool.clients.length, 2);
+  assert.equal(store.getStats().listening, true);
+  assert.equal(store.getStats().reconnectAttempts, 0);
+  await store.close();
+});
+
+test("PostgreSQL realtime listener cancels pending reconnect during shutdown", async () => {
+  const pool = new FakePool();
+  const store = new PostgresRealtimeEventStore({
+    pool, instanceId: idA, reconnectDelayMs: 10, reconnectMaxDelayMs: 10
+  });
+  await store.start(() => {});
+  const original = pool.clients[0];
+  original.listening = false;
+  original.emit("end");
+  assert.equal(store.getStats().reconnectScheduled, true);
+  await store.close();
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(pool.clients.length, 1);
+  assert.equal(store.getStats().reconnectScheduled, false);
+  assert.equal(store.getStats().closed, true);
+});
+
 test("PostgreSQL realtime store rejects invalid and oversized events", async () => {
   const pool = new FakePool();
   const store = new PostgresRealtimeEventStore({
