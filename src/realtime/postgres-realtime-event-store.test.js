@@ -166,6 +166,32 @@ test("PostgreSQL realtime listener reconnects after its LISTEN connection ends",
   assert.equal(pool.clients[1].released, true);
 });
 
+test("PostgreSQL realtime listener catches up events published while disconnected", async () => {
+  const pool = new FakePool();
+  const sender = new PostgresRealtimeEventStore({ pool, instanceId: idA });
+  const receiver = new PostgresRealtimeEventStore({ pool, instanceId: idB, reconnectDelayMs: 5, reconnectMaxDelayMs: 10 });
+  const received = [];
+  await sender.start(() => {});
+  await receiver.start(event => received.push(event.id));
+  await new Promise(resolve => setImmediate(resolve));
+  const listener = pool.clients.find(client => client.listening && client !== pool.clients[0]);
+  assert.ok(listener);
+  listener.listening = false;
+  listener.emit("end");
+  const missedIds = [
+    "77777777-7777-4777-8777-777777777777",
+    "88888888-8888-4888-8888-888888888888"
+  ];
+  for (const id of missedIds) {
+    await sender.publish({ id, projectId: "project-a", topic: "orders.created", type: "created", payload: { id }, createdAt: Date.now() });
+  }
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(receiver.getStats().listening, true);
+  assert.deepEqual(received, missedIds);
+  await sender.close();
+  await receiver.close();
+});
+
 test("PostgreSQL realtime listener retries transient reconnect failures with bounded backoff", async () => {
   const pool = new FakePool();
   const connect = pool.connect.bind(pool);
