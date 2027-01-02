@@ -212,3 +212,39 @@ test("attaches a correlation ID and upstream status to provider failures without
       typeof error.requestId === "string" && !error.message.includes("sensitive")
   );
 });
+
+
+test("supports account-scoped personal AI quotas without project authorization or provider project context", async () => {
+  const consumed = [];
+  const recorded = [];
+  let authorizationCalls = 0;
+  let providerInput;
+  const service = new BalaBaseAiRequestService({
+    registry: { get() { return { async generate(input) { providerInput = input; return { text: "Personal answer" }; } }; } },
+    projectAuthorization: { async requireAccess() { authorizationCalls += 1; throw new Error("project access must not be checked"); } },
+    usageStore: {
+      async consume(input) { consumed.push(input); return { allowed: true }; },
+      async recordOutput(input) { recorded.push(input); return true; }
+    }
+  });
+  const result = await service.generate({
+    securityContext: Object.freeze({ userId: "account_123" }),
+    accountId: "account_123",
+    provider: "local",
+    prompt: "Hello"
+  });
+  assert.equal(result.text, "Personal answer");
+  assert.equal(authorizationCalls, 0);
+  assert.equal(consumed[0].projectId, "account-account_123");
+  assert.equal(consumed[0].userId, "account_123");
+  assert.equal(providerInput.projectId, null);
+  assert.equal(recorded[0].projectId, "account-account_123");
+});
+
+test("rejects mixed personal-account and project/API-key scopes", async () => {
+  const { service, consumed } = fixture();
+  await assert.rejects(service.generate({
+    accountId: "account_123", projectId: "p1", provider: "local", prompt: "hello"
+  }), { code: "INVALID_ACCOUNT_SCOPE" });
+  assert.equal(consumed.length, 0);
+});
