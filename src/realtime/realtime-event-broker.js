@@ -253,6 +253,15 @@ export class RealtimeEventBroker {
   }
 
   getStats() {
+    let sharedListening = this.sharedEventStore !== null;
+    try {
+      const sharedStats = this.sharedEventStore?.getStats?.();
+      if (sharedStats && typeof sharedStats.listening === "boolean") {
+        sharedListening = sharedStats.listening;
+      }
+    } catch {
+      sharedListening = false;
+    }
     return Object.freeze({
       closed: this.closed,
       topics: this.topics.size,
@@ -261,7 +270,7 @@ export class RealtimeEventBroker {
       deliveredEvents: this.deliveredEvents,
       failedDeliveries: this.failedDeliveries,
       durableReplayEnabled: this.sharedEventStore !== null || this.eventStore !== null,
-      ...(this.sharedEventStore ? { multiInstance: true } : {})
+      ...(this.sharedEventStore ? { multiInstance: sharedListening } : {})
     });
   }
 
