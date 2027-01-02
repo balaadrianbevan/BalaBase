@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "index.html"
+      - "balaai-install.js"
       - ".github/workflows/deploy-dashboard-preview.yml"
   workflow_dispatch:
 
@@ -31,6 +32,7 @@ jobs:
         run: |
           mkdir -p site
           cp index.html site/index.html
+          cp balaai-install.js site/balaai-install.js
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Upload authenticated dashboard
