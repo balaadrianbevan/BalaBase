@@ -320,7 +320,7 @@ test("BalaBase has a persistent personal assistant separate from the platform gu
  assert.match(html,/function startCallListening\(\)/);
  assert.match(html,/function speakCallReply\(text\)/);
  assert.match(html,/callSpeaking=true/);
- assert.match(html,/!callSpeaking/);
+ assert.match(html,/callSpeaking\\|\\|voiceRecognition/);
  assert.match(html,/function stopVoiceInput\(\)/);
  assert.match(html,/window\.addEventListener\("balabase:signout",\(\)=>\{setCallMode\(false\);stopVoiceInput\(\)\}/);
  assert.match(html,/if\(!open\)\{setCallMode\(false\);stopVoiceInput\(\)/);
