@@ -15,6 +15,7 @@ test("dashboard provides global search and a separate Platform Guide",()=>{
  assert.match(html,/data-page="ai-guide"/);
  assert.match(html,/function renderAiNavigator\(\)/);
  assert.match(html,/id="guideSearch"/);
+ assert.match(html,/const field=document\.getElementById\("guideSearch"\)/);
  assert.match(html,/Platform Guide/);
  assert.match(html,/Ask BalaAI/);
 });test("overview uses real capability descriptions instead of invented metrics",()=>{
