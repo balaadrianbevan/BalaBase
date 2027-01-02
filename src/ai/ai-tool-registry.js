@@ -5,6 +5,8 @@
  * FOR THE GLORY OF YAHUAH
  */
 
+import { createHash } from "node:crypto";
+
 const TOOL_NAME = /^[a-z][a-z0-9._-]{0,79}$/;
 const PERMISSION = /^[a-z][a-z0-9:._-]{0,99}$/;
 const RISKS = new Set(["read", "write", "destructive"]);
@@ -152,9 +154,12 @@ export class AiToolRegistry {
       throw new AiToolRegistryError("Tool cancellation signal is invalid.", "INVALID_TOOL_SIGNAL");
     }
     if (signal?.aborted) throw new AiToolRegistryError("Tool execution was cancelled.", "TOOL_CANCELLED", 499);
-    if ((typeof accountId !== "string" || !accountId) &&
-        (typeof projectId !== "string" || !projectId.trim())) {
-      throw new AiToolRegistryError("A verified account or project scope is required.", "INVALID_TOOL_SCOPE", 401);
+    const hasAccountScope = typeof accountId === "string" && accountId.length > 0;
+    const hasProjectScope = typeof projectId === "string" && projectId.trim().length > 0;
+    if (hasAccountScope === hasProjectScope ||
+        (hasAccountScope && !/^[A-Za-z0-9_-]{1,100}$/.test(accountId)) ||
+        (hasProjectScope && (projectId !== projectId.trim() || projectId.length > 128))) {
+      throw new AiToolRegistryError("Exactly one valid account or project scope is required.", "INVALID_TOOL_SCOPE", 401);
     }
     validateInput(tool.inputSchema, input);
     let access;
@@ -178,14 +183,19 @@ export class AiToolRegistry {
       let confirmed = false;
       try {
         confirmed = await this.verifyConfirmation({
-          token: confirmationToken, userId: access.userId, accountId, projectId,
-          tool: tool.name, input: Object.freeze({ ...input })
+          token: confirmationToken,
+          userId: access.userId,
+          scope: hasAccountScope ? { type: "account", id: accountId } : { type: "project", id: projectId },
+          tool: tool.name,
+          inputHash: createHash("sha256").update(JSON.stringify(input)).digest("hex")
+
         }) === true;
       } catch {}
       if (!confirmed) {
         throw new AiToolRegistryError("This action requires a valid user confirmation.", "TOOL_CONFIRMATION_REQUIRED", 409);
       }
     }
+    if (signal?.aborted) throw new AiToolRegistryError("Tool execution was cancelled.", "TOOL_CANCELLED", 499);
 
     const auditBase = Object.freeze({
       tool: tool.name,
@@ -207,11 +217,9 @@ export class AiToolRegistry {
       rejectAbort(new AiToolRegistryError("Tool execution was cancelled.", "TOOL_CANCELLED", 499));
     };
     signal?.addEventListener("abort", propagateAbort, { once: true });
-    let timedOut = false;
     let rejectTimeout;
     const timeout = new Promise((_, reject) => { rejectTimeout = reject; });
     const timer = setTimeout(() => {
-      timedOut = true;
       controller.abort(new Error("Tool execution timed out."));
       rejectTimeout(new AiToolRegistryError("AI tool execution timed out.", "TOOL_TIMEOUT", 504));
     }, this.timeoutMs);
