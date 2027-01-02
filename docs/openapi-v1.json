@@ -898,7 +898,20 @@
         },
         "responses": {
           "200": {
-            "description": "AI generation result"
+            "description": "AI generation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events: delta events with text, followed by done metadata or a sanitized error event."
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid AI request"
@@ -1281,7 +1294,20 @@
         },
         "responses": {
           "200": {
-            "description": "AI generation result"
+            "description": "AI generation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-Sent Events: delta events with text, followed by done metadata or a sanitized error event."
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid AI request"
