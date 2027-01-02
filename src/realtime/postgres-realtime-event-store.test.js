@@ -131,6 +131,17 @@ test("PostgreSQL notification payload stays compact for larger bounded events", 
   await receiver.close();
 });
 
+test("PostgreSQL realtime store marks a broken LISTEN connection unhealthy", async () => {
+  const pool = new FakePool();
+  const store = new PostgresRealtimeEventStore({ pool, instanceId: idA });
+  await store.start(() => {});
+  const listener = pool.clients.find(client => client.listening);
+  assert.equal(store.getStats().listening, true);
+  listener.emit("error", new Error("connection interrupted"));
+  assert.equal(store.getStats().listening, false);
+  await store.close();
+});
+
 test("PostgreSQL realtime store rejects invalid and oversized events", async () => {
   const pool = new FakePool();
   const store = new PostgresRealtimeEventStore({
