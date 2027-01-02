@@ -391,3 +391,11 @@ const healthClient = new BalaBaseClient({ baseUrl: "https://api.balabase.example
 assert.equal((await healthClient.health.getStatus()).status, "operational");
 assert.equal((await healthClient.health.getReadiness()).status, "ready");
 console.log("BalaBase cross-phase SDK contract tests passed.");
+
+// Optional data contract enforcement is exposed by the SDK without changing default writes.
+await client.database.createRecord("p1", "customers", { email: "person@example.test" }, { contractId: "contract/one" });
+assert.equal(requests.at(-1).url, "https://api.balabase.example/api/database/projects/p1/collections/customers/records?contractId=contract%2Fone");
+await client.database.updateRecord("p1", "customers", "record-1", { email: "updated@example.test" }, { contractId: "contract-1" });
+assert.equal(requests.at(-1).url, "https://api.balabase.example/api/database/projects/p1/collections/customers/records/record-1?contractId=contract-1");
+
+console.log("BalaBase SDK data contract enforcement tests passed.");
