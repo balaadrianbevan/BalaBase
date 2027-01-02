@@ -46,7 +46,6 @@ function mapRow(row) {
     throw new PostgresRealtimeEventStoreError("Stored realtime timestamp is invalid.", "CORRUPT_EVENT");
   }
   return Object.freeze({
-    sequence: Number(row.sequence),
     id: row.event_id,
     projectId: row.project_id,
     topic: row.topic,
