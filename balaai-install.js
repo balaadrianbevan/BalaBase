@@ -25,7 +25,11 @@
   install.innerHTML='<span aria-hidden="true">⇩</span><span>Install BalaAI</span>';
   const status=document.createElement("div");
   status.id="bbAssistantInstallStatus";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
-  menu.append(install,status);wrap.append(more,menu);actions.append(wrap);
+  menu.append(install,status);wrap.append(more,menu);
+  /* Put the overflow control first so it remains visible on narrow mobile headers. */
+  wrap.style.order="-1";
+  actions.prepend(wrap);
+  actions.scrollLeft=0;
   const close=()=>{menu.hidden=true;more.setAttribute("aria-expanded","false");};
   more.addEventListener("click",()=>{menu.hidden=!menu.hidden;more.setAttribute("aria-expanded",String(!menu.hidden));if(!menu.hidden)install.focus();});
   install.addEventListener("click",async()=>{
@@ -50,8 +54,11 @@
   const fullscreen=document.getElementById("bbAssistantFullscreen");
   if(fullscreen&&fullscreen.getAttribute("aria-pressed")!=="true")fullscreen.click();
  }
- document.addEventListener("DOMContentLoaded",addChatInstallMenu);
- new MutationObserver(addChatInstallMenu).observe(document.documentElement,{childList:true,subtree:true});
+ const mountObserver=new MutationObserver(()=>addChatInstallMenu());
+ mountObserver.observe(document.documentElement,{childList:true,subtree:true});
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",addChatInstallMenu,{once:true});
+ else addChatInstallMenu();
+ window.addEventListener("load",addChatInstallMenu,{once:true});
  window.addEventListener("balabase:dashboard-ready",()=>{addChatInstallMenu();if(standalone)setTimeout(openStandaloneAssistant,80)});
  if(standalone){window.addEventListener("load",()=>setTimeout(openStandaloneAssistant,250));}
 })();
