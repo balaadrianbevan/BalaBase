@@ -53,6 +53,23 @@ html.balaai-standalone #loginScreen .login-card:after{content:"BALA AI · STANDA
 @media(max-width:430px){.bb-assistant-head-actions{max-width:48%}.bb-assistant-head-actions #bbAssistantCheckProvider{font-size:0;width:32px}.bb-assistant-head-actions #bbAssistantCheckProvider:after{content:"✓";font-size:14px}.bb-assistant-head-actions button{min-width:30px;padding:0 5px}}
 @media(prefers-reduced-motion:reduce){.bb-call-orb,.bb-call-bars i{animation:none!important}}
 
+
+/* Overview: a calm, responsive launchpad with four clear next actions */
+.bb-overview-spotlight{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0 24px}
+.bb-overview-spotlight button{display:flex;align-items:center;gap:12px;min-width:0;padding:15px;border:1px solid #294767;border-radius:15px;background:linear-gradient(145deg,#142a43,#0e1d31);color:#eaf3ff;text-align:left;transition:transform .18s,border-color .18s,background .18s}
+.bb-overview-spotlight button:hover{transform:translateY(-2px);border-color:#6098ce;background:linear-gradient(145deg,#1a385a,#10243b)}
+.bb-overview-spotlight .spot-icon{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:13px;background:#20456b;color:#a9dcff;font-size:19px}
+.bb-overview-spotlight strong{display:block;font-size:12px;line-height:1.4}
+.bb-overview-spotlight small{display:block;margin-top:3px;color:#9bb1ca;font-size:10px;line-height:1.45}
+.bb-reference-hero{position:relative;isolation:isolate;overflow:hidden;min-height:260px;border-radius:22px}
+.bb-reference-hero:after{content:"";position:absolute;inset:auto -8% -70% 35%;height:240px;border-radius:50%;background:radial-gradient(ellipse,#398bdf22,transparent 68%);pointer-events:none;z-index:-1}
+.bb-hero-copy{max-width:760px}
+.bb-hero-copy h1{font-size:clamp(19px,2.4vw,30px);line-height:1.25;letter-spacing:.025em}
+.bb-service-card{min-height:172px;padding:18px;transition:transform .18s,border-color .18s,box-shadow .18s}
+.bb-service-card:focus-visible,.bb-overview-spotlight button:focus-visible{outline:2px solid #8bc7ff;outline-offset:3px}
+@media(max-width:980px){.bb-overview-spotlight{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.bb-overview-spotlight{grid-template-columns:1fr;gap:8px;margin:12px 0 18px}.bb-overview-spotlight button{padding:12px}.bb-reference-hero{min-height:230px}.bb-service-card{min-height:145px}}
+
 </style>
 <title>BalaBase | Developer Platform</title>
 <script>
@@ -1066,6 +1083,12 @@ function renderOverview(){
  <section class="bb-cosmic-hero bb-reference-hero">
   <div class="bb-hero-art" aria-hidden="true"><div class="bb-starfield"></div><div class="bb-planet"><div class="bb-planet-grid"></div></div><div class="bb-gateway"><span class="bb-gateway-light"></span><span class="bb-gateway-door"></span><span class="bb-gateway-steps"></span></div></div>
   <div class="bb-hero-copy"><h1>HALAL ABBA ALUAH YAHUAH ALAHIYM.</h1><p class="bb-hero-welcome">Welcome back, ${escapeHTML(user.name||user.email||"Bala")}!</p><div class="bb-motto-pill">✦ &nbsp; Build With Wisdom &nbsp; ✦</div><div class="bb-hero-actions"><button class="primary" type="button" data-home-page="projects">Create a project</button><button class="secondary" type="button" data-home-page="ai-guide">Explore AI Navigator</button></div></div>
+ </section>
+ <section class="bb-overview-spotlight" aria-label="Start building">
+  <button type="button" data-home-page="projects"><span class="spot-icon">◇</span><span><strong>Build an application</strong><small>Create a project and start building.</small></span></button>
+  <button type="button" data-home-page="database"><span class="spot-icon">▤</span><span><strong>Work with your data</strong><small>Explore collections and database tools.</small></span></button>
+  <button type="button" data-open-assistant><span class="spot-icon">✧</span><span><strong>Ask BalaAI</strong><small>Get help planning, coding and learning.</small></span></button>
+  <button type="button" data-home-page="storage"><span class="spot-icon">▱</span><span><strong>Manage your files</strong><small>Open your file storage workspace.</small></span></button>
  </section>
  <section aria-labelledby="bb-quickstart-title">
   <div class="bb-overview-heading"><div><h2 id="bb-quickstart-title">Developer quick start</h2><p>Practical next steps to build your first application.</p></div></div>
