@@ -93,3 +93,20 @@ No phase is declared complete by this document.
 ## Integration branch reconciliation
 
 This work is based directly on the current `main` commit. The integration branch is a single-parent change set; CI and operational acceptance gates remain mandatory before merge or production use.
+
+
+### Phase 7: opt-in PostgreSQL shared realtime
+
+`src/realtime/postgres-realtime-event-store.js` adds a shared PostgreSQL event
+history and cross-instance `LISTEN/NOTIFY` fan-out. The realtime broker supports
+asynchronous shared publication, remote event delivery with bounded duplicate
+suppression, and project/topic-scoped shared replay. HTTP publishing and SSE
+reconnect replay use the shared store when enabled; function-job status events
+use the same path. The runtime reuses the existing authentication pool and is
+disabled unless `BALABASE_REALTIME_SHARED_POSTGRES=true`. It requires an
+operator-reviewed database role with permission to create the dedicated
+`balabase_realtime` schema, table and index. The provider inventory reports
+multi-instance delivery only when the adapter is configured. This feature has
+unit-level provider and broker tests; no live multi-instance PostgreSQL
+acceptance test has yet been run. Automatic LISTEN connection recovery remains
+an operational limitation.
