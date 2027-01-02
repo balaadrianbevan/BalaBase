@@ -777,7 +777,7 @@ body{font-size:calc(16px * var(--bb-font-scale,1))}
 .bb-chat-empty-history,.bb-chat-history-note{font-size:11px;color:#8199b4;line-height:1.6}.bb-chat-history-note{margin-top:auto;border-top:1px solid #203a55;padding-top:12px}
 .bb-chat-main{display:flex;flex-direction:column;min-width:0;min-height:650px;padding:20px clamp(14px,3vw,34px)}
 .bb-chat-toolbar{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;border-bottom:1px solid #213b56;padding-bottom:16px}
-.bb-chat-kicker{font-size:10px;letter-spacing:1.7px;color:#65bfff;font-weight:800}.bb-chat-toolbar h1{font-size:26px;margin:6px 0}.bb-chat-toolbar p{font-size:12px;color:#9db2ca;margin:0}
+.bb-chat-kicker{font-size:10px;letter-spacing:1.7px;color:#65bfff;font-weight:800}.bb-chat-toolbar h1{font-size:26px;margin:6px 0}.bb-chat-toolbar p{font-size:12px;color:#9db2ca;margin:0}.bb-chat-export{margin-top:10px;padding:8px 11px;font-size:11px}.bb-chat-export:disabled{opacity:.45;cursor:not-allowed}
 .bb-chat-settings{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px;width:min(370px,48%)}.bb-chat-settings label{grid-column:span 2}.bb-chat-settings input,.bb-chat-settings select{grid-column:span 2}
 .bb-chat-messages{flex:1;display:flex;flex-direction:column;gap:18px;overflow-y:auto;min-height:320px;max-height:calc(100vh - 390px);padding:24px 3px}
 .bb-chat-welcome{margin:auto;max-width:650px;text-align:center;padding:25px 10px}.bb-chat-welcome-orb{display:grid;place-items:center;width:58px;height:58px;border-radius:20px;margin:0 auto 18px;background:radial-gradient(circle at 30% 25%,#9deaff,#1764ac 68%,#0b1a34);box-shadow:0 0 35px #168bff55;font-size:30px}
@@ -1090,7 +1090,7 @@ async function renderAiStudio(){
     </aside>
     <section class="bb-chat-main">
      <header class="bb-chat-toolbar">
-      <div><div class="bb-chat-kicker">BALABASE INTELLIGENCE</div><h1>BalaAI Chat</h1><p>Ask, explore, write code and work through ideas with BalaAI.</p></div>
+      <div><div class="bb-chat-kicker">BALABASE INTELLIGENCE</div><h1>BalaAI Chat</h1><p>Ask, explore, write code and work through ideas with BalaAI.</p><button class="secondary bb-chat-export" id="bbExportChat" type="button" disabled>Export current chat ↓</button></div>
       <div class="bb-chat-settings"><label for="bbChatProject">Project</label><select id="bbChatProject"><option value="">Loading projects…</option></select><label for="bbChatModel">Model</label><input id="bbChatModel" maxlength="100" placeholder="Server default model"></div>
      </header>
      <div id="bbChatMessages" class="bb-chat-messages" aria-live="polite" aria-label="Conversation">
@@ -1105,7 +1105,20 @@ async function renderAiStudio(){
     </section>
    </div>`;
   const list=document.getElementById("bbChatList"),messages=document.getElementById("bbChatMessages"),status=document.getElementById("bbChatStatus"),projectSelect=document.getElementById("bbChatProject"),modelInput=document.getElementById("bbChatModel"),input=document.getElementById("bbChatInput"),send=document.getElementById("bbChatSend"),form=document.getElementById("bbChatForm");
-  function updateSendState(){send.disabled=busy||!input.value.trim()}
+  const exportButton=document.getElementById("bbExportChat");
+  function updateExportState(){const chat=active();exportButton.disabled=busy||!chat||!Array.isArray(chat.messages)||chat.messages.length===0}
+  function updateSendState(){send.disabled=busy||!input.value.trim();updateExportState()}
+  exportButton.addEventListener("click",()=>{
+   const chat=active();
+   if(!chat||!Array.isArray(chat.messages)||chat.messages.length===0){status.textContent="Start a conversation before exporting it.";return}
+   const payload={format:"balabase-balaai-conversation",version:1,exportedAt:stamp(),conversation:{title:String(chat.title||"New chat").slice(0,80),projectId:typeof chat.projectId==="string"?chat.projectId:null,updatedAt:typeof chat.updatedAt==="string"?chat.updatedAt:null,messages:chat.messages.map(item=>({role:item.role==="assistant"?"assistant":"user",content:String(item.text??""),...(typeof item.model==="string"&&item.model?{model:item.model}:{}),...(typeof item.createdAt==="string"?{createdAt:item.createdAt}:{})}))}};
+   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+   const url=URL.createObjectURL(blob),link=document.createElement("a");
+   const slug=String(chat.title||"conversation").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"conversation";
+   link.href=url;link.download="balaai-"+slug+".json";link.hidden=true;document.body.appendChild(link);link.click();link.remove();
+   window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+   status.textContent="Conversation exported as a JSON file on this device.";
+  });
   function persist(){try{localStorage.setItem(storageKey,JSON.stringify(chats.slice(0,60)))}catch{status.textContent="Browser storage is full. This conversation remains available until you leave this page."}}
   function renderList(){const query=(document.getElementById("bbChatSearch").value||"").toLowerCase();const filtered=chats.filter(chat=>(chat.title||"New chat").toLowerCase().includes(query));list.innerHTML=filtered.length?"":"<div class='bb-chat-empty-history'>Your conversations will appear here.</div>";for(const chat of filtered){const row=document.createElement("div");row.className="bb-chat-history-row"+(chat.id===activeChatId?" active":"");const open=document.createElement("button");open.type="button";open.className="bb-chat-history-open";open.textContent=chat.title||"New chat";open.addEventListener("click",()=>{activeChatId=chat.id;projectSelect.value=chat.projectId||"";updateSendState();renderList();renderMessages()});const more=document.createElement("button");more.type="button";more.className="bb-chat-history-more";more.textContent="···";more.setAttribute("aria-label","Conversation actions");more.addEventListener("click",()=>{const action=window.prompt("Type rename or delete for this conversation.");if(action==="rename"){const title=window.prompt("Conversation name:",chat.title||"New chat");if(title&&title.trim()){chat.title=title.trim().slice(0,80);chat.updatedAt=stamp();persist();renderList()}}else if(action==="delete"&&window.confirm("Delete this conversation from this browser?")){chats=chats.filter(item=>item.id!==chat.id);if(activeChatId===chat.id)activeChatId=null;persist();renderList();renderMessages()}});row.append(open,more);list.appendChild(row)}}
   function appendMessage(role,text,meta={}){const wrap=document.createElement("article");wrap.className="bb-chat-message "+role;const avatar=document.createElement("div");avatar.className="bb-chat-avatar";avatar.textContent=role==="user"?"Y":"✧";const body=document.createElement("div");body.className="bb-chat-message-body";const label=document.createElement("div");label.className="bb-chat-message-label";label.textContent=role==="user"?"You":"BalaAI";const content=document.createElement("div");content.className="bb-chat-message-content";content.textContent=text;body.append(label,content);if(role==="assistant"){const actions=document.createElement("div");actions.className="bb-chat-message-actions";const copy=document.createElement("button");copy.type="button";copy.textContent="Copy";copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(text);copy.textContent="Copied"}catch{copy.textContent="Copy unavailable"}});actions.append(copy);if(meta.model){const model=document.createElement("span");model.textContent=meta.model;actions.append(model)}body.append(actions)}wrap.append(avatar,body);messages.appendChild(wrap)}
