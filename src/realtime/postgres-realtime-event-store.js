@@ -70,6 +70,7 @@ export class PostgresRealtimeEventStore {
     this.maxPayloadBytes = maxPayloadBytes;
     this.instanceId = instanceId;
     this.listenerClient = null;
+    this.listenerConnected = false;
     this.listener = null;
     this.schemaReady = null;
     this.closed = false;
@@ -130,8 +131,11 @@ export class PostgresRealtimeEventStore {
           await onEvent(event);
         }).catch(() => { this.failedNotifications++; });
       });
+      client.on("error", () => { this.listenerConnected = false; });
+      client.on("end", () => { this.listenerConnected = false; });
       await client.query(`LISTEN ${CHANNEL}`);
       this.listenerClient = client;
+      this.listenerConnected = true;
       this.listener = onEvent;
       return true;
     } catch (error) {
@@ -198,7 +202,7 @@ export class PostgresRealtimeEventStore {
     return Object.freeze({
       shared: true,
       closed: this.closed,
-      listening: this.listenerClient !== null,
+      listening: this.listenerConnected,
       receivedNotifications: this.receivedNotifications,
       failedNotifications: this.failedNotifications
     });
@@ -209,6 +213,7 @@ export class PostgresRealtimeEventStore {
     this.closed = true;
     const client = this.listenerClient;
     this.listenerClient = null;
+    this.listenerConnected = false;
     this.listener = null;
     if (client) {
       try { await client.query(`UNLISTEN ${CHANNEL}`); }
