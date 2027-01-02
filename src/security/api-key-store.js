@@ -28,6 +28,8 @@ export class SQLiteApiKeyStore {
       PRAGMA foreign_keys = ON;
       PRAGMA busy_timeout = 5000;
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      PRAGMA wal_autocheckpoint = 1000;
       CREATE TABLE IF NOT EXISTS project_api_keys (
         id TEXT PRIMARY KEY,
         project_id TEXT NOT NULL,
@@ -178,8 +180,12 @@ export class SQLiteApiKeyStore {
   }
 
   checkConnection() {
-    try { this.db.prepare("SELECT 1").get(); return true; }
-    catch { return false; }
+    try {
+      const integrity = this.db.prepare("PRAGMA quick_check(1)").get();
+      return integrity && Object.values(integrity)[0] === "ok";
+    } catch {
+      return false;
+    }
   }
 
   close() { this.db.close(); }

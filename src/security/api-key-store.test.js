@@ -42,6 +42,9 @@ try {
   assert.equal(keys.revoke("key-1", project.id), true);
   assert.equal(keys.revoke("key-1", project.id), false);
   assert.equal(keys.checkConnection(), true);
+  assert.equal(keys.db.prepare("PRAGMA synchronous").get().synchronous, 2);
+  assert.equal(keys.db.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
+  assert.equal(Object.values(keys.db.prepare("PRAGMA quick_check(1)").get())[0], "ok");
 
   const rotationProject = projects.createProject({ name: "Atomic rotation", ownerUserId: "owner-1" });
   const oldCreatedAt = Date.now();

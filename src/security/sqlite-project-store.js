@@ -56,6 +56,8 @@ export class SQLiteProjectStore {
     this.db.exec(`
       PRAGMA foreign_keys = ON;
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
+      PRAGMA wal_autocheckpoint = 1000;
       PRAGMA busy_timeout = 5000;
 
       CREATE TABLE IF NOT EXISTS projects (
@@ -426,11 +428,13 @@ export class SQLiteProjectStore {
 
   checkConnection() {
     try {
-      this.db.prepare("SELECT 1").get();
+      const integrity = this.db.prepare("PRAGMA quick_check(1)").get();
+      const integrityValue = integrity ? Object.values(integrity)[0] : null;
+      if (integrityValue !== "ok") throw new Error("SQLite integrity check failed.");
 
       return {
         success: true,
-        message: "BalaBase project store is connected."
+        message: "BalaBase project store is connected and passed its integrity check."
       };
     } catch {
       return {
