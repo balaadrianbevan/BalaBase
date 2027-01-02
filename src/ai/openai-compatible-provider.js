@@ -261,8 +261,8 @@ export function createOpenAiCompatibleProvider({
           }
           pending += decoder.decode(value, { stream: true });
           let newline;
-          while ((newline = pending.indexOf("\\n")) >= 0) {
-            const line = pending.slice(0, newline).replace(/\\r$/, "");
+          while ((newline = pending.indexOf("\n")) >= 0) {
+            const line = pending.slice(0, newline).replace(/\r$/, "");
             pending = pending.slice(newline + 1);
             const chunk = consumeLine(line);
             if (chunk) {
