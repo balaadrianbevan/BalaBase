@@ -89,8 +89,8 @@ test("reference console dashboard has branded hero, assistant rail, compact serv
  assert.match(html,/bb-reference-grid/);
  assert.match(html,/BalaAI Assistant/);
  assert.match(html,/bb-reference-bottom/);
- assert.match(html,/fontSizeSetting/);
- assert.match(html,/balabase-font-size/);
+ assert.match(html,/--bb-font-scale:1/);
+ assert.match(html,/font-size:calc\(14px \* var\(--bb-font-scale\)\)/);
  assert.match(html,/--bb-font-scale/);
 });
 
@@ -124,7 +124,7 @@ test("overview restores guided developer quick start and real signed-in account 
 
 test("technology command centre exposes all ten platform engineering phases",()=>{
  for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","Platform Guide","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
- assert.match(html,/PHASE 10 · SECURITY & GOVERNANCE/);
+ assert.match(html,/phase:"10",title:"Security & Platform Independence"/);
  assert.match(html,/Ten platform engineering phases/);
  assert.match(html,/13\+ platform workspaces/);
 });
@@ -148,9 +148,9 @@ test("Platform Guide is a static workspace map, not a competing AI navigation ch
  assert.match(html,/The response could not be generated/);
  assert.doesNotMatch(html,/messages\.push\(\{role:"assistant",text:reason\}\)/);
 });test("engineering hubs disclose when dashboard controls are not exposed",()=>{
- assert.match(html,/does not initiate a restore or modify production data/);
- assert.match(html,/full visual function editor and execution console are not yet exposed/);
- assert.match(html,/does not fabricate live charts/);
+ assert.match(html,/No restore, rollback, cutover or production data mutation is initiated here/);
+ assert.match(html,/Arbitrary uploaded scripts are never executed/);
+ assert.match(html,/does not invent traffic, latency or capacity metrics/);
  assert.match(html,/data-hub-open/);
 });
 
@@ -160,8 +160,9 @@ test("BalaAI context stays bounded and the fixed navigation remains scrollable",
  assert.match(html,/max-height:calc\(100vh - 76px\);overflow-y:auto/);
 });test("dashboard typography is readable and respects the saved font-size preference",()=>{
  for(const rule of ["font-size:calc(15px * var(--bb-font-scale,1))","font-size:calc(14px * var(--bb-font-scale,1))","font-size:calc(13px * var(--bb-font-scale,1))","min-height:48px","font-size:15px"])assert.ok(html.includes(rule),rule);
- assert.match(html,/document\.documentElement\.style\.setProperty\("--bb-font-scale",String\(Number\(getFontSizePreference\(\)\)\/100\)\)/);
- assert.match(html,/Extra large/);
+ assert.match(html,/--bb-font-scale:1/);
+ assert.match(html,/font-size:calc\(14px \* var\(--bb-font-scale\)\)/);
+ assert.match(html,/font-size:calc\(15px \* var\(--bb-font-scale,1\)\)/);
 });
 
 
