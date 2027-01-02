@@ -48,3 +48,15 @@ test("install icon and fallback guidance are present", async () => {
   const html = await read("../../index.html");
   assert.match(html, /#balaAiInstallStudioButton/);
 });
+
+
+test("dashboard sidebar exposes a persistent BalaAI app install action", async () => {
+  const html = await read("../../index.html");
+  const installer = await read("../../balaai-install.js");
+  assert.match(html, /id="balaAiSidebarInstallButton"/);
+  assert.match(html, /Install BalaAI/);
+  assert.match(html, /id="balaAiSidebarInstallStatus"/);
+  assert.match(installer, /balaAiSidebarInstallButton/);
+  assert.match(installer, /balaAiSidebarInstallStatus/);
+  assert.match(installer, /attachInstallControl\(sidebarMount/);
+});
