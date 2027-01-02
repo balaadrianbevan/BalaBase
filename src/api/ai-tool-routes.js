@@ -68,6 +68,7 @@ export function createAiToolRoutes({ registry, securityContextAuthenticator, pro
       if(typeof body.projectId!=="string"||!body.projectId||!body.input||typeof body.input!=="object"||Array.isArray(body.input)){
         sendJSON(response,400,{success:false,error:"Project ID and tool input object are required.",code:"INVALID_TOOL_REQUEST"});return true;
       }
+      await projectAuthorization.requireAccess({securityContext,projectId:body.projectId,permission:"ai:use"});
       const result=await registry.execute({name:match[1],input:body.input,securityContext,projectId:body.projectId,confirmationToken:body.confirmationToken??null});
       sendJSON(response,200,{success:true,result});return true;
     } catch(error) {
