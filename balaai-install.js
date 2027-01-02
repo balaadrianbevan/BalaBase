@@ -1,7 +1,7 @@
 (()=>{"use strict";
  const standalone=location.search.includes("app=balaai")||window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;
  if(standalone)document.documentElement.classList.add("balaai-standalone");
- if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/balaai-sw.js",{scope:"/"}).catch(error=>console.warn("BalaAI offline shell registration unavailable:",error)));}
+ if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register(new URL("balaai-sw.js",document.currentScript?.src||location.href),{scope:new URL("./",document.currentScript?.src||location.href).pathname}).catch(error=>console.warn("BalaAI offline shell registration unavailable:",error)));}
  let installPrompt=null;
  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
  function addInstallControl(){
