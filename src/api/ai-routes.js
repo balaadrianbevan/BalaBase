@@ -5,6 +5,8 @@
  * FOR THE GLORY OF YAHUAH
  */
 
+import { getTrustedUserId } from "../security/security-context.js";
+
 const MAX_BODY_BYTES = 16 * 1024;
 
 function sendJSON(response, status, data, headers = {}) {
@@ -230,7 +232,8 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
         sendJSON(response, 401, { success: false, error: "Invalid API key.", code: "INVALID_API_KEY" });
         return;
       }
-      if (personalRequest && (!token || typeof securityContext?.userId !== "string" || !securityContext.userId)) {
+      const personalAccountId = personalRequest ? getTrustedUserId(securityContext) : null;
+      if (personalRequest && (!token || typeof personalAccountId !== "string" || !personalAccountId)) {
         sendJSON(response, 401, { success: false, error: "A trusted account identity is required for personal AI chat.", code: "UNAUTHENTICATED" });
         return;
       }
@@ -406,7 +409,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
       try {
         const result = await service.generate({
           securityContext, apiKeyToken, projectId,
-          accountId: personalRequest ? securityContext.userId : null,
+          accountId: personalRequest ? personalAccountId : null,
           provider: body.provider, prompt: body.prompt, messages: body.messages,
           model: body.model === undefined ? null : body.model,
           signal: cancellation.signal
