@@ -116,7 +116,9 @@ export function createRealtimeRoutes({
           await authorizationPolicy.authorizePublish({ securityContext, projectId, topic });
           consumePublish(projectId);
         }
-        const result = broker.publish({ projectId, topic, type: body.type || "message", payload: body.payload });
+        const result = typeof broker.publishAsync === "function"
+          ? await broker.publishAsync({ projectId, topic, type: body.type || "message", payload: body.payload })
+          : broker.publish({ projectId, topic, type: body.type || "message", payload: body.payload });
         sendJSON(response, 202, { success: true, eventId: result.event.id, delivered: result.delivered, failed: result.failed });
         return;
       }
@@ -191,9 +193,9 @@ export function createRealtimeRoutes({
         }
       });
       try {
-        if (lastEventId) replayEvents = broker.replay({
-          projectId, topic, afterEventId: lastEventId, limit: 500
-        });
+        if (lastEventId) replayEvents = typeof broker.replayAsync === "function"
+          ? await broker.replayAsync({ projectId, topic, afterEventId: lastEventId, limit: 500 })
+          : broker.replay({ projectId, topic, afterEventId: lastEventId, limit: 500 });
       } catch (error) {
         unsubscribe();
         throw error;

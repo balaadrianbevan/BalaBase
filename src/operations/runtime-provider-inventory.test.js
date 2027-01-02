@@ -184,3 +184,22 @@ test("reports sanitized database transaction, storage and backup evidence", () =
   assert.equal(exposed.includes("private.txt"), false);
   assert.equal(exposed.includes("private error details"), false);
 });
+
+
+test("reports PostgreSQL shared realtime fan-out only when it is configured", () => {
+  const inventory = buildRuntimeProviderInventory({
+    realtimeBroker: {
+      getStats: () => ({
+        multiInstance: true, durableReplayEnabled: true,
+        publishedEvents: 4, deliveredEvents: 6, failedDeliveries: 0, subscribers: 2
+      })
+    }
+  });
+  assert.equal(inventory.realtime.multiInstance, true);
+  assert.equal(inventory.realtime.transport, "postgres-listen-notify+server-sent-events");
+  const local = buildRuntimeProviderInventory({
+    realtimeBroker: { getStats: () => ({ multiInstance: false }) }
+  });
+  assert.equal(local.realtime.multiInstance, false);
+  assert.equal(local.realtime.transport, "server-sent-events");
+});

@@ -52,6 +52,14 @@ export class RealtimeEventBroker {
          typeof this.eventStore.listAfter !== "function")) {
       throw new RealtimeBrokerError("Realtime event store must implement append and listAfter.", "INVALID_EVENT_STORE");
     }
+    this.sharedEventStore = options.sharedEventStore ?? null;
+    if (this.sharedEventStore !== null &&
+        (typeof this.sharedEventStore.publish !== "function" ||
+         typeof this.sharedEventStore.listAfter !== "function" ||
+         typeof this.sharedEventStore.start !== "function")) {
+      throw new RealtimeBrokerError("Shared realtime store must implement publish, listAfter and start.", "INVALID_SHARED_EVENT_STORE");
+    }
+    this.seenEventIds = new Set();
     this.topics = new Map();
     this.subscriberCount = 0;
     this.publishedEvents = 0;
@@ -91,12 +99,19 @@ export class RealtimeEventBroker {
     };
   }
 
-  publish({ projectId, topic, type = "message", payload } = {}) {
+  publish({ projectId, topic, type = "message", payload, eventId, createdAt } = {}) {
     this.assertOpen();
     this.validateKey(projectId, topic);
     if (typeof type !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(type) ||
         type.length > this.maxEventTypeLength) {
       throw new RealtimeBrokerError("Realtime event type is invalid.", "INVALID_EVENT_TYPE");
+    }
+    if (eventId !== undefined &&
+        (typeof eventId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId))) {
+      throw new RealtimeBrokerError("Realtime event identifier is invalid.", "INVALID_EVENT_ID");
+    }
+    if (createdAt !== undefined && (!Number.isSafeInteger(createdAt) || createdAt < 0)) {
+      throw new RealtimeBrokerError("Realtime event timestamp is invalid.", "INVALID_EVENT_TIMESTAMP");
     }
     let encoded;
     try {
@@ -110,19 +125,25 @@ export class RealtimeEventBroker {
     if (Buffer.byteLength(encoded, "utf8") > this.maxPayloadBytes) {
       throw new RealtimeBrokerError("Realtime payload exceeds the configured limit.", "EVENT_TOO_LARGE");
     }
+    const id = eventId ?? randomUUID();
+    if (this.seenEventIds.has(id)) {
+      return Object.freeze({ event: Object.freeze({ id, projectId, topic, type, payload: freezeJson(JSON.parse(encoded)), createdAt: createdAt ?? Date.now() }), delivered: 0, failed: 0, duplicate: true });
+    }
     const immutablePayload = freezeJson(JSON.parse(encoded));
     const event = Object.freeze({
-      id: randomUUID(),
+      id,
       projectId,
       topic,
       type,
       payload: immutablePayload,
-      createdAt: Date.now()
+      createdAt: createdAt ?? Date.now()
     });
     if (this.eventStore) {
       try { this.eventStore.append(event); }
       catch { throw new RealtimeBrokerError("Realtime event could not be persisted.", "EVENT_PERSISTENCE_FAILED"); }
     }
+    this.seenEventIds.add(id);
+    if (this.seenEventIds.size > 10000) this.seenEventIds.delete(this.seenEventIds.values().next().value);
     this.publishedEvents++;
     const listeners = this.topics.get(this.topicKey(projectId, topic));
     let delivered = 0;
@@ -132,14 +153,8 @@ export class RealtimeEventBroker {
       try {
         const delivery = entry.listener(event);
         delivered++;
-        // Async consumers are supported without allowing a rejected listener
-        // promise to become an unhandled rejection. The synchronous publish
-        // result reports accepted deliveries; the aggregate failure counter
-        // is updated when an asynchronous consumer later rejects.
         if (delivery && typeof delivery.then === "function") {
-          Promise.resolve(delivery).catch(() => {
-            this.failedDeliveries++;
-          });
+          Promise.resolve(delivery).catch(() => { this.failedDeliveries++; });
         }
       } catch {
         failed++;
@@ -148,6 +163,47 @@ export class RealtimeEventBroker {
     this.deliveredEvents += delivered;
     this.failedDeliveries += failed;
     return Object.freeze({ event, delivered, failed });
+  }
+
+  async publishAsync({ projectId, topic, type = "message", payload } = {}) {
+    this.assertOpen();
+    this.validateKey(projectId, topic);
+    if (typeof type !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(type) ||
+        type.length > this.maxEventTypeLength) {
+      throw new RealtimeBrokerError("Realtime event type is invalid.", "INVALID_EVENT_TYPE");
+    }
+    if (!this.sharedEventStore) return this.publish({ projectId, topic, type, payload });
+    let encoded;
+    try { encoded = JSON.stringify(payload === undefined ? null : payload); }
+    catch { throw new RealtimeBrokerError("Realtime payload must be JSON serializable.", "INVALID_EVENT_PAYLOAD"); }
+    if (typeof encoded !== "string") {
+      throw new RealtimeBrokerError("Realtime payload must be a JSON value.", "INVALID_EVENT_PAYLOAD");
+    }
+    if (Buffer.byteLength(encoded, "utf8") > this.maxPayloadBytes) {
+      throw new RealtimeBrokerError("Realtime payload exceeds the configured limit.", "EVENT_TOO_LARGE");
+    }
+    const event = Object.freeze({
+      id: randomUUID(), projectId, topic, type,
+      payload: freezeJson(JSON.parse(encoded)),
+      createdAt: Date.now()
+    });
+    await this.sharedEventStore.publish(event);
+    return this.publish({ ...event, eventId: event.id });
+  }
+
+  receiveSharedEvent(event) {
+    this.assertOpen();
+    if (!event || typeof event !== "object") {
+      throw new RealtimeBrokerError("Shared realtime event is invalid.", "INVALID_SHARED_EVENT");
+    }
+    return this.publish({
+      projectId: event.projectId,
+      topic: event.topic,
+      type: event.type,
+      payload: event.payload,
+      eventId: event.id,
+      createdAt: event.createdAt
+    });
   }
 
   replay({ projectId, topic, afterEventId = null, limit = 500 } = {}) {
@@ -173,7 +229,39 @@ export class RealtimeEventBroker {
     }
   }
 
+  async replayAsync({ projectId, topic, afterEventId = null, limit = 500 } = {}) {
+    this.assertOpen();
+    this.validateKey(projectId, topic);
+    if (!this.sharedEventStore) return this.replay({ projectId, topic, afterEventId, limit });
+    if (afterEventId !== null &&
+        (typeof afterEventId !== "string" || !/^[0-9a-f-]{36}$/i.test(afterEventId))) {
+      throw new RealtimeBrokerError("Realtime replay cursor is invalid.", "INVALID_REPLAY_CURSOR");
+    }
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+      throw new RealtimeBrokerError("Realtime replay limit is invalid.", "INVALID_REPLAY_LIMIT");
+    }
+    try {
+      return (await this.sharedEventStore.listAfter({ projectId, topic, afterEventId, limit })).map(event =>
+        Object.freeze({ ...event, payload: freezeJson(event.payload) })
+      );
+    } catch (error) {
+      if (error?.code === "REPLAY_CURSOR_NOT_FOUND") {
+        throw new RealtimeBrokerError("Realtime replay cursor is no longer available.", "REPLAY_CURSOR_NOT_FOUND");
+      }
+      throw new RealtimeBrokerError("Realtime event replay is unavailable.", "REPLAY_UNAVAILABLE");
+    }
+  }
+
   getStats() {
+    let sharedListening = this.sharedEventStore !== null;
+    try {
+      const sharedStats = this.sharedEventStore?.getStats?.();
+      if (sharedStats && typeof sharedStats.listening === "boolean") {
+        sharedListening = sharedStats.listening;
+      }
+    } catch {
+      sharedListening = false;
+    }
     return Object.freeze({
       closed: this.closed,
       topics: this.topics.size,
@@ -181,7 +269,8 @@ export class RealtimeEventBroker {
       publishedEvents: this.publishedEvents,
       deliveredEvents: this.deliveredEvents,
       failedDeliveries: this.failedDeliveries,
-      durableReplayEnabled: this.eventStore !== null
+      durableReplayEnabled: this.sharedEventStore !== null || this.eventStore !== null,
+      ...(this.sharedEventStore ? { multiInstance: sharedListening } : {})
     });
   }
 
