@@ -94,13 +94,14 @@ function validateInput(schema, input) {
 export class AiToolRegistry {
   #tools = new Map();
 
-  constructor({ authorize, audit, timeoutMs = 10000 } = {}) {
-    if (typeof authorize !== "function" || typeof audit !== "function" ||
+  constructor({ authorize, audit, verifyConfirmation, timeoutMs = 10000 } = {}) {
+    if (typeof authorize !== "function" || typeof audit !== "function" || typeof verifyConfirmation !== "function" ||
         !Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
       throw new TypeError("AI tool authorization, audit and timeout configuration are required.");
     }
     this.authorize = authorize;
     this.audit = audit;
+    this.verifyConfirmation = verifyConfirmation;
     this.timeoutMs = timeoutMs;
   }
 
@@ -144,7 +145,7 @@ export class AiToolRegistry {
   }
 
   async execute({ name, input, securityContext, projectId = null, accountId = null,
-    confirmed = false, signal = null } = {}) {
+    confirmationToken = null, signal = null } = {}) {
     const tool = this.get(name);
     if (signal !== null && (!signal || typeof signal.aborted !== "boolean" ||
         typeof signal.addEventListener !== "function")) {
@@ -156,10 +157,6 @@ export class AiToolRegistry {
       throw new AiToolRegistryError("A verified account or project scope is required.", "INVALID_TOOL_SCOPE", 401);
     }
     validateInput(tool.inputSchema, input);
-    if (tool.requiresConfirmation && confirmed !== true) {
-      throw new AiToolRegistryError("This action requires explicit user confirmation.", "TOOL_CONFIRMATION_REQUIRED", 409);
-    }
-
     let access;
     try {
       access = await this.authorize({
@@ -174,6 +171,21 @@ export class AiToolRegistry {
       throw new AiToolRegistryError("AI tool access is not authorized.", "AI_TOOL_ACCESS_DENIED", 403);
     }
     if (signal?.aborted) throw new AiToolRegistryError("Tool execution was cancelled.", "TOOL_CANCELLED", 499);
+    if (tool.requiresConfirmation) {
+      if (typeof confirmationToken !== "string" || confirmationToken.length < 24 || confirmationToken.length > 512) {
+        throw new AiToolRegistryError("This action requires a valid user confirmation.", "TOOL_CONFIRMATION_REQUIRED", 409);
+      }
+      let confirmed = false;
+      try {
+        confirmed = await this.verifyConfirmation({
+          token: confirmationToken, userId: access.userId, accountId, projectId,
+          tool: tool.name, input: Object.freeze({ ...input })
+        }) === true;
+      } catch {}
+      if (!confirmed) {
+        throw new AiToolRegistryError("This action requires a valid user confirmation.", "TOOL_CONFIRMATION_REQUIRED", 409);
+      }
+    }
 
     const auditBase = Object.freeze({
       tool: tool.name,
