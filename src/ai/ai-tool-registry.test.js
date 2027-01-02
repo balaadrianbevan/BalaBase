@@ -187,3 +187,7 @@ test("requires confirmation for writes by default", async () => {
   register(registry, { risk: "write" });
   assert.equal(registry.get("database.inspect").requiresConfirmation, true);
 });
+
+test("requires an explicit audit adapter at construction", () => {
+  assert.throws(() => new AiToolRegistry({ authorize: async () => ({ authorized: true, userId: "user-1" }) }), /authorization, audit and timeout configuration are required/);
+});
