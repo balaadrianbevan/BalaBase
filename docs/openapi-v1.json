@@ -1512,6 +1512,49 @@
           }
         }
       }
+    },
+    "/projects/{projectId}/contracts/{contractId}/revisions": {
+      "get": {
+        "summary": "List immutable revisions for a project data contract",
+        "description": "Returns each immutable schema snapshot with its version, change actor and creation timestamp in ascending version order.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ordered contract revision history"
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Project read permission required"
+          },
+          "404": {
+            "description": "Contract not found"
+          }
+        }
+      }
     }
   },
   "components": {
