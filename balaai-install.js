@@ -31,13 +31,16 @@
   // Keep the install action visible whenever the chat panel is open, both in
   // the embedded dashboard and in the standalone BalaAI app.
   const chatHeader=document.querySelector("#bbAssistantPanel .bb-assistant-panel-head");
-  if(chatHeader&&!document.getElementById("balaAiChatInstallMount")){
-   const mount=document.createElement("div");
-   mount.id="balaAiChatInstallMount";
-   mount.className="balaai-chat-install-mount";
-   chatHeader.insertAdjacentElement("afterend",mount);
-   attachInstallControl(mount,"balaAiChatInstallButton","balaAiChatInstallStatus",true);
+  let chatMount=document.getElementById("balaAiChatInstallMount");
+  if(chatHeader&&!chatMount){
+   chatMount=document.createElement("div");
+   chatMount.id="balaAiChatInstallMount";
+   chatMount.className="balaai-chat-install-mount";
+   chatHeader.insertAdjacentElement("afterend",chatMount);
   }
+  if(chatMount)attachInstallControl(chatMount,"balaAiChatInstallButton","balaAiChatInstallStatus",true);
+  const homeButton=document.getElementById("balaAiHomeInstallButton");
+  if(homeButton)attachInstallControl(homeButton.parentElement,"balaAiHomeInstallButton","balaAiHomeInstallStatus",true);
   const card=document.querySelector("#loginScreen .login-card");
   if(card&&!document.getElementById("balaAiInstallButton")){
    const mount=document.createElement("div");mount.id="balaAiLoginInstallMount";
