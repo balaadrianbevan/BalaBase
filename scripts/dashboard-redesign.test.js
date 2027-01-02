@@ -455,5 +455,5 @@ test("BALA AI has a dedicated project-first app builder and publishing workspace
 test("BALA AI builder carries the selected project into BalaAI Studio",()=>{
  assert.match(html,/if\(balaAiBuilderProjectId&&projects\.some\(project=>project\.id===balaAiBuilderProjectId\)\)projectSelect\.value=balaAiBuilderProjectId/);
  assert.match(html,/Open BalaAI Studio/);
- assert.match(html,/Open Hosting & Deployments/);
+ assert.match(html,/View Hosting & Deployments/);
 });
