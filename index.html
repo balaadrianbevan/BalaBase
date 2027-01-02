@@ -1119,6 +1119,17 @@ body{background:var(--bg);color:var(--text)}
   #balaAiChatInstallButton{font-size:15px;min-height:44px}
   #balaAiChatInstallStatus{font-size:13px}
 }
+
+/* BalaAI install action lives only in the chat's three-dot overflow menu. */
+.bb-assistant-more{position:relative;display:inline-flex;align-items:center;flex:0 0 auto}
+#bbAssistantMore{width:40px;min-width:40px;height:40px;padding:0;border:1px solid #456487;border-radius:11px;background:#10243b;color:#f4d27b;font-size:25px;line-height:1;font-weight:800}
+#bbAssistantMore:focus-visible,#bbAssistantInstallOption:focus-visible{outline:2px solid #8bc7ff;outline-offset:3px}
+.bb-assistant-more-menu{position:absolute;z-index:1200;top:calc(100% + 9px);right:0;min-width:190px;padding:7px;border:1px solid #456487;border-radius:12px;background:#0d1b2e;box-shadow:0 14px 36px #0009}
+.bb-assistant-more-menu[hidden]{display:none}
+#bbAssistantInstallOption{display:flex;align-items:center;gap:9px;width:100%;padding:12px 13px;border:0;border-radius:8px;background:transparent;color:#f5d47c;text-align:left;font-size:14px;font-weight:800;cursor:pointer}
+#bbAssistantInstallOption:hover{background:#1b3654}
+#bbAssistantInstallStatus{padding:7px 10px 4px;color:#b7c9df;font-size:11px;line-height:1.5;max-width:230px}
+
 </style>
 
 </head>
@@ -1148,7 +1159,7 @@ body{background:var(--bg);color:var(--text)}
 <section class="bb-nav-group"><div class="side-label">WORKSPACE</div><button class="nav-button active" data-page="overview">⌂ &nbsp; Overview</button><button class="nav-button" data-page="projects">▦ &nbsp; Projects & Apps</button></section>
 <section class="bb-nav-group"><div class="side-label">BACKEND</div><button class="nav-button" data-page="users">⬡ &nbsp; Authentication</button><button class="nav-button" data-page="database">▤ &nbsp; Database</button><button class="nav-button" data-page="storage">▱ &nbsp; File Storage</button><button class="nav-button" data-page="recovery">⟲ &nbsp; Backup & Recovery</button><button class="nav-button" data-page="apis">⌘ &nbsp; APIs & Credentials</button><button class="nav-button" data-page="api-playground">⌘ &nbsp; API Playground</button></section>
 <section class="bb-nav-group"><div class="side-label">BUILD & AUTOMATE</div><button class="nav-button" data-page="ai">◈ &nbsp; AI Studio</button><button class="nav-button" data-page="ai-guide">⌖ &nbsp; Platform Guide</button><button class="nav-button" data-page="functions">⌘ &nbsp; Functions & Jobs</button><button class="nav-button" data-page="sdk">⌁ &nbsp; SDKs & Docs</button></section>
-<section class="bb-nav-group bb-install-nav-group" aria-label="BalaAI app"><div class="side-label">BALA AI APP</div><button class="nav-button bb-install-nav-button" id="balaAiSidebarInstallButton" type="button"><span aria-hidden="true">⇩</span> &nbsp; Install BalaAI</button><div id="balaAiSidebarInstallStatus" class="bb-install-nav-status" role="status" aria-live="polite"></div></section>
+
 <section class="bb-nav-group"><div class="side-label">OPERATIONS</div><button class="nav-button" data-page="hosting">☁ &nbsp; Hosting & Deployments</button><button class="nav-button" data-page="realtime">◉ &nbsp; Realtime & Events</button><button class="nav-button" data-page="analytics">▥ &nbsp; Analytics</button><button class="nav-button" data-page="observability">◉ &nbsp; Monitoring & Logs</button></section>
 <section class="bb-nav-group"><div class="side-label">ACCOUNT & SECURITY</div><button class="nav-button" data-page="security">⬡ &nbsp; Security Centre</button><button class="nav-button" data-page="settings">⚙ &nbsp; Settings</button></section>
 </nav>
