@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
+  mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, copyFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -91,6 +91,31 @@ test("creates a file snapshot from the exact verified metadata database backup",
     assert.equal(snapshot.fileCount, 1);
     assert.equal((await f.service.verifySnapshot(snapshot.directoryPath)).valid, true);
     assert.deepEqual(readFileSync(join(snapshot.directoryPath, f.storedName)), f.payload);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("rejects a file changed while its backup snapshot is being copied", async () => {
+  const f = fixture();
+  const snapshotId = randomUUID();
+  const mutatingService = new DatabaseFileStorageBackupService({
+    storagePath: f.storagePath,
+    backupDirectory: f.backupDirectory,
+    copyFile(sourcePath, destinationPath) {
+      copyFileSync(sourcePath, destinationPath);
+      writeFileSync(sourcePath, Buffer.alloc(f.payload.length, 0x78));
+    }
+  });
+  const snapshotDirectory = join(f.backupDirectory, "file-contents", snapshotId);
+  try {
+    await assert.rejects(mutatingService.createSnapshot({
+      databaseBackupPath: f.databaseBackupPath,
+      databaseBackupSha256: f.databaseBackupSha256,
+      snapshotId
+    }), /Stored file changed while its snapshot was being created/);
+    assert.equal(existsSync(snapshotDirectory), false,
+      "a failed unstable snapshot must not leave partial backup files");
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }
