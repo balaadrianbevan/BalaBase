@@ -583,3 +583,39 @@ test("streams authenticated AI deltas as server-sent events", async () => {
   assert.match(events, /"type":"done"/);
   assert.equal(res.writableEnded, true);
 });
+
+
+test("streams a safe correlation ID and logs sanitized diagnostics when AI generation fails", async () => {
+  const entries = [];
+  const failingStream = createAiRoutes({
+    allowedOrigin: "https://console.example",
+    logger: { error(value) { entries.push(JSON.parse(value)); } },
+    securityContextAuthenticator: { async authenticateSession() { return Object.freeze({ trusted: true }); } },
+    service: { async generate() {
+      const error = new Error("private upstream credential and prompt details");
+      error.status = 503;
+      error.code = "AI_PROVIDER_HTTP_ERROR";
+      error.requestId = "stream-failure-123";
+      error.upstreamStatus = 429;
+      throw error;
+    } }
+  });
+  const res = response();
+  await failingStream(request("/api/ai/personal/generate", {
+    accept: "text/event-stream",
+    body: { provider: "test-provider", prompt: "private prompt text" }
+  }), res);
+  const events = res.chunks.join("");
+  assert.match(events, /"type":"error"/);
+  assert.match(events, /"requestId":"stream-failure-123"/);
+  assert.match(events, /"code":"AI_PROVIDER_HTTP_ERROR"/);
+  assert.equal(events.includes("private upstream"), false);
+  assert.deepEqual(entries, [{
+    event: "balabase.ai.generation_failed",
+    requestId: "stream-failure-123",
+    code: "AI_PROVIDER_HTTP_ERROR",
+    status: 503,
+    upstreamStatus: 429
+  }]);
+  assert.equal(JSON.stringify(entries).includes("private prompt"), false);
+});
