@@ -363,14 +363,33 @@ test("BalaBase displays a branded startup screen while the authenticated session
  assert.match(html,/Preparing your workspace securely/);
  assert.match(html,/document\.getElementById\("startupScreen"\)\?\.classList\.add\("hidden"\)/);
 });
-test("BalaAI launcher and assistant header use the animated orbital intelligence-core emblem",()=>{
+test("BalaAI launcher and assistant header use the animated living lapis lazuli emblem",()=>{
  assert.match(html,/bb-ai-core-mark/);
- assert.match(html,/@keyframes bbAiOrbit/);
- assert.match(html,/@keyframes bbAiPulse/);
+ assert.match(html,/lapis-body/);
+ assert.match(html,/lapis-gold/);
+ assert.match(html,/@keyframes bbLapisSpark/);
+ assert.match(html,/@keyframes bbLapisPulse/);
+ assert.doesNotMatch(html,/bb-leaf-stem|bbLeafUnfurl|bbAiOrbit|bbAiPulse/);
  assert.match(html,/prefers-reduced-motion:reduce/);
 });
 test("BalaAI send control follows typed input and displays an explicit sending state",()=>{
  assert.match(html,/function updateAssistantSendState\(\)/);
  assert.match(html,/input\.addEventListener\("input",updateAssistantSendState\)/);
  assert.match(html,/send\.textContent=busy\?"Sending…":"Send"/);
+});
+
+test("successful sign-in always renders Overview before dismissing the startup screen",()=>{
+ const show=html.slice(html.indexOf("function showDashboard()"),html.indexOf("function showLogin()"));
+ assert.match(show,/pageContent\.replaceChildren\(\)/);
+ assert.match(show,/currentPage=""/);
+ assert.match(show,/startBackNavigation\(\)/);
+ assert.ok(show.indexOf("startBackNavigation()")<show.indexOf('document.getElementById("startupScreen")?.classList.add("hidden")'));
+});
+test("BalaAI identity uses a faceted living lapis lazuli gemstone with animated gold inclusions",()=>{
+ assert.match(html,/lapis-body/);
+ assert.match(html,/lapis-facet/);
+ assert.match(html,/lapis-vein/);
+ assert.match(html,/lapis-gold/);
+ assert.match(html,/bbLapisPulse/);
+ assert.doesNotMatch(html,/bb-leaf-stem|bbLeafUnfurl|bbAiOrbit|bbAiPulse/);
 });
