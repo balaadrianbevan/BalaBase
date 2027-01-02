@@ -46,6 +46,7 @@ function mapRow(row) {
     throw new PostgresRealtimeEventStoreError("Stored realtime timestamp is invalid.", "CORRUPT_EVENT");
   }
   return Object.freeze({
+    sequence: Number(row.sequence),
     id: row.event_id,
     projectId: row.project_id,
     topic: row.topic,
@@ -84,6 +85,58 @@ export class PostgresRealtimeEventStore {
     this.closed = false;
     this.receivedNotifications = 0;
     this.failedNotifications = 0;
+    this.lastSequence = null;
+    this.deliveryChain = Promise.resolve();
+  }
+
+  enqueueDelivery(task) {
+    this.deliveryChain = this.deliveryChain.then(task).catch(() => { this.failedNotifications++; });
+    return this.deliveryChain;
+  }
+
+  async latestSequence() {
+    const result = await this.pool.query(`SELECT COALESCE(MAX(sequence), 0) AS sequence FROM ${SCHEMA}."realtime_events"`);
+    const sequence = Number(result.rows?.[0]?.sequence ?? 0);
+    if (!Number.isSafeInteger(sequence) || sequence < 0) {
+      throw new PostgresRealtimeEventStoreError("Realtime sequence watermark is invalid.", "INVALID_SEQUENCE");
+    }
+    return sequence;
+  }
+
+  async deliverThrough(targetSequence) {
+    if (!Number.isSafeInteger(targetSequence) || targetSequence < 0) {
+      throw new PostgresRealtimeEventStoreError("Realtime sequence watermark is invalid.", "INVALID_SEQUENCE");
+    }
+    if (this.lastSequence === null) this.lastSequence = 0;
+    while (this.lastSequence < targetSequence) {
+      const result = await this.pool.query(
+        `SELECT sequence, event_id, project_id, topic, event_type, payload_json, created_at
+          FROM ${SCHEMA}."realtime_events"
+          WHERE sequence > $1 AND sequence <= $2
+          ORDER BY sequence ASC LIMIT $3`,
+        [this.lastSequence, targetSequence, 1000]
+      );
+      const rows = result.rows || [];
+      if (rows.length === 0) {
+        // Retention may prune history while this listener is offline.
+        this.lastSequence = targetSequence;
+        break;
+      }
+      for (const row of rows) {
+        const sequence = Number(row.sequence);
+        if (!Number.isSafeInteger(sequence) || sequence <= this.lastSequence) {
+          throw new PostgresRealtimeEventStoreError("Stored realtime sequence is invalid.", "CORRUPT_EVENT");
+        }
+        const event = mapRow(row);
+        validateEvent(event, this.maxPayloadBytes);
+        await this.listener?.(event);
+        this.lastSequence = sequence;
+      }
+    }
+  }
+
+  async catchUp() {
+    await this.deliverThrough(await this.latestSequence());
   }
 
   async ensureReady() {
@@ -127,6 +180,10 @@ export class PostgresRealtimeEventStore {
     if (this.connecting) return this.connecting;
     this.connecting = (async () => {
       const client = await this.pool.connect();
+      if (this.lastSequence === null) {
+        // Establish a baseline before LISTEN; catch-up after LISTEN closes the race.
+        this.lastSequence = await this.latestSequence();
+      }
       if (this.closed) {
         client.release?.();
         return false;
@@ -145,17 +202,16 @@ export class PostgresRealtimeEventStore {
         if (!envelope || envelope.originId === this.instanceId ||
             typeof envelope.eventId !== "string" || !UUID.test(envelope.eventId)) return;
         this.receivedNotifications++;
-        Promise.resolve().then(async () => {
-          // PostgreSQL NOTIFY payloads are limited to roughly 8 KiB. Send only
-          // the UUID and load the validated event from durable shared history.
-          const result = await this.pool.query(`SELECT event_id, project_id, topic, event_type, payload_json, created_at
-            FROM ${SCHEMA}."realtime_events" WHERE event_id = $1`, [envelope.eventId]);
-          const row = result.rows?.[0];
-          if (!row) return; // A retention race is recovered by SSE replay.
-          const event = mapRow(row);
-          validateEvent(event, this.maxPayloadBytes);
-          await this.listener?.(event);
-        }).catch(() => { this.failedNotifications++; });
+        this.enqueueDelivery(async () => {
+          // Resolve notification IDs through the durable sequence so ordered
+          // catch-up also covers events missed between delivered notifications.
+          const result = await this.pool.query(
+            `SELECT sequence FROM ${SCHEMA}."realtime_events" WHERE event_id = $1`,
+            [envelope.eventId]
+          );
+          const sequence = Number(result.rows?.[0]?.sequence);
+          if (Number.isSafeInteger(sequence) && sequence > 0) await this.deliverThrough(sequence);
+        });
       });
       client.on("error", disconnected);
       client.on("end", disconnected);
@@ -169,6 +225,7 @@ export class PostgresRealtimeEventStore {
         this.listenerClient = client;
         this.listenerConnected = true;
         this.reconnectAttempt = 0;
+        this.enqueueDelivery(() => this.catchUp());
         return true;
       } catch (error) {
         client.release?.();
