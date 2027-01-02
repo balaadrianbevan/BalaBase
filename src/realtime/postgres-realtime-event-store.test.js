@@ -6,6 +6,10 @@ import { PostgresRealtimeEventStore } from "./postgres-realtime-event-store.js";
 class FakePool {
   constructor() { this.rows = []; this.clients = []; this.sequence = 0; this.ended = false; }
   async query(sql, values = []) {
+    if (sql.includes("WHERE event_id = $1")) {
+      const row = this.rows.find(item => item.event_id === values[0]);
+      return { rows: row ? [row] : [] };
+    }
     if (sql.includes("SELECT sequence")) {
       const row = this.rows.find(item => item.event_id === values[0] &&
         item.project_id === values[1] && item.topic === values[2]);
