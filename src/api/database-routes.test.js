@@ -172,7 +172,8 @@ function createHandler(options = {}) {
     database,
     securityContextAuthenticator,
     projectAuthorization,
-    apiKeys: options.apiKeys
+    apiKeys: options.apiKeys,
+    dataContractStore: options.dataContractStore
   });
 }
 
@@ -388,6 +389,50 @@ async function runTests() {
     assert.equal(response.body.record.data.name, "Bala");
   });
 
+  await test("Reject record create when selected data contract validation fails", async () => {
+    let databaseCalled = false;
+    const contract = { id: "contract-1", projectId: "project-1", status: "active", schema: { type: "object", required: ["email"], properties: { email: { type: "string", minLength: 5 } }, additionalProperties: false } };
+    const contractHandler = createHandler({
+      database: createMockDatabase({ async createRecord() { databaseCalled = true; return {}; } }),
+      dataContractStore: { getContract(projectId, contractId) { return projectId === "project-1" && contractId === "contract-1" ? contract : null; } }
+    });
+    const response = await send(contractHandler, createRequest("/api/database/projects/project-1/collections/collection-1/records?contractId=contract-1", "POST", { email: "x" }));
+    assert.equal(response.statusCode, 422);
+    assert.equal(response.body.code, "DATA_CONTRACT_VALIDATION_FAILED");
+    assert.equal(databaseCalled, false);
+  });
+
+  await test("Accept record create when selected project data contract is satisfied", async () => {
+    const contract = { id: "contract-1", projectId: "project-1", status: "active", schema: { type: "object", required: ["email"], properties: { email: { type: "string" } }, additionalProperties: false } };
+    const contractHandler = createHandler({
+      dataContractStore: { getContract(projectId, contractId) { return projectId === "project-1" && contractId === "contract-1" ? contract : null; } }
+    });
+    const response = await send(contractHandler, createRequest("/api/database/projects/project-1/collections/collection-1/records?contractId=contract-1", "POST", { email: "person@example.test" }));
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.body.record.data.email, "person@example.test");
+  });
+
+  await test("Reject a data contract belonging to another project", async () => {
+    const contractHandler = createHandler({ dataContractStore: { getContract() { return null; } } });
+    const response = await send(contractHandler, createRequest("/api/database/projects/project-1/collections/collection-1/records?contractId=foreign-contract", "POST", { email: "person@example.test" }));
+    assert.equal(response.statusCode, 404);
+    assert.equal(response.body.code, "CONTRACT_NOT_FOUND");
+  });
+
+  await test("Reject record update when selected data contract is archived", async () => {
+    const contractHandler = createHandler({ dataContractStore: { getContract() { return { status: "archived", schema: { type: "object" } }; } } });
+    const response = await send(contractHandler, createRequest("/api/database/projects/project-1/collections/collection-1/records/record-1?contractId=contract-1", "PATCH", { name: "Updated Bala" }));
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.body.code, "CONTRACT_ARCHIVED");
+  });
+  await test("Reject malformed data contract identifiers before registry lookup", async () => {
+    let lookupCalled = false;
+    const contractHandler = createHandler({ dataContractStore: { getContract() { lookupCalled = true; return null; } } });
+    const response = await send(contractHandler, createRequest("/api/database/projects/project-1/collections/collection-1/records?contractId=bad%2Fid", "POST", { name: "x" }));
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_IDENTIFIER");
+    assert.equal(lookupCalled, false);
+  });
   await test("Get record", async () => {
     const response = await send(
       handler,

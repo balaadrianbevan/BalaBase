@@ -311,6 +311,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "contractId",
+            "in": "query",
+            "required": false,
+            "description": "Optional project-scoped data contract. When supplied, the write is rejected unless the record satisfies the active contract.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
           }
         ],
         "requestBody": {
@@ -327,6 +337,18 @@
         "responses": {
           "201": {
             "description": "Record created"
+          },
+          "404": {
+            "description": "Selected data contract does not exist in this project"
+          },
+          "409": {
+            "description": "Selected data contract is archived"
+          },
+          "422": {
+            "description": "Record data does not satisfy the selected data contract"
+          },
+          "503": {
+            "description": "Data contract enforcement is unavailable"
           }
         },
         "x-required-scope": "database:write"
@@ -413,6 +435,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "contractId",
+            "in": "query",
+            "required": false,
+            "description": "Optional project-scoped data contract. When supplied, the write is rejected unless the record satisfies the active contract.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
           }
         ],
         "requestBody": {
@@ -429,6 +461,18 @@
         "responses": {
           "200": {
             "description": "Record updated"
+          },
+          "404": {
+            "description": "Selected data contract does not exist in this project"
+          },
+          "409": {
+            "description": "Selected data contract is archived"
+          },
+          "422": {
+            "description": "Record data does not satisfy the selected data contract"
+          },
+          "503": {
+            "description": "Data contract enforcement is unavailable"
           }
         },
         "x-required-scope": "database:write"
@@ -1673,6 +1717,11 @@
                     "data": {
                       "type": "object",
                       "additionalProperties": true
+                    },
+                    "contractId": {
+                      "type": "string",
+                      "maxLength": 128,
+                      "description": "Optional project-scoped active data contract required for this write."
                     }
                   }
                 },
@@ -1698,6 +1747,11 @@
                     "data": {
                       "type": "object",
                       "additionalProperties": true
+                    },
+                    "contractId": {
+                      "type": "string",
+                      "maxLength": 128,
+                      "description": "Optional project-scoped active data contract required for this write."
                     }
                   }
                 },

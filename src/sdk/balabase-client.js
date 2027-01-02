@@ -67,15 +67,15 @@ export class BalaBaseClient {
       listRecords: (projectId, collectionId) => this.request(
         `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records`
       ),
-      createRecord: (projectId, collectionId, body) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records`,
+      createRecord: (projectId, collectionId, body, options = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records${options.contractId ? `?contractId=${encode(options.contractId, "Data contract ID")}` : ""}`,
         { method: "POST", body }
       ),
       getRecord: (projectId, collectionId, recordId) => this.request(
         `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`
       ),
-      updateRecord: (projectId, collectionId, recordId, body) => this.request(
-        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}`,
+      updateRecord: (projectId, collectionId, recordId, body, options = {}) => this.request(
+        `/api/database/projects/${encode(projectId, "Project ID")}/collections/${encode(collectionId, "Collection ID")}/records/${encode(recordId, "Record ID")}${options.contractId ? `?contractId=${encode(options.contractId, "Data contract ID")}` : ""}`,
         { method: "PATCH", body }
       ),
       deleteRecord: (projectId, collectionId, recordId) => this.request(

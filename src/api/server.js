@@ -549,7 +549,8 @@ const databaseHandler =
     database,
     securityContextAuthenticator,
     projectAuthorization,
-    apiKeys: authenticationSystem.apiKeys
+    apiKeys: authenticationSystem.apiKeys,
+    dataContractStore
   });
 
 // FILE STORAGE API
