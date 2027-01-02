@@ -463,3 +463,31 @@ test("BALA AI builder carries the selected project into BalaAI Studio",()=>{
  assert.match(html,/Open BalaAI Studio/);
  assert.match(html,/View Hosting & Deployments/);
 });
+
+
+test("BalaAI call mode is a focused full-screen voice surface with no colliding chat controls",()=>{
+ assert.match(html,/id="bbAssistantCallStage"/);
+ assert.match(html,/id="bbAssistantCallState"/);
+ assert.match(html,/id="bbAssistantCallTranscript"/);
+ assert.match(html,/id="bbAssistantHangup"/);
+ assert.match(html,/\.bb-assistant-panel\.is-calling \.bb-assistant-thread/);
+ assert.match(html,/\.bb-assistant-panel\.is-calling \.bb-assistant-composer/);
+ assert.match(html,/@media\(max-width:760px\)\{\.bb-assistant-panel/);
+});
+test("BalaAI voice dictation renders interim speech while listening and retains final transcript",()=>{
+ assert.match(html,/recognition\.interimResults=true/);
+ assert.match(html,/recognition\.continuous=true/);
+ assert.match(html,/callFinalTranscript\+=part/);
+ assert.match(html,/callTranscript\.textContent=visible/);
+ assert.match(html,/Live voice typing is not supported/);
+ assert.match(html,/Voice captured\. Review your message and press Send/);
+});
+test("Overview adds responsive, real workspace shortcuts without fabricated usage metrics",()=>{
+ assert.match(html,/bb-overview-spotlight/);
+ assert.match(html,/data-home-page="projects"/);
+ assert.match(html,/data-home-page="database"/);
+ assert.match(html,/data-open-assistant/);
+ assert.match(html,/data-home-page="storage"/);
+ assert.match(html,/@media\(max-width:980px\)\{\.bb-overview-spotlight/);
+ assert.match(html,/@media\(max-width:520px\)\{\.bb-overview-spotlight/);
+});
