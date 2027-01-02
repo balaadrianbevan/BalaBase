@@ -7,8 +7,12 @@ class FakePool {
   constructor() { this.rows = []; this.clients = []; this.sequence = 0; this.ended = false; }
   async query(sql, values = []) {
     if (sql.includes("WHERE event_id = $1")) {
+      // The notification lookup supplies only the event ID, while replay
+      // cursor validation supplies event ID + project + topic. Model both
+      // query contracts so the fake does not hide cross-project cursor bugs.
       const row = this.rows.find(item => item.event_id === values[0] &&
-        item.project_id === values[1] && item.topic === values[2]);
+        (values.length < 2 || item.project_id === values[1]) &&
+        (values.length < 3 || item.topic === values[2]));
       return { rows: row ? [row] : [] };
     }
     if (sql.includes("SELECT sequence")) {
