@@ -34,7 +34,7 @@ export class AiToolAuditStore {
   }
 
   record({ event, tool, userId, projectId, risk } = {}) {
-    if (!["started","succeeded","failed"].includes(event) ||
+    if (!["started","completed","failed"].includes(event) ||
         typeof tool !== "string" || !/^[a-z][a-z0-9._-]{0,79}$/.test(tool) ||
         typeof userId !== "string" || !userId.trim() ||
         typeof projectId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(projectId) ||
