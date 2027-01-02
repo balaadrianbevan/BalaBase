@@ -53,8 +53,8 @@ function createHandler(contractStore) {
 
 test("lists contract revisions using project read permission", async () => {
   const expected = [
-    { version: 1, changedBy: "u1", createdAt: 1000 },
-    { version: 2, changedBy: "u2", createdAt: 2000 }
+    { version: 1, schema: { type: "object", properties: { name: { type: "string" } } }, changedBy: "u1", createdAt: 1000 },
+    { version: 2, schema: { type: "object", properties: { email: { type: "string" } } }, changedBy: "u2", createdAt: 2000 }
   ];
   const { handler, authorizationCalls } = createHandler({
     listContracts() { return []; },
