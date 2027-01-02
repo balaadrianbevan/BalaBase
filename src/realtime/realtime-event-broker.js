@@ -167,10 +167,24 @@ export class RealtimeEventBroker {
 
   async publishAsync({ projectId, topic, type = "message", payload } = {}) {
     this.assertOpen();
+    this.validateKey(projectId, topic);
+    if (typeof type !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(type) ||
+        type.length > this.maxEventTypeLength) {
+      throw new RealtimeBrokerError("Realtime event type is invalid.", "INVALID_EVENT_TYPE");
+    }
     if (!this.sharedEventStore) return this.publish({ projectId, topic, type, payload });
+    let encoded;
+    try { encoded = JSON.stringify(payload === undefined ? null : payload); }
+    catch { throw new RealtimeBrokerError("Realtime payload must be JSON serializable.", "INVALID_EVENT_PAYLOAD"); }
+    if (typeof encoded !== "string") {
+      throw new RealtimeBrokerError("Realtime payload must be a JSON value.", "INVALID_EVENT_PAYLOAD");
+    }
+    if (Buffer.byteLength(encoded, "utf8") > this.maxPayloadBytes) {
+      throw new RealtimeBrokerError("Realtime payload exceeds the configured limit.", "EVENT_TOO_LARGE");
+    }
     const event = Object.freeze({
       id: randomUUID(), projectId, topic, type,
-      payload: freezeJson(JSON.parse(JSON.stringify(payload === undefined ? null : payload))),
+      payload: freezeJson(JSON.parse(encoded)),
       createdAt: Date.now()
     });
     await this.sharedEventStore.publish(event);
