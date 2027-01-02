@@ -1072,6 +1072,55 @@ body{background:var(--bg);color:var(--text)}
 .bb-chat-message{max-width:min(88%,760px);padding:14px 16px;border-radius:17px;position:relative;border:1px solid transparent;box-shadow:0 5px 18px #0002}.bb-chat-message.user{align-self:flex-end;margin-left:auto;background:linear-gradient(145deg,#173d60,#102a46);border-color:#4c91c4;border-bottom-right-radius:5px}.bb-chat-message.assistant{align-self:flex-start;margin-right:auto;background:linear-gradient(145deg,#202c42,#151f31);border-color:#b58b3e66;border-bottom-left-radius:5px}.bb-chat-message.user .bb-chat-message-label{color:#9dd7ff}.bb-chat-message.assistant .bb-chat-message-label{color:#f0ca78}.bb-chat-message-label{font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;margin-bottom:7px;display:flex;align-items:center;gap:7px}.bb-chat-message.user .bb-chat-avatar{background:#24628d;color:#e5f5ff}.bb-chat-message.assistant .bb-chat-avatar{background:radial-gradient(circle at 30% 20%,#e4c77f,#315d91 54%,#10213c);color:#fff}.bb-chat-message-content{line-height:1.65;overflow-wrap:anywhere}.bb-chat-message.user .bb-chat-message-content{color:#f1f8ff}.bb-chat-message.assistant .bb-chat-message-content{color:#edf1f8}
 @media(max-width:600px){.bb-chat-message{max-width:94%;padding:12px 13px}}
 </style>
+
+<style id="balaai-chat-clarity">
+/* Make the speaker identity unmistakable and improve reading comfort. */
+#bbAssistantPanel .bb-assistant-bubble{
+  display:block;max-width:min(88%,760px);padding:14px 17px;
+  font-size:17px;line-height:1.75;letter-spacing:.005em;
+  border-radius:16px;box-shadow:0 5px 18px #020a1880;
+}
+#bbAssistantPanel .bb-assistant-bubble.user{
+  align-self:flex-end;margin-left:auto;margin-right:2px;
+  color:#f7fbff;background:linear-gradient(145deg,#1c5790,#15385f);
+  border:1px solid #5798d5;border-radius:16px 16px 4px 16px;
+}
+#bbAssistantPanel .bb-assistant-bubble.user::before{
+  content:"YOU";display:block;margin-bottom:5px;color:#b9ddff;
+  font-size:11px;font-weight:850;letter-spacing:1.5px;
+}
+#bbAssistantPanel .bb-assistant-bubble.assistant{
+  align-self:flex-start;margin-right:auto;margin-left:2px;
+  color:#f2f5fb;background:linear-gradient(145deg,#182941,#101d30);
+  border:1px solid #53617a;border-left:3px solid #d4ad60;
+  border-radius:16px 16px 16px 4px;
+}
+#bbAssistantPanel .bb-assistant-bubble.assistant::before{
+  content:"BALA AI";display:block;margin-bottom:5px;color:#f0ce83;
+  font-size:11px;font-weight:850;letter-spacing:1.5px;
+}
+#bbAssistantPanel .bb-assistant-bubble.error{border-color:#b87d52}
+#bbAssistantPanel .bb-assistant-speak{font-size:13px;padding:7px 11px}
+.balaai-chat-install-mount{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 16px;background:#0b1b30;border-bottom:1px solid #29415d;
+}
+#balaAiChatInstallButton{
+  border:1px solid #d5ad5c;border-radius:10px;
+  background:linear-gradient(135deg,#183b5f,#10243b);
+  color:#ffe2a0;padding:10px 15px;font-size:15px;
+  font-weight:800;min-height:42px;box-shadow:0 4px 14px #020a1855;
+}
+#balaAiChatInstallButton:focus-visible{outline:2px solid #9bcfff;outline-offset:3px}
+#balaAiChatInstallStatus{font-size:13px;color:#b9cce3;line-height:1.5}
+@media(max-width:600px){
+  #bbAssistantPanel .bb-assistant-bubble{max-width:94%;padding:13px 15px;font-size:17px;line-height:1.75}
+  .balaai-chat-install-mount{padding:10px 13px}
+  #balaAiChatInstallButton{font-size:15px;min-height:44px}
+  #balaAiChatInstallStatus{font-size:13px}
+}
+</style>
+
 </head>
 <body>
 <div id="startupScreen" role="status" aria-live="polite"><div class="bb-startup-card"><svg class="bb-startup-mark bb-ai-core-mark" viewBox="0 0 64 72" aria-hidden="true"><path class="lapis-body" d="M32 3 61 35 32 69 3 35Z"/><path class="lapis-facet" d="M32 3 20 29 3 35 17 16Z M32 3 45 29 61 35 47 15Z"/><path class="lapis-mid" d="M20 29 32 39 3 35Z M45 29 32 39 61 35Z"/><path class="lapis-deep" d="M3 35 32 39 32 69Z M32 39 61 35 32 69Z"/><path class="lapis-facet-bright" d="M32 3 27 30 20 29Z M32 3 38 30 45 29Z"/><path class="lapis-vein" d="M32 4 20 29 3 35 M32 4 45 29 61 35 M4 35 32 39 60 35 M4 36 32 69 60 36"/><path class="lapis-inner-glow" d="M25 18 39 18 47 34 32 39 17 34Z"/><path class="lapis-glint" d="M21 13 30 7 26 22Z"/><path class="lapis-glint" d="M40 13 48 20 42 22Z"/><path class="lapis-gold" d="M31 11 33 8 35 12 32 15Z"/><path class="lapis-gold" d="M13 32 16 29 18 34 14 36Z"/><path class="lapis-gold" d="M46 32 49 29 51 34 47 36Z"/><path class="lapis-gold" d="M31 56 33 53 35 57 32 60Z"/></svg><div class="bb-startup-title">BALABASE</div><div class="bb-startup-subtitle">Preparing your workspace securely…</div><div class="bb-startup-track"></div></div></div>

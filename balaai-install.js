@@ -27,18 +27,16 @@
   });
  }
  function addInstallControl(){
-  if(standalone){
-   const header=document.querySelector("#bbAssistantPanel .bb-assistant-head");
-   if(header&&!document.getElementById("balaAiStandaloneInstallMount")){
-    const mount=document.createElement("div");mount.id="balaAiStandaloneInstallMount";
-    mount.style.cssText="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 20px;background:#0b1b30;border-bottom:1px solid #29415d";
-    header.insertAdjacentElement("afterend",mount);
-    attachInstallControl(mount,"balaAiStandaloneInstallButton","balaAiStandaloneInstallStatus",true);
-    const button=document.getElementById("balaAiStandaloneInstallButton");
-    if(button)button.style.cssText="border:1px solid #c99e4a;border-radius:9px;background:#10243b;color:#f8d77d;padding:8px 13px;font-weight:700";
-    const status=document.getElementById("balaAiStandaloneInstallStatus");
-    if(status)status.style.cssText="font-size:12px;color:#a9bdd8;line-height:1.4";
-   }
+  // The assistant header uses .bb-assistant-panel-head (not .bb-assistant-head).
+  // Keep the install action visible whenever the chat panel is open, both in
+  // the embedded dashboard and in the standalone BalaAI app.
+  const chatHeader=document.querySelector("#bbAssistantPanel .bb-assistant-panel-head");
+  if(chatHeader&&!document.getElementById("balaAiChatInstallMount")){
+   const mount=document.createElement("div");
+   mount.id="balaAiChatInstallMount";
+   mount.className="balaai-chat-install-mount";
+   chatHeader.insertAdjacentElement("afterend",mount);
+   attachInstallControl(mount,"balaAiChatInstallButton","balaAiChatInstallStatus",true);
   }
   const card=document.querySelector("#loginScreen .login-card");
   if(card&&!document.getElementById("balaAiInstallButton")){

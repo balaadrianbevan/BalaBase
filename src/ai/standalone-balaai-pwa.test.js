@@ -61,4 +61,12 @@ test("dashboard has a persistent BalaAI install action and distinct chat sender 
  assert.match(html,/role==="assistant"\?"assistant":"user"/);
  assert.match(html,/Your message/);
  assert.match(html,/BalaAI message/);
+ assert.match(html,/id="balaai-chat-clarity"/);
+ assert.match(html,/#bbAssistantPanel \.bb-assistant-bubble\.user/);
+ assert.match(html,/#bbAssistantPanel \.bb-assistant-bubble\.assistant/);
+ assert.match(html,/content:"YOU"/);
+ assert.match(html,/content:"BALA AI"/);
+ assert.match(installer,/#bbAssistantPanel \.bb-assistant-panel-head/);
+ assert.match(installer,/balaAiChatInstallButton/);
+ assert.match(installer,/balaAiChatInstallStatus/);
 });
