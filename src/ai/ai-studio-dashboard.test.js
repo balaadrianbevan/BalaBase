@@ -35,6 +35,17 @@ test("BalaAI chat provides local conversation history and controls", () => {
   assert.match(html, /saved in this browser on this device/);
 });
 
+test("BalaAI chat exports the active conversation as a local JSON file", () => {
+  assert.match(html, /id="bbExportChat"/);
+  assert.match(html, /balabase-balaai-conversation/);
+  assert.match(html, /new Blob\(\[JSON\.stringify\(payload,null,2\)\]/);
+  assert.match(html, /link\.download="balaai-"/);
+  assert.match(html, /URL\.createObjectURL\(blob\)/);
+  assert.match(html, /URL\.revokeObjectURL\(url\)/);
+  assert.match(html, /updateExportState\(\)/);
+  assert.match(html, /Conversation exported as a JSON file on this device/);
+});
+
 test("BalaAI chat safely renders message text and keeps provider credentials server-side", () => {
   assert.match(html, /content\.textContent=text/);
   assert.match(html, /Provider credentials remain server-side/);
