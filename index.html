@@ -94,6 +94,32 @@ html.balaai-standalone #loginScreen .login-card:after{content:"BALA AI · STANDA
 .bb-call-interrupt{padding:12px 20px;border:1px solid #79b6e6;border-radius:999px;background:linear-gradient(135deg,#315f89,#173653);color:#eff9ff;font-weight:750}
 .bb-call-end{padding:12px 24px}
 .bb-call-bars i{background:linear-gradient(180deg,#fff0bf,#b9dfff 55%,#4d8fbd)}
+
+/* BalaAI readability: larger text with comfortable mobile scaling. */
+.bb-assistant-panel{font-size:16px}
+.bb-assistant-panel-head strong{font-size:19px}
+.bb-assistant-panel-head small{font-size:14px}
+.bb-assistant-context,.bb-assistant-status{font-size:14px}
+.bb-assistant-thread{font-size:16px}
+.bb-assistant-thread .bb-message-content,.bb-assistant-thread .bb-chat-message-content{font-size:16px;line-height:1.75}
+.bb-assistant-thread .bb-message-label,.bb-assistant-thread .bb-chat-message-label{font-size:13px}
+.bb-assistant-composer textarea{font-size:17px;line-height:1.55}
+.bb-assistant-composer button,.bb-assistant-head-actions button{font-size:15px}
+.bb-call-state{font-size:30px;line-height:1.2}
+.bb-call-hint{font-size:17px;line-height:1.65}
+.bb-call-transcript{font-size:19px;line-height:1.65}
+.bb-call-controls button{font-size:18px}
+.bb-call-bars{transform:scale(1.12)}
+@media(max-width:600px){
+ .bb-assistant-panel{font-size:17px}
+ .bb-assistant-thread .bb-message-content,.bb-assistant-thread .bb-chat-message-content{font-size:17px}
+ .bb-assistant-composer textarea{font-size:18px}
+ .bb-call-state{font-size:32px}
+ .bb-call-hint{font-size:18px}
+ .bb-call-transcript{font-size:20px}
+ .bb-call-controls button{font-size:19px}
+}
+
 </style>
 <title>BalaBase | Developer Platform</title>
 <script>
