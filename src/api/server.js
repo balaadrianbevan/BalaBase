@@ -93,6 +93,7 @@ import {
 } from "./file-storage-routes.js";
 import { RealtimeEventBroker } from "../realtime/realtime-event-broker.js";
 import { SQLiteRealtimeEventStore } from "../realtime/sqlite-realtime-event-store.js";
+import { PostgresRealtimeEventStore } from "../realtime/postgres-realtime-event-store.js";
 import { RealtimeAuthorizationPolicy } from "../realtime/realtime-authorization-policy.js";
 import { createRealtimeRoutes } from "./realtime-routes.js";
 import { AiProviderRegistry } from "../ai/ai-provider-registry.js";
@@ -561,7 +562,24 @@ const protectedFileStorageHandler =
 // Durable per-instance history supports SSE reconnect replay. Fan-out remains
 // single-instance until a shared multi-host adapter is configured.
 const realtimeEventStore = new SQLiteRealtimeEventStore(REALTIME_EVENTS_DATABASE_PATH);
-const realtimeBroker = new RealtimeEventBroker({ eventStore: realtimeEventStore });
+const sharedRealtimeEnabled = process.env.BALABASE_REALTIME_SHARED_POSTGRES === "true";
+if (sharedRealtimeEnabled && !authDatabasePool) {
+  throw new Error("BALABASE_AUTH_DATABASE_URL is required when shared PostgreSQL realtime is enabled.");
+}
+const sharedRealtimeEventStore = sharedRealtimeEnabled
+  ? new PostgresRealtimeEventStore({
+      pool: authDatabasePool,
+      retentionLimit: Number(process.env.BALABASE_REALTIME_RETENTION_LIMIT || 100000),
+      maxPayloadBytes: 64 * 1024
+    })
+  : null;
+const realtimeBroker = new RealtimeEventBroker({
+  eventStore: realtimeEventStore,
+  sharedEventStore: sharedRealtimeEventStore
+});
+if (sharedRealtimeEventStore) {
+  await sharedRealtimeEventStore.start(event => realtimeBroker.receiveSharedEvent(event));
+}
 const realtimeAuthorizationPolicy = new RealtimeAuthorizationPolicy(projectAuthorization);
 const realtimeHandler = createRealtimeRoutes({
   broker: realtimeBroker,
@@ -752,7 +770,7 @@ const functionJobWorker = new SQLiteFunctionJobWorker({
   queue: functionJobQueue,
   handlers: platformFunctionHandlers,
   workerId: `balabase-${process.env.RENDER_INSTANCE_ID || process.pid}`,
-  onJobEvent: job => realtimeBroker.publish({
+  onJobEvent: async job => realtimeBroker.publishAsync({
     projectId: job.projectId,
     topic: "functions",
     type: "function.job.updated",
@@ -1408,6 +1426,10 @@ async function shutdown(signal) {
         "Realtime event store",
         () => realtimeEventStore.close()
       ],
+      [
+        "Shared PostgreSQL realtime listener",
+        () => sharedRealtimeEventStore?.close()
+      ],
 
       [
         "AI usage store",
@@ -1605,7 +1627,9 @@ server.listen(PORT, HOST, () => {
   console.log("Project API: Active");
   console.log("Database API: Active");
   console.log("File storage API: Active");
-  console.log("Realtime API: Active (single-instance SSE)");
+  console.log(sharedRealtimeEventStore
+    ? "Realtime API: Active (PostgreSQL shared fan-out + SSE)"
+    : "Realtime API: Active (single-instance SSE; shared fan-out disabled)");
   console.log(
     `AI API: Active (providers enabled: ${aiProviderRegistry.list().filter(provider => provider.enabled).length})`
   );
