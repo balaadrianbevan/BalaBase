@@ -975,6 +975,25 @@ async function loadCurrentUser(){const result=await apiRequest("/api/auth/me");i
 function formatDate(value){if(!value)return "Not available";const date=new Date(value);if(Number.isNaN(date.getTime()))return "Not available";return date.toLocaleDateString("en-UG",{year:"numeric",month:"long",day:"numeric"})}
 function escapeHTML(value){return String(value??"").replace(/[&<>"']/g,character=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[character])}
 const modules={projects:{icon:"▦",title:"Projects & Applications",description:"Create and organize your applications."},users:{icon:"♙",title:"Authentication",description:"Manage BalaBase accounts and access permissions."},database:{icon:"▤",title:"Database Engine",description:"Manage collections and records using BalaBase database services."},storage:{icon:"▣",title:"Object & File Storage",description:"Upload, download and organize files."},realtime:{icon:"↔",title:"Realtime & Events",description:"Publish and receive project-scoped events."},apis:{icon:"⌘",title:"APIs & Credentials",description:"Manage project API keys, permissions and request usage."},"api-playground":{icon:"⌘",title:"API Playground",description:"Build and run authenticated project-scoped database API requests."},ai:{icon:"✧",title:"BalaAI Studio",description:"Build AI applications using connected models."},"ai-guide":{icon:"⌖",title:"Platform Guide",description:"A structured map of BalaBase workspaces and developer workflows."},hosting:{icon:"◎",title:"Hosting & Deployments",description:"Deploy websites and applications."},analytics:{icon:"▥",title:"Analytics",description:"Monitor application usage and performance."},recovery:{icon:"⟲",title:"Backup & Recovery",description:"Explore backup integrity, restore readiness and disaster recovery."},functions:{icon:"⌘",title:"Functions & Jobs",description:"Explore asynchronous jobs and backend automation."},sdk:{icon:"⌁",title:"SDKs & Documentation",description:"Explore BalaBase API contracts and client integration."},observability:{icon:"◉",title:"Monitoring & Logs",description:"Explore service health, request metrics and operational visibility."},security:{icon:"⬡",title:"Security Centre",description:"Review identity, project permissions, API scopes and security controls."},settings:{icon:"⚙",title:"Settings",description:"Configure your account and developer preferences."}};
+function renderModule(page){
+ const module=modules[page];
+ if(!module){
+  pageContent.innerHTML='<section class="panel-message" role="status"><h1 class="welcome">Workspace unavailable</h1><p>This workspace is not registered in the current dashboard build.</p><button class="secondary" type="button" data-module-home>Return to Overview</button></section>';
+  pageContent.querySelector("[data-module-home]")?.addEventListener("click",()=>openPage("overview"));
+  return;
+ }
+ const user=currentUser||{};
+ const identity=escapeHTML(user.email||user.phone||"Not available");
+ const accountId=escapeHTML(user.id||user.userId||"Not available");
+ if(page==="users"){
+  pageContent.innerHTML='<h1 class="welcome">Authentication</h1><div class="subtext">Your BalaBase identity, signed-in session and account security.</div><section class="panel-message" style="max-width:1000px"><h2>Signed-in account</h2><div class="account-row"><span>Account identity</span><span>'+identity+'</span></div><div class="account-row"><span>Account ID</span><span>'+accountId+'</span></div><div class="account-row"><span>Session</span><span class="status">Authenticated on this device</span></div><div class="account-row"><span>Session handling</span><span>Secure HttpOnly session cookie</span></div><p>Your account is managed by BalaBase Authentication. This workspace does not expose other users’ private account details.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button class="primary" type="button" data-auth-settings>Account settings</button><button class="secondary" type="button" data-auth-security>Security Centre</button></div></section>';
+  pageContent.querySelector("[data-auth-settings]")?.addEventListener("click",()=>openPage("settings"));
+  pageContent.querySelector("[data-auth-security]")?.addEventListener("click",()=>openPage("security"));
+  return;
+ }
+ pageContent.innerHTML='<h1 class="welcome">'+escapeHTML(module.title)+'</h1><div class="subtext">'+escapeHTML(module.description)+'</div><section class="panel-message" style="max-width:1000px"><h2>'+escapeHTML(module.title)+' workspace</h2><p>This workspace is part of the BalaBase platform. Its full management controls are not yet exposed in this dashboard.</p><p>We will show verified capabilities here as they become available; no simulated status or unimplemented controls are presented as operational.</p><button class="secondary" type="button" data-module-home>Return to Overview</button></section>';
+ pageContent.querySelector("[data-module-home]")?.addEventListener("click",()=>openPage("overview"));
+}
 function renderOverview(){
  const user=currentUser||{};
  const cards=[
