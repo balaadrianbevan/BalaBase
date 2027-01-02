@@ -99,6 +99,8 @@ function validateSchema(schema, depth = 0, ancestors = new Set()) {
   ancestors.delete(schema);
 }
 
+export function assertJsonDataContractSchema(schema) { validateSchema(schema); return true; }
+
 function matchesType(value, type) {
   switch (type) {
     case "null": return value === null;
