@@ -1558,6 +1558,7 @@ function getRuntimeProviderInventory(databaseBackupStatus = null, databaseBackup
     persistentStorageAssessment,
     realtimeBroker,
     realtimeEventStore,
+    sharedRealtimeEventStore,
     aiProviderRegistry,
     functionJobQueue,
     functionJobWorker,

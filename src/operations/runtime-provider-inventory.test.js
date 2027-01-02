@@ -203,3 +203,30 @@ test("reports PostgreSQL shared realtime fan-out only when it is configured", ()
   assert.equal(local.realtime.multiInstance, false);
   assert.equal(local.realtime.transport, "server-sent-events");
 });
+
+test("reports the authoritative shared realtime store and sanitized listener recovery state", () => {
+  class SQLiteRealtimeEventStore {}
+  class PostgresRealtimeEventStore {}
+  const inventory = buildRuntimeProviderInventory({
+    realtimeBroker: { getStats: () => ({
+      multiInstance: false, durableReplayEnabled: true,
+      publishedEvents: 1, deliveredEvents: 0, failedDeliveries: 0, subscribers: 0
+    }) },
+    realtimeEventStore: new SQLiteRealtimeEventStore(),
+    sharedRealtimeEventStore: Object.assign(new PostgresRealtimeEventStore(), {
+      getStats: () => ({
+        shared: true, listening: false, retentionLimit: 5000,
+        reconnectAttempts: 3, reconnectScheduled: true,
+        receivedNotifications: 4, failedNotifications: 1,
+        connectionString: "must-not-leak"
+      })
+    })
+  });
+  assert.equal(inventory.realtime.eventStore, "PostgresRealtimeEventStore");
+  assert.equal(inventory.realtime.localEventStore, "SQLiteRealtimeEventStore");
+  assert.equal(inventory.realtime.retentionLimit, 5000);
+  assert.equal(inventory.realtime.listenerReconnectAttempts, 3);
+  assert.equal(inventory.realtime.listenerReconnectScheduled, true);
+  assert.equal(inventory.realtime.multiInstance, false);
+  assert.equal(JSON.stringify(inventory.realtime).includes("must-not-leak"), false);
+});

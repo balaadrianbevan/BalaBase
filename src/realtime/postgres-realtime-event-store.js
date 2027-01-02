@@ -56,19 +56,27 @@ function mapRow(row) {
 }
 
 export class PostgresRealtimeEventStore {
-  constructor({ pool, retentionLimit = 100000, maxPayloadBytes = 64 * 1024, instanceId = randomUUID() } = {}) {
+  constructor({ pool, retentionLimit = 100000, maxPayloadBytes = 64 * 1024, instanceId = randomUUID(),
+    reconnectDelayMs = 500, reconnectMaxDelayMs = 30000 } = {}) {
     if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
       throw new TypeError("A shared PostgreSQL pool is required.");
     }
     if (!Number.isSafeInteger(retentionLimit) || retentionLimit < 100 || retentionLimit > 1000000 ||
         !Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes < 1 || maxPayloadBytes > 1024 * 1024 ||
-        typeof instanceId !== "string" || !UUID.test(instanceId)) {
+        typeof instanceId !== "string" || !UUID.test(instanceId) ||
+        !Number.isSafeInteger(reconnectDelayMs) || reconnectDelayMs < 1 || reconnectDelayMs > 60000 ||
+        !Number.isSafeInteger(reconnectMaxDelayMs) || reconnectMaxDelayMs < reconnectDelayMs || reconnectMaxDelayMs > 300000) {
       throw new TypeError("PostgreSQL realtime store limits or instance identity are invalid.");
     }
     this.pool = pool;
     this.retentionLimit = retentionLimit;
     this.maxPayloadBytes = maxPayloadBytes;
     this.instanceId = instanceId;
+    this.reconnectDelayMs = reconnectDelayMs;
+    this.reconnectMaxDelayMs = reconnectMaxDelayMs;
+    this.reconnectAttempt = 0;
+    this.reconnectTimer = null;
+    this.connecting = null;
     this.listenerClient = null;
     this.listenerConnected = false;
     this.listener = null;
@@ -109,8 +117,26 @@ export class PostgresRealtimeEventStore {
     if (typeof onEvent !== "function") throw new TypeError("A shared realtime event listener is required.");
     await this.ensureReady();
     if (this.listenerClient) return false;
-    const client = await this.pool.connect();
-    try {
+    this.listener = onEvent;
+    return this.connectListener();
+  }
+
+  async connectListener() {
+    if (this.closed) throw new PostgresRealtimeEventStoreError("Realtime store is closed.", "STORE_CLOSED");
+    if (this.listenerClient) return false;
+    if (this.connecting) return this.connecting;
+    this.connecting = (async () => {
+      const client = await this.pool.connect();
+      if (this.closed) {
+        client.release?.();
+        return false;
+      }
+      const disconnected = () => {
+        if (this.listenerClient !== client) return;
+        this.listenerClient = null;
+        this.listenerConnected = false;
+        this.scheduleReconnect();
+      };
       client.on("notification", notification => {
         if (notification?.channel !== CHANNEL || typeof notification.payload !== "string") return;
         let envelope;
@@ -128,20 +154,49 @@ export class PostgresRealtimeEventStore {
           if (!row) return; // A retention race is recovered by SSE replay.
           const event = mapRow(row);
           validateEvent(event, this.maxPayloadBytes);
-          await onEvent(event);
+          await this.listener?.(event);
         }).catch(() => { this.failedNotifications++; });
       });
-      client.on("error", () => { this.listenerConnected = false; });
-      client.on("end", () => { this.listenerConnected = false; });
-      await client.query(`LISTEN ${CHANNEL}`);
-      this.listenerClient = client;
-      this.listenerConnected = true;
-      this.listener = onEvent;
-      return true;
-    } catch (error) {
-      client.release?.();
-      throw error;
+      client.on("error", disconnected);
+      client.on("end", disconnected);
+      try {
+        await client.query(`LISTEN ${CHANNEL}`);
+        if (this.closed) {
+          try { await client.query(`UNLISTEN ${CHANNEL}`); }
+          finally { client.release?.(); }
+          return false;
+        }
+        this.listenerClient = client;
+        this.listenerConnected = true;
+        this.reconnectAttempt = 0;
+        return true;
+      } catch (error) {
+        client.release?.();
+        throw error;
+      }
+    })();
+    try {
+      return await this.connecting;
+    } finally {
+      this.connecting = null;
     }
+  }
+
+  scheduleReconnect() {
+    if (this.closed || this.reconnectTimer || !this.listener) return false;
+    const exponent = Math.min(this.reconnectAttempt, 16);
+    const delay = Math.min(this.reconnectMaxDelayMs, this.reconnectDelayMs * (2 ** exponent));
+    this.reconnectAttempt++;
+    this.reconnectTimer = setTimeout(async () => {
+      this.reconnectTimer = null;
+      try {
+        await this.connectListener();
+      } catch {
+        this.scheduleReconnect();
+      }
+    }, delay);
+    this.reconnectTimer.unref?.();
+    return true;
   }
 
   async publish(event) {
@@ -203,14 +258,19 @@ export class PostgresRealtimeEventStore {
       shared: true,
       closed: this.closed,
       listening: this.listenerConnected,
+      retentionLimit: this.retentionLimit,
       receivedNotifications: this.receivedNotifications,
-      failedNotifications: this.failedNotifications
+      failedNotifications: this.failedNotifications,
+      reconnectAttempts: this.reconnectAttempt,
+      reconnectScheduled: Boolean(this.reconnectTimer)
     });
   }
 
   async close() {
     if (this.closed) return false;
     this.closed = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     const client = this.listenerClient;
     this.listenerClient = null;
     this.listenerConnected = false;

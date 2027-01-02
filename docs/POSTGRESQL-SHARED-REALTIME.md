@@ -19,6 +19,12 @@ The realtime store reuses the existing authentication PostgreSQL pool. It does
 not create a new paid service or own/close that pool. A dedicated checked-out
 connection is held for `LISTEN` and released during graceful shutdown.
 
+If the listener connection ends unexpectedly, the store retries the
+subscription using bounded exponential backoff. Shutdown cancels pending
+reconnects. The health inventory reports whether the listener is connected
+and whether another retry is scheduled. Publishing remains fail-closed if
+PostgreSQL persistence itself is unavailable.
+
 ## Delivery and recovery semantics
 
 - Publishing is persisted in PostgreSQL before the local broker reports success.
@@ -37,8 +43,10 @@ connection is held for `LISTEN` and released during graceful shutdown.
 This is cross-instance event delivery, not a guarantee of exactly-once
 application processing. Consumers should remain idempotent. PostgreSQL
 `LISTEN/NOTIFY` is a wake-up channel; retained event history is the replay
-source after reconnects. The existing local SQLite event history remains
-available when shared mode is disabled.
+source after reconnects. An SSE client that remained connected while an
+instance's listener was disconnected must reconnect to request replay of
+events missed during that interruption. The existing local SQLite event
+history remains available when shared mode is disabled.
 
 ## Security and operational boundary
 
