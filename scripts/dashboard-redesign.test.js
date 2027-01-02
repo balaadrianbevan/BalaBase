@@ -402,7 +402,7 @@ test("BalaAI identity uses a faceted living lapis lazuli gemstone with animated 
  assert.match(html,/bbLapisPulse/);
  assert.doesNotMatch(html,/bb-leaf-stem|bbLeafUnfurl|bbAiOrbit|bbAiPulse/);
 });
-test("BalaAI lapis identity is an elongated asymmetrical crystal shard, not a circular orb",()=>{
+test("BalaAI call identity uses a faceted metallic gemstone sigil",()=>{
  assert.match(html,/viewBox="0 0 100 100"/);
  assert.match(html,/id="bbNthMetal"/);
  assert.match(html,/M50 4 88 27 88 73 50 96 12 73 12 27Z/);
@@ -515,6 +515,6 @@ test("BalaAI mobile header keeps its main actions on one scrollable row",()=>{
 test("BalaAI call emblem is an original faceted Nth-metal-inspired lapis alloy sigil",()=>{
  assert.match(html,/Original Nth-metal-inspired BalaAI identity/);
  assert.match(html,/linearGradient id="bbNthMetal"/);
- assert.match(html,/stop-color="#f4d88c"/);
+ assert.match(html,/fill="#f4d88c"/);
  assert.doesNotMatch(html,/DC Comics|Injustice|Nth Metal logo/);
 });
