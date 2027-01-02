@@ -25,6 +25,11 @@ function inside(directory, candidate) {
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
+function sameFileVersion(left, right) {
+  return left.dev === right.dev && left.ino === right.ino &&
+    left.size === right.size && left.mtimeNs === right.mtimeNs &&
+    left.ctimeNs === right.ctimeNs;
+}
 function regularFile(path, label) {
   const info = lstatSync(path);
   if (info.isSymbolicLink() || !info.isFile()) throw new Error(`${label} must be a regular non-symlink file.`);
@@ -113,6 +118,8 @@ export class DatabaseFileStorageBackupService {
     if (typeof options.backupDirectory !== "string" || !options.backupDirectory.trim()) throw new TypeError("backupDirectory is required.");
     this.storagePath = resolve(options.storagePath);
     this.backupDirectory = resolve(options.backupDirectory);
+    if (options.copyFile !== undefined && typeof options.copyFile !== "function") throw new TypeError("copyFile must be a function.");
+    this.copyFile = options.copyFile ?? copyFileSync;
     this.remotePrefix = options.remotePrefix ?? DEFAULT_REMOTE_PREFIX;
     if (typeof this.remotePrefix !== "string" || !this.remotePrefix.trim()) throw new TypeError("remotePrefix is invalid.");
     this.remotePrefix = this.remotePrefix.replace(/\/$/, "");
@@ -166,10 +173,22 @@ export class DatabaseFileStorageBackupService {
         }
         const sourceInfo = regularFile(sourcePath, "Stored file");
         if (sourceInfo.size !== Number(row.size)) throw new Error(`Stored file size does not match metadata: ${row.stored_name}`);
-        copyFileSync(sourcePath, destinationPath);
+        const sourceVersionBefore = lstatSync(sourcePath, { bigint: true });
+        this.copyFile(sourcePath, destinationPath);
+        const sourceInfoAfterCopy = regularFile(sourcePath, "Stored file");
+        const sourceVersionAfterCopy = lstatSync(sourcePath, { bigint: true });
+        if (!sameFileVersion(sourceVersionBefore, sourceVersionAfterCopy)) {
+          throw new Error(`Stored file changed while its snapshot was being created: ${row.stored_name}`);
+        }
         const copiedInfo = regularFile(destinationPath, "Copied stored file");
+        const sourceDigest = sha256(readFileSync(sourcePath));
+        const sourceVersionAfterHash = lstatSync(sourcePath, { bigint: true });
+        if (!sameFileVersion(sourceVersionAfterCopy, sourceVersionAfterHash)) {
+          throw new Error(`Stored file changed while its snapshot was being verified: ${row.stored_name}`);
+        }
         const digest = sha256(readFileSync(destinationPath));
         if (copiedInfo.size !== Number(row.size)) throw new Error(`Copied file size does not match metadata: ${row.stored_name}`);
+        if (sourceDigest !== digest) throw new Error(`Copied file content changed during snapshot creation: ${row.stored_name}`);
         files.push({ storedName: row.stored_name, sizeBytes: copiedInfo.size, sha256: digest });
         totalBytes += copiedInfo.size;
         if (!Number.isSafeInteger(totalBytes)) throw new Error("File snapshot total size is invalid.");
