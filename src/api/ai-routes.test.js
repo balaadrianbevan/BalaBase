@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createAiRoutes } from "./ai-routes.js";
+import { BalaBaseSecurityContext } from "../security/security-context.js";
 
 function request(url, { method = "POST", body = null, origin = "https://console.example", token = "valid-session-token-123456789", apiKey = null, contentType = "application/json" } = {}) {
   const req = new EventEmitter();
@@ -508,11 +509,14 @@ test("provider diagnostics accept GET only", async () => {
 
 test("generates personal BalaAI responses for an authenticated account without project authorization", async () => {
   const calls = [];
+  const trustedSessions = new BalaBaseSecurityContext({
+    async validateSession() {
+      return { userId: "account_123", expiresAt: Date.now() + 60_000 };
+    }
+  });
   const personal = createAiRoutes({
     allowedOrigin: "https://console.example",
-    securityContextAuthenticator: {
-      async authenticateSession() { return Object.freeze({ userId: "account_123", trusted: true }); }
-    },
+    securityContextAuthenticator: trustedSessions,
     projectAuthorization: {
       async requireAccess() { throw new Error("personal chat must not require a project"); }
     },
@@ -525,6 +529,7 @@ test("generates personal BalaAI responses for an authenticated account without p
   });
   const res = response();
   await personal(request("/api/ai/personal/generate", {
+    token: "valid-session-token-123456789012",
     body: { provider: "test-provider", prompt: "Hello BalaAI" }
   }), res);
   assert.equal(res.statusCode, 200);
