@@ -40,6 +40,35 @@ const result = await client.database.batch("PROJECT_ID", [
 ], { timeoutMs: 10000, signal });
 ```
 
+
+## Versioned data contract enforcement
+
+Database record writes can opt in to a project-scoped active JSON data contract. The contract is checked before persistence; invalid data returns `422 DATA_CONTRACT_VALIDATION_FAILED`, a missing or foreign-project contract returns `404 CONTRACT_NOT_FOUND`, and an archived contract returns `409 CONTRACT_ARCHIVED`. Writes without a `contractId` retain the existing collection-field validation behavior.
+
+```js
+const created = await client.database.createRecord(
+  "PROJECT_ID",
+  "customers",
+  { email: "person@example.test" },
+  { contractId: "CONTRACT_ID" }
+);
+
+await client.database.updateRecord(
+  "PROJECT_ID",
+  "customers",
+  "RECORD_ID",
+  { email: "updated@example.test" },
+  { contractId: "CONTRACT_ID" }
+);
+
+// Atomic batch create/update operations may include contractId per operation.
+await client.database.batch("PROJECT_ID", [
+  { type: "create", collectionId: "customers", data: { email: "person@example.test" }, contractId: "CONTRACT_ID" }
+]);
+```
+
+Contract enforcement is explicitly opt-in per write. To require a contract for every write, applications must enforce that policy in their own trusted service layer until collection-level mandatory bindings are available.
+
 ## Project storage quota API
 
 - `GET /api/storage/projects/{projectId}/quota` — returns used/reserved bytes and files, configured limits and remaining capacity. Requires `storage:read` or an authorized session with project read permission. Owner and project identifiers are not included in the response.
