@@ -399,3 +399,30 @@ await client.database.updateRecord("p1", "customers", "record-1", { email: "upda
 assert.equal(requests.at(-1).url, "https://api.balabase.example/api/database/projects/p1/collections/customers/records/record-1?contractId=contract-1");
 
 console.log("BalaBase SDK data contract enforcement tests passed.");
+
+
+// All SDK convenience APIs accept the same AbortSignal and timeout options.
+const unifiedController = new AbortController();
+const unifiedOptions = { signal: unifiedController.signal, timeoutMs: 4321 };
+const unifiedStart = requests.length;
+await client.database.listCollections("p1", unifiedOptions);
+await client.database.createCollection("p1", { name: "events" }, unifiedOptions);
+await client.database.listRecords("p1", "events", unifiedOptions);
+await client.database.getRecord("p1", "events", "r1", unifiedOptions);
+await client.database.createRecord("p1", "events", { ok: true }, { ...unifiedOptions, contractId: "contract-1" });
+await client.database.updateRecord("p1", "events", "r1", { ok: false }, { ...unifiedOptions, contractId: "contract-1" });
+await client.database.deleteRecord("p1", "events", "r1", unifiedOptions);
+await client.storage.getQuota("p1", unifiedOptions);
+await client.storage.listFiles("p1", unifiedOptions);
+await client.storage.uploadFile("p1", "note.txt", "safe", "text/plain", unifiedOptions);
+await client.storage.downloadFile("p1", "file-1", unifiedOptions);
+await client.storage.deleteFile("p1", "file-1", unifiedOptions);
+await client.ai.getDailyUsage("p1", unifiedOptions);
+await client.realtime.publish("p1", "events", { ok: true }, "created", unifiedOptions);
+for (const request of requests.slice(unifiedStart)) {
+  assert.equal(request.options.signal, unifiedController.signal);
+  assert.equal(request.options.signal.aborted, false);
+  assert.equal(request.options.headers.get("authorization"), `Bearer ${apiKey}`);
+}
+assert.match(requests[unifiedStart + 4].url, /contractId=contract-1$/);
+assert.match(requests[unifiedStart + 5].url, /contractId=contract-1$/);
