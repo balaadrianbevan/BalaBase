@@ -1516,7 +1516,7 @@
     "/projects/{projectId}/contracts/{contractId}/revisions": {
       "get": {
         "summary": "List immutable revisions for a project data contract",
-        "description": "Returns version numbers, change actors and creation timestamps. Schema contents remain available through the contract's current representation; revisions are append-only.",
+        "description": "Returns each immutable schema snapshot with its version, change actor and creation timestamp in ascending version order.",
         "security": [
           {
             "cookieAuth": []
