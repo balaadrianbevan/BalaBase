@@ -428,3 +428,17 @@ test("dashboard uses the full available workspace width and a dimensional animat
  assert.match(html,/@keyframes bbLapisAura/);
  assert.match(html,/prefers-reduced-motion:reduce/);
 });
+
+test("Authentication navigation renders a signed-in account workspace instead of a blank page",()=>{
+ assert.match(html,/function renderModule\(page\)/);
+ assert.match(html,/if\(page==="users"\)/);
+ assert.match(html,/Signed-in account/);
+ assert.match(html,/Authenticated on this device/);
+ assert.match(html,/Secure HttpOnly session cookie/);
+ assert.match(html,/data-auth-security/);
+});
+test("registered dashboard modules always render a visible fallback workspace",()=>{
+ assert.match(html,/Workspace unavailable/);
+ assert.match(html,/full management controls are not yet exposed/);
+ assert.match(html,/no simulated status or unimplemented controls/);
+});
