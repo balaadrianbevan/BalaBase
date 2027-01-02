@@ -335,3 +335,11 @@ test("assistant visual system uses solid readable surfaces and responsive contro
  assert.match(html,/@media\(max-width:760px\)\{\.bb-assistant-launcher/);
  assert.match(html,/prefers-reduced-motion:reduce/);
 });
+
+
+test("BalaAI assistant exposes a project-scoped provider connection check",()=>{
+ assert.match(html,/id="bbAssistantCheckProvider"/);
+ assert.match(html,/Check connection/);
+ assert.match(html,/api\/ai\/projects\/"\+encodeURIComponent\(project\.value\)\+"\/providers/);
+ assert.match(html,/AI provider connected/);
+});
