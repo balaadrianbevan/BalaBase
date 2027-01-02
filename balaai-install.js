@@ -17,9 +17,13 @@
   }
  }
  function openStandaloneAssistant(){
-  if(!standalone||document.getElementById("bbAssistantPanel"))return;
-  const launcher=document.getElementById("bbAssistantLauncher");if(launcher)launcher.click();
-  const fullscreen=document.getElementById("bbAssistantFullscreen");if(fullscreen&&fullscreen.getAttribute("aria-pressed")!=="true")fullscreen.click();
+  if(!standalone)return;
+  const panel=document.getElementById("bbAssistantPanel");
+  if(!panel)return;
+  const launcher=document.getElementById("bbAssistantLauncher");
+  if(panel.hidden&&launcher)launcher.click();
+  const fullscreen=document.getElementById("bbAssistantFullscreen");
+  if(fullscreen&&fullscreen.getAttribute("aria-pressed")!=="true")fullscreen.click();
  }
  document.addEventListener("DOMContentLoaded",addInstallControl);
  new MutationObserver(addInstallControl).observe(document.documentElement,{childList:true,subtree:true});
