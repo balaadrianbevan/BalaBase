@@ -10,6 +10,7 @@
  */
 
 import { PERMISSIONS } from "../security/permissions.js";
+import { validateJsonDataContract } from "../contracts/json-data-contract.js";
 
 const MAX_BODY_SIZE = 64 * 1024;
 
@@ -198,6 +199,26 @@ function getQueryOptions(searchParams) {
   return options;
 }
 
+async function validateRecordContract(dataContractStore, projectId, contractId, data) {
+  if (!contractId) return;
+  if (!dataContractStore || typeof dataContractStore.getContract !== "function") {
+    throw new DatabaseRouteError("Data contract enforcement is unavailable.", 503, "CONTRACT_REGISTRY_UNAVAILABLE");
+  }
+  const contract = dataContractStore.getContract(projectId, contractId);
+  if (!contract) throw new DatabaseRouteError("Data contract not found in this project.", 404, "CONTRACT_NOT_FOUND");
+  if (contract.status !== "active") throw new DatabaseRouteError("Archived data contracts cannot validate writes.", 409, "CONTRACT_ARCHIVED");
+  const result = validateJsonDataContract(data, contract.schema);
+  if (!result.valid) throw new DatabaseRouteError("Record data does not satisfy the selected data contract.", 422, "DATA_CONTRACT_VALIDATION_FAILED");
+}
+
+function getWriteContractId(searchParams) {
+  const values = searchParams.getAll("contractId");
+  if (values.length > 1 || [...searchParams.keys()].some(key => key !== "contractId")) throw new DatabaseRouteError("Only one contractId query parameter is supported for record writes.", 400, "INVALID_QUERY");
+  if (values.length === 0) return null;
+  const value = values[0];
+  if (typeof value !== "string" || !value.trim() || value.length > 128) throw new DatabaseRouteError("Invalid data contract ID.", 400, "INVALID_IDENTIFIER");
+  return value;
+}
 function getRequiredPermission(method, collectionId, recordId, pathname) {
   if (!collectionId) {
     if (method === "GET") return PERMISSIONS.COLLECTION_READ;
@@ -252,6 +273,7 @@ export function createDatabaseRoutes(options = {}) {
     options.securityContextAuthenticator;
   const projectAuthorization = options.projectAuthorization;
   const apiKeys = options.apiKeys;
+  const dataContractStore = options.dataContractStore || null;
 
   if (
     !database ||
@@ -432,10 +454,12 @@ export function createDatabaseRoutes(options = {}) {
             : operation.type === "update"
               ? ["type", "collectionId", "recordId", "data"]
               : ["type", "collectionId", "recordId"];
-          if (Object.keys(operation).length !== required.length ||
+          const allowed = operation.type === "delete" ? required : [...required, "contractId"];
+          if (Object.keys(operation).some(key => !allowed.includes(key)) ||
               required.some(key => !Object.prototype.hasOwnProperty.call(operation, key))) {
             throw new DatabaseRouteError("Transaction operation fields are invalid.", 400, "INVALID_TRANSACTION_OPERATION");
           }
+          if (operation.contractId !== undefined) validateId(operation.contractId, "data contract ID");
           validateId(operation.collectionId, "collection ID");
           if (operation.type !== "create") validateId(operation.recordId, "record ID");
           if (operation.type !== "delete" &&
@@ -456,6 +480,7 @@ export function createDatabaseRoutes(options = {}) {
             if (!collection) throw new DatabaseRouteError("A transaction collection does not exist.", 404, "COLLECTION_NOT_FOUND");
             if (operation.type === "create") {
               database.validateRecord(collection, operation.data);
+              await validateRecordContract(dataContractStore, projectId, operation.contractId, operation.data);
               committedResults.push(await database.storage.createRecord(storageOwnerId, projectId, operation.collectionId, operation.data));
               continue;
             }
@@ -463,6 +488,7 @@ export function createDatabaseRoutes(options = {}) {
             if (!existing) throw new DatabaseRouteError("A transaction record does not exist.", 404, "RECORD_NOT_FOUND");
             if (operation.type === "update") {
               database.validateRecord(collection, operation.data);
+              await validateRecordContract(dataContractStore, projectId, operation.contractId, operation.data);
               committedResults.push(await database.storage.updateRecord(storageOwnerId, projectId, operation.collectionId, operation.recordId, operation.data));
             } else {
               committedResults.push(await database.storage.deleteRecord(storageOwnerId, projectId, operation.collectionId, operation.recordId));
@@ -559,7 +585,9 @@ export function createDatabaseRoutes(options = {}) {
         }
 
         if (method === "POST" && url.pathname.endsWith("/records")) {
+          const contractId = getWriteContractId(url.searchParams);
           const body = await readJSON(request);
+          await validateRecordContract(dataContractStore, projectId, contractId, body);
           const record = await database.createRecord(
             storageOwnerId,
             projectId,
@@ -593,7 +621,9 @@ export function createDatabaseRoutes(options = {}) {
         }
 
         if (method === "PATCH") {
+          const contractId = getWriteContractId(url.searchParams);
           const body = await readJSON(request);
+          await validateRecordContract(dataContractStore, projectId, contractId, body);
           const record = await database.updateRecord(
             storageOwnerId,
             projectId,
