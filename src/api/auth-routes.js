@@ -148,7 +148,8 @@ function clearSessionCookie(response, secureCookies) {
     `${cookieName}=`,
     "Path=/",
     "HttpOnly",
-    "SameSite=Strict",
+    secureCookies ? "SameSite=None" : "SameSite=Strict",
+    ...(secureCookies ? ["Partitioned"] : []),
     "Max-Age=0"
   ];
 
