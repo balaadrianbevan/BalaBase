@@ -125,7 +125,8 @@ test("overview restores guided developer quick start and real signed-in account 
 test("technology command centre exposes all ten platform engineering phases",()=>{
  for(const label of ["Authentication","Projects & Apps","Database Engine","Object & File Storage","Backup & Recovery","Hosting & Deployments","Realtime & Events","Platform Guide","Analytics","Security Centre","SDKs & Documentation","Monitoring & Logs","Functions & Jobs"])assert.ok(html.includes(label),label);
  assert.match(html,/phase:"10",title:"Security & Platform Independence"/);
- assert.match(html,/Ten platform engineering phases/);
+ assert.match(html,/PHASE \+item\.phase/);
+ assert.match(html,/phase:"01",title:"Authentication & Accounts"/);
  assert.match(html,/13\+ platform workspaces/);
 });
 test("Platform Guide is a static workspace map, not a competing AI navigation chat",()=>{
@@ -151,7 +152,7 @@ test("Platform Guide is a static workspace map, not a competing AI navigation ch
  assert.match(html,/No restore, rollback, cutover or production data mutation is initiated here/);
  assert.match(html,/Arbitrary uploaded scripts are never executed/);
  assert.match(html,/does not invent traffic, latency or capacity metrics/);
- assert.match(html,/data-hub-open/);
+ assert.match(html,/data-guide-page=/);
 });
 
 test("BalaAI context stays bounded and the fixed navigation remains scrollable",()=>{
