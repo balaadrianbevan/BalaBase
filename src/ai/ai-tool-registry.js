@@ -188,20 +188,31 @@ export class AiToolRegistry {
     }
 
     const controller = new AbortController();
-    const propagateAbort = () => controller.abort(signal?.reason);
+    let rejectAbort;
+    const aborted = new Promise((_, reject) => { rejectAbort = reject; });
+    const propagateAbort = () => {
+      controller.abort(signal?.reason);
+      rejectAbort(new AiToolRegistryError("Tool execution was cancelled.", "TOOL_CANCELLED", 499));
+    };
     signal?.addEventListener("abort", propagateAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(new Error("Tool execution timed out.")), this.timeoutMs);
+    let timedOut = false;
+    let rejectTimeout;
+    const timeout = new Promise((_, reject) => { rejectTimeout = reject; });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error("Tool execution timed out."));
+      rejectTimeout(new AiToolRegistryError("AI tool execution timed out.", "TOOL_TIMEOUT", 504));
+    }, this.timeoutMs);
     timer.unref?.();
     try {
-      const result = await tool.execute(Object.freeze({
+      const execution = Promise.resolve().then(() => tool.execute(Object.freeze({
         input: Object.freeze({ ...input }),
         userId: access.userId,
         projectId: typeof projectId === "string" ? projectId : null,
         securityContext,
         signal: controller.signal
-      }));
-      if (signal?.aborted) throw new AiToolRegistryError("Tool execution was cancelled.", "TOOL_CANCELLED", 499);
-      if (controller.signal.aborted) throw new AiToolRegistryError("AI tool execution timed out.", "TOOL_TIMEOUT", 504);
+      })));
+      const result = await Promise.race([execution, aborted, timeout]);
       let encoded;
       try { encoded = JSON.stringify(result); } catch {
         throw new AiToolRegistryError("AI tool returned an invalid result.", "INVALID_TOOL_RESULT", 502);
