@@ -85,4 +85,7 @@ test("documents project-free personal AI as authenticated account-scoped generat
   assert.equal(personal["x-account-scoped-quota"], true);
   assert.ok(personal.responses["401"]);
   assert.equal(personal.parameters, undefined);
+  const requestSchema = personal.requestBody.content["application/json"].schema;
+  assert.deepEqual(requestSchema.oneOf, [{ required: ["prompt"] }, { required: ["messages"] }]);
+  assert.equal(requestSchema.properties.messages.maxItems, 12);
 });
