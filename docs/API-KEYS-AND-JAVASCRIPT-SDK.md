@@ -67,6 +67,11 @@ const job = await client.functions.waitForJob("PROJECT_ID", queued.job.id, {
 const jobs = await client.functions.listJobs("PROJECT_ID", { limit: 25 });
 ```
 
+## Personal AI API
+
+- `POST /api/ai/personal/generate` — generate a personal BalaAI response using the authenticated account session; no project is required.
+- Personal requests use account-scoped daily usage accounting and do not grant access to project data or project APIs.
+
 ## Project AI API
 
 - `POST /api/ai/projects/{projectId}/generate` — generate a response using an enabled, operator-configured provider; requires `ai:use`.
