@@ -417,6 +417,7 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
             "X-Accel-Buffering": "no"
           });
         }
+        let streamedChars = 0;
         const result = await service.generate({
           securityContext, apiKeyToken, projectId,
           accountId: personalRequest ? personalAccountId : null,
@@ -424,12 +425,16 @@ export function createAiRoutes({ service, securityContextAuthenticator, allowedO
           model: body.model === undefined ? null : body.model,
           signal: cancellation.signal,
           onChunk: streamResponse ? chunk => {
+            streamedChars += chunk.length;
             if (!response.destroyed && !response.writableEnded) {
               response.write("data: " + JSON.stringify({ type: "delta", text: chunk }) + "\n\n");
             }
           } : null
         });
         if (streamResponse) {
+          if (!streamedChars && typeof result.text === "string" && result.text) {
+            response.write("data: " + JSON.stringify({ type: "delta", text: result.text }) + "\n\n");
+          }
           if (!response.destroyed && !response.writableEnded) {
             response.write("data: " + JSON.stringify({ type: "done", result: {
               requestId: result.requestId, provider: result.provider, model: result.model, usage: result.usage
