@@ -1,6 +1,6 @@
 /*
  * BALABASE AI INFERENCE GATEWAY
- * Cloudflare Workers AI adapter for BalaBase's existing OpenAI-compatible provider.
+ * Cloudflare Workers AI adapter for BalaBase's OpenAI-compatible provider.
  * The AI binding is free-tier bounded by Cloudflare's published daily Neuron allocation.
  * FOR THE GLORY OF YAHUAH
  */
@@ -9,16 +9,18 @@ const MAX_BODY_BYTES = 24 * 1024;
 const MAX_INPUT_CHARS = 12000;
 const MAX_OUTPUT_TOKENS = 2048;
 const MAX_OUTPUT_CHARS = 24000;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MODEL_ID = "balabase-free-chat";
 const CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
-function json(status, payload) {
+function json(status, payload, headers = {}) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
-      "x-content-type-options": "nosniff"
+      "x-content-type-options": "nosniff",
+      ...headers
     }
   });
 }
@@ -96,6 +98,88 @@ function validMessages(messages) {
   return true;
 }
 
+function boundedEventStream(source) {
+  if (!source || typeof source.getReader !== "function") {
+    throw Object.assign(new Error("The inference provider did not return a readable stream."), {
+      code: "AI_STREAM_UNAVAILABLE"
+    });
+  }
+  const reader = source.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let totalBytes = 0;
+  let outputChars = 0;
+
+  function inspectLine(line) {
+    if (!line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+    let event;
+    try { event = JSON.parse(data); } catch {
+      throw Object.assign(new Error("The inference provider returned an invalid stream event."), {
+        code: "AI_STREAM_INVALID_EVENT"
+      });
+    }
+    if (event?.error) {
+      throw Object.assign(new Error("The inference provider reported a stream error."), {
+        code: "AI_STREAM_PROVIDER_ERROR"
+      });
+    }
+    const content = event?.choices?.[0]?.delta?.content;
+    if (typeof content === "string") outputChars += content.length;
+    else if (Array.isArray(content)) {
+      outputChars += content.reduce((total, part) =>
+        total + (typeof part?.text === "string" ? part.text.length : 0), 0);
+    }
+    if (outputChars > MAX_OUTPUT_CHARS) {
+      throw Object.assign(new Error("The inference response exceeded its output limit."), {
+        code: "AI_OUTPUT_TOO_LARGE"
+      });
+    }
+  }
+
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          pending += decoder.decode();
+          if (pending.trim()) inspectLine(pending.trim());
+          controller.close();
+          reader.releaseLock();
+          return;
+        }
+        const chunk = typeof value === "string" ? new TextEncoder().encode(value) : value;
+        totalBytes += chunk.byteLength;
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          throw Object.assign(new Error("The inference stream exceeded its response limit."), {
+            code: "AI_STREAM_TOO_LARGE"
+          });
+        }
+        pending += decoder.decode(chunk, { stream: true });
+        let newline;
+        while ((newline = pending.indexOf("\n")) >= 0) {
+          const line = pending.slice(0, newline).replace(/\r$/, "");
+          pending = pending.slice(newline + 1);
+          inspectLine(line);
+        }
+        controller.enqueue(chunk);
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: "balabase.ai.stream_failed",
+          code: typeof error?.code === "string" ? error.code : "AI_STREAM_FAILED",
+          errorName: typeof error?.name === "string" ? error.name : "Error"
+        }));
+        await reader.cancel().catch(() => {});
+        controller.error(new Error("AI inference stream failed."));
+      }
+    },
+    async cancel(reason) {
+      await reader.cancel(reason).catch(() => {});
+    }
+  });
+}
+
 export async function handleRequest(request, env) {
   const url = new URL(request.url);
   if (url.pathname === "/healthz" && request.method === "GET") {
@@ -123,7 +207,8 @@ export async function handleRequest(request, env) {
 
   const body = await readJson(request);
   if (!body || Object.keys(body).some(key => !["model", "messages", "max_tokens", "temperature", "stream"].includes(key)) ||
-      body.stream === true || (body.model && body.model !== MODEL_ID) ||
+      (body.model && body.model !== MODEL_ID) ||
+      (body.stream !== undefined && typeof body.stream !== "boolean") ||
       !validMessages(body.messages)) {
     return json(400, { error: { message: "Invalid or unsupported chat-completion request.", type: "invalid_request_error" } });
   }
@@ -132,35 +217,69 @@ export async function handleRequest(request, env) {
     return json(400, { error: { message: "Requested output limit is invalid.", type: "invalid_request_error" } });
   }
   const maxTokens = Math.min(requestedMaxTokens, MAX_OUTPUT_TOKENS);
+  const requestId = crypto.randomUUID();
 
   try {
-    const result = await env.AI.run(CLOUDFLARE_MODEL, {
+    const input = {
       messages: body.messages,
       max_tokens: maxTokens,
       temperature: typeof body.temperature === "number" && body.temperature >= 0 && body.temperature <= 1
         ? body.temperature : 0.3,
-      chat_template_kwargs: { enable_thinking: false }
-    });
+      chat_template_kwargs: { enable_thinking: false },
+      ...(body.stream === true ? { stream: true } : {})
+    };
+    const result = await env.AI.run(CLOUDFLARE_MODEL, input);
+    if (body.stream === true) {
+      const stream = boundedEventStream(result);
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-store, no-transform",
+          "x-content-type-options": "nosniff",
+          "x-accel-buffering": "no",
+          "x-request-id": requestId
+        }
+      });
+    }
     const content = typeof result === "string"
       ? result
       : (typeof result?.response === "string"
         ? result.response
         : result?.choices?.[0]?.message?.content);
     if (typeof content !== "string" || !content.trim()) {
-      return json(502, { error: { message: "The inference model returned no text.", type: "server_error" } });
+      return json(502, { error: { message: "The inference model returned no text.", type: "server_error" } }, { "x-request-id": requestId });
     }
     if (content.length > MAX_OUTPUT_CHARS) {
-      return json(502, { error: { message: "The inference model response exceeded the output limit.", type: "server_error" } });
+      return json(502, { error: { message: "The inference model response exceeded the output limit.", type: "server_error" } }, { "x-request-id": requestId });
     }
     return json(200, {
-      id: "chatcmpl-" + crypto.randomUUID(),
+      id: "chatcmpl-" + requestId,
       object: "chat.completion",
       created: Math.floor(Date.now() / 1000),
       model: MODEL_ID,
       choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }]
-    });
-  } catch {
-    return json(503, { error: { message: "Free inference is temporarily unavailable or its daily allocation is exhausted.", type: "server_error" } });
+    }, { "x-request-id": requestId });
+  } catch (error) {
+    const upstreamStatus = Number.isInteger(error?.status) ? error.status : null;
+    const status = upstreamStatus === 429 ? 429 : 503;
+    console.error(JSON.stringify({
+      event: "balabase.ai.inference_failed",
+      requestId,
+      code: typeof error?.code === "string" ? error.code : "AI_INFERENCE_UNAVAILABLE",
+      upstreamStatus,
+      errorName: typeof error?.name === "string" ? error.name : "Error"
+    }));
+    return json(status, {
+      error: {
+        message: status === 429
+          ? "The inference provider is temporarily rate-limited."
+          : "Free inference is temporarily unavailable.",
+        type: "server_error",
+        code: "AI_INFERENCE_UNAVAILABLE",
+        request_id: requestId
+      }
+    }, { "x-request-id": requestId });
   }
 }
 
