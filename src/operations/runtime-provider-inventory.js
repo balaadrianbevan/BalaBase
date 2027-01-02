@@ -34,6 +34,7 @@ export function buildRuntimeProviderInventory(services = {}) {
     persistentStorageAssessment,
     realtimeBroker,
     realtimeEventStore,
+    sharedRealtimeEventStore,
     aiProviderRegistry,
     functionJobQueue,
     functionJobWorker,
@@ -48,7 +49,8 @@ export function buildRuntimeProviderInventory(services = {}) {
   const transactionStats = safeSnapshot(databaseRuntime?.database, "getWriteTransactionStats");
   const backupRuntimeStatus = safeSnapshot(databaseBackupRuntime, "getStatus");
   const realtimeBrokerStats = safeSnapshot(realtimeBroker, "getStats");
-  const realtimeStoreStats = safeSnapshot(realtimeEventStore, "getStats");
+  const realtimeStore = sharedRealtimeEventStore || realtimeEventStore;
+  const realtimeStoreStats = safeSnapshot(realtimeStore, "getStats");
   const workerStatus = safeSnapshot(functionJobWorker, "getStatus");
   const userStore = authenticationSystem?.userStore;
   const sessionStore = authenticationSystem?.sessionStore;
@@ -110,7 +112,8 @@ export function buildRuntimeProviderInventory(services = {}) {
     },
     realtime: {
       broker: providerName(realtimeBroker),
-      eventStore: providerName(realtimeEventStore),
+      eventStore: providerName(realtimeStore),
+      localEventStore: providerName(realtimeEventStore),
       transport: realtimeBrokerStats.multiInstance === true
         ? "postgres-listen-notify+server-sent-events"
         : "server-sent-events",
@@ -121,7 +124,9 @@ export function buildRuntimeProviderInventory(services = {}) {
       failedDeliveries: safeCount(realtimeBrokerStats.failedDeliveries),
       activeSubscribers: safeCount(realtimeBrokerStats.subscribers),
       retainedEvents: safeCount(realtimeStoreStats.retainedEvents),
-      retentionLimit: safeCount(realtimeStoreStats.retentionLimit)
+      retentionLimit: safeCount(realtimeStoreStats.retentionLimit),
+      listenerReconnectAttempts: safeCount(realtimeStoreStats.reconnectAttempts),
+      listenerReconnectScheduled: realtimeStoreStats.reconnectScheduled === true
     },
     ai: {
       providerCount: aiProviders.length,
