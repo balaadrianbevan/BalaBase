@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { AiToolRegistry, AiToolRegistryError } from "./ai-tool-registry.js";
 
 function fixture({ authorize = async () => ({ authorized: true, userId: "user-1" }),
-  audit = async event => events.push(event), timeoutMs = 1000 } = {}) {
+  audit = null, timeoutMs = 1000 } = {}) {
   const events = [];
-  const registry = new AiToolRegistry({ authorize, audit, timeoutMs });
+  const registry = new AiToolRegistry({ authorize, audit: audit ?? (event => events.push(event)), timeoutMs });
   return { registry, events };
 }
 function register(registry, overrides = {}) {
