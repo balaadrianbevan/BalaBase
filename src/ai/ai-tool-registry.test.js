@@ -195,6 +195,34 @@ test("requires explicit audit and confirmation verification adapters at construc
   assert.throws(() => new AiToolRegistry({ authorize, verifyConfirmation: async () => true }), /authorization, audit and timeout configuration are required/);
 });
 
+test("requires exactly one validated account or project scope", async () => {
+  const { registry } = fixture();
+  register(registry);
+  await assert.rejects(registry.execute({
+    name: "database.inspect", input: { collection: "orders" },
+    accountId: "account-1", projectId: "project-1"
+  }), { code: "INVALID_TOOL_SCOPE" });
+  await assert.rejects(registry.execute({
+    name: "database.inspect", input: { collection: "orders" }, accountId: "../invalid"
+  }), { code: "INVALID_TOOL_SCOPE" });
+});
+
+test("binds confirmation verification to the exact scope and input hash", async () => {
+  const checks = [];
+  const { registry } = fixture({ verifyConfirmation: async request => {
+    checks.push(request);
+    return request.inputHash === "expected-hash";
+  }});
+  register(registry, { risk: "write" });
+  await assert.rejects(registry.execute({
+    name: "database.inspect", input: { collection: "orders" },
+    projectId: "project-1", confirmationToken: "valid-confirmation-token"
+  }), { code: "TOOL_CONFIRMATION_REQUIRED" });
+  assert.equal(checks[0].scope.type, "project");
+  assert.equal(checks[0].scope.id, "project-1");
+  assert.match(checks[0].inputHash, /^[a-f0-9]{64}$/);
+});
+
 test("rejects client booleans and invalid confirmation tokens for write tools", async () => {
   const { registry } = fixture();
   register(registry, { risk: "write" });
