@@ -45,7 +45,7 @@ export class BalaBaseAiRequestService {
     }
   }
 
-  async generate({ securityContext, apiKeyToken = null, projectId, provider, prompt, messages = null, model = null, signal = null } = {}) {
+  async generate({ securityContext, apiKeyToken = null, projectId = null, accountId = null, provider, prompt, messages = null, model = null, signal = null } = {}) {
     if (signal !== null && (!signal || typeof signal.aborted !== "boolean" ||
         typeof signal.addEventListener !== "function" || typeof signal.removeEventListener !== "function")) {
       throw new AiRequestError("AI cancellation signal is invalid.", "INVALID_AI_SIGNAL");
@@ -53,9 +53,17 @@ export class BalaBaseAiRequestService {
     if (signal?.aborted) {
       throw new AiRequestError("AI request was cancelled.", "AI_REQUEST_CANCELLED", 499);
     }
-    if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) {
+    const personalAccountId = accountId === null ? null : accountId;
+    if (personalAccountId !== null) {
+      if (typeof personalAccountId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(personalAccountId) ||
+          projectId !== null || apiKeyToken !== null) {
+        throw new AiRequestError("A valid personal account scope is required.", "INVALID_ACCOUNT_SCOPE");
+      }
+    } else if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) {
       throw new AiRequestError("A valid project ID is required.", "INVALID_PROJECT_ID");
     }
+    // Account-scoped quota is isolated from projects and never sent upstream.
+    const quotaProjectId = personalAccountId === null ? projectId.trim() : "account-" + personalAccountId;
     if (typeof provider !== "string" || !PROVIDER_NAME.test(provider)) {
       throw new AiRequestError("AI provider name is invalid.", "INVALID_PROVIDER");
     }
@@ -87,7 +95,9 @@ export class BalaBaseAiRequestService {
 
     let userId;
     let verifiedApiKey = null;
-    if (apiKeyToken !== null) {
+    if (personalAccountId !== null) {
+      userId = personalAccountId;
+    } else if (apiKeyToken !== null) {
       if (typeof apiKeyToken !== "string" || !this.apiKeys) {
         throw new AiRequestError("A valid project API key is required.", "INVALID_API_KEY", 401);
       }
@@ -144,7 +154,7 @@ export class BalaBaseAiRequestService {
     try {
       quota = await this.usageStore.consume({
         requestId,
-        projectId: projectId.trim(),
+        projectId: quotaProjectId,
         userId,
         inputChars,
         maxRequestsPerDay: this.limits.maxRequestsPerDay
@@ -186,7 +196,7 @@ export class BalaBaseAiRequestService {
       }
       const generation = Promise.resolve().then(() => adapter.generate({
         requestId,
-        projectId: projectId.trim(),
+        projectId: personalAccountId === null ? projectId.trim() : null,
         userId,
         prompt: normalizedPrompt,
         messages: conversation,
@@ -216,7 +226,7 @@ export class BalaBaseAiRequestService {
         try {
           const recorded = await this.usageStore.recordOutput({
             requestId,
-            projectId: projectId.trim(),
+            projectId: quotaProjectId,
             outputChars: result.text.length
           });
           if (recorded !== true) {
