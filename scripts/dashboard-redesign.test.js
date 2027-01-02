@@ -354,8 +354,10 @@ test("BalaAI launcher uses the custom intelligence emblem instead of the generic
 test("BalaAI send button follows message input and does not remain locked when no project is selected",()=>{
  assert.match(html,/function updateSendState\(\)\{send\.disabled=busy\|\|!input\.value\.trim\(\)\}/);
  assert.match(html,/input\.addEventListener\("input",updateSendState\)/);
- assert.match(html,/You can write a message, but create a project in Projects before sending it/);
- assert.match(html,/if\(!projectId\)\{status\.textContent="Select a project first\.";return\}/);
+ assert.match(html,/Personal chat · no project required/);
+ assert.match(html,/const endpoint=projectId\?"/api/ai/projects/);
+ assert.match(html,/api/ai/personal/generate/);
+ assert.doesNotMatch(html,/if\(!projectId\)\{status\.textContent="Select a project first\."/);
 });
 
 test("BalaBase displays a branded startup screen while the authenticated session is checked",()=>{
