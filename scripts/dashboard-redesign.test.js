@@ -357,3 +357,20 @@ test("BalaAI send button follows message input and does not remain locked when n
  assert.match(html,/You can write a message, but create a project in Projects before sending it/);
  assert.match(html,/if\(!projectId\)\{status\.textContent="Select a project first\.";return\}/);
 });
+
+test("BalaBase displays a branded startup screen while the authenticated session is checked",()=>{
+ assert.match(html,/id="startupScreen" role="status"/);
+ assert.match(html,/Preparing your workspace securely/);
+ assert.match(html,/document\.getElementById\("startupScreen"\)\?\.classList\.add\("hidden"\)/);
+});
+test("BalaAI launcher and assistant header use the animated orbital intelligence-core emblem",()=>{
+ assert.match(html,/bb-ai-core-mark/);
+ assert.match(html,/@keyframes bbAiOrbit/);
+ assert.match(html,/@keyframes bbAiPulse/);
+ assert.match(html,/prefers-reduced-motion:reduce/);
+});
+test("BalaAI send control follows typed input and displays an explicit sending state",()=>{
+ assert.match(html,/function updateAssistantSendState\(\)/);
+ assert.match(html,/input\.addEventListener\("input",updateAssistantSendState\)/);
+ assert.match(html,/send\.textContent=busy\?"Sending…":"Send"/);
+});
