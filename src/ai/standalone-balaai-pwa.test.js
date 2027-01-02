@@ -71,7 +71,8 @@ test("dashboard has a persistent BalaAI install action and distinct chat sender 
  assert.match(installer,/balaAiChatInstallStatus/);
 });
 
-\ntest("BalaAI installation is prominent on dashboard overview and inside assistant chat", async () => {
+
+test("BalaAI installation is prominent on dashboard overview and inside assistant chat", async () => {
  const html=await read("../../index.html");
  const installer=await read("../../balaai-install.js");
  assert.match(html,/id="balaAiHomeInstallButton"/);
@@ -81,7 +82,8 @@ test("dashboard has a persistent BalaAI install action and distinct chat sender 
  assert.match(installer,/balaAiHomeInstallButton/);
  assert.match(installer,/attachInstallControl\(chatMount/);
 });
-\ntest("BalaAI assistant renders formatted responses and provides copy actions", async () => {
+
+test("BalaAI assistant renders formatted responses and provides copy actions", async () => {
  const html=await read("../../index.html");
  assert.match(html,/function renderAssistantRichText/);
  assert.match(html,/bb-assistant-rich-code/);
