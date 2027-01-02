@@ -425,6 +425,14 @@ async function runTests() {
     assert.equal(response.statusCode, 409);
     assert.equal(response.body.code, "CONTRACT_ARCHIVED");
   });
+  await test("Reject malformed data contract identifiers before registry lookup", async () => {
+    let lookupCalled = false;
+    const contractHandler = createHandler({ dataContractStore: { getContract() { lookupCalled = true; return null; } } });
+    const response = await send(contractHandler, createRequest("/api/database/projects/project-1/collections/collection-1/records?contractId=bad%2Fid", "POST", { name: "x" }));
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, "INVALID_IDENTIFIER");
+    assert.equal(lookupCalled, false);
+  });
   await test("Get record", async () => {
     const response = await send(
       handler,
