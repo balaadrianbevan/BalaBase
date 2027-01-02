@@ -1,0 +1,122 @@
+import { EventEmitter } from "node:events";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { PostgresRealtimeEventStore } from "./postgres-realtime-event-store.js";
+
+class FakePool {
+  constructor() { this.rows = []; this.clients = []; this.sequence = 0; this.ended = false; }
+  async query() { return { rows: [], rowCount: 0 }; }
+  async connect() {
+    const client = new EventEmitter();
+    client.listening = false;
+    client.pendingNotifications = [];
+    client.released = false;
+    client.query = async (sql, values = []) => {
+      if (sql.startsWith("LISTEN ")) { client.listening = true; return { rows: [] }; }
+      if (sql.startsWith("UNLISTEN ")) { client.listening = false; return { rows: [] }; }
+      if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+      if (sql === "COMMIT") {
+        for (const notification of client.pendingNotifications.splice(0)) {
+          for (const target of this.clients) {
+            if (target.listening) target.emit("notification", notification);
+          }
+        }
+        return { rows: [] };
+      }
+      if (sql.includes("INSERT INTO") && sql.includes("realtime_events")) {
+        if (this.rows.some(row => row.event_id === values[0])) {
+          const error = new Error("duplicate key"); error.code = "23505"; throw error;
+        }
+        this.rows.push({
+          sequence: ++this.sequence, event_id: values[0], project_id: values[1],
+          topic: values[2], event_type: values[3], payload_json: JSON.parse(values[4]),
+          created_at: values[5]
+        });
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes("pg_notify")) {
+        client.pendingNotifications.push({ channel: values[0], payload: values[1] });
+        return { rows: [] };
+      }
+      if (sql.includes("SELECT sequence")) {
+        const row = this.rows.find(item => item.event_id === values[0] &&
+          item.project_id === values[1] && item.topic === values[2]);
+        return { rows: row ? [{ sequence: row.sequence }] : [] };
+      }
+      if (sql.includes("SELECT event_id")) {
+        const rows = this.rows.filter(row => row.project_id === values[0] &&
+          row.topic === values[1] && row.sequence > values[2])
+          .sort((a, b) => a.sequence - b.sequence).slice(0, values[3]);
+        return { rows };
+      }
+      return { rows: [], rowCount: 0 };
+    };
+    client.release = () => { client.released = true; };
+    this.clients.push(client);
+    return client;
+  }
+  async end() { this.ended = true; }
+}
+
+const idA = "11111111-1111-4111-8111-111111111111";
+const idB = "22222222-2222-4222-8222-222222222222";
+
+test("PostgreSQL realtime store persists events and fans out to other instances only", async () => {
+  const pool = new FakePool();
+  const first = new PostgresRealtimeEventStore({ pool, instanceId: idA });
+  const second = new PostgresRealtimeEventStore({ pool, instanceId: idB });
+  const firstReceived = [], secondReceived = [];
+  await first.start(event => firstReceived.push(event));
+  await second.start(event => secondReceived.push(event));
+  const event = {
+    id: "33333333-3333-4333-8333-333333333333",
+    projectId: "project-a", topic: "orders.created", type: "created",
+    payload: { orderId: "order-1" }, createdAt: 1735689600000
+  };
+  await first.publish(event);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(firstReceived.length, 0);
+  assert.equal(secondReceived.length, 1);
+  assert.deepEqual(secondReceived[0], event);
+  const replay = await second.listAfter({ projectId: "project-a", topic: "orders.created" });
+  assert.deepEqual(replay, [event]);
+  assert.deepEqual(await second.listAfter({
+    projectId: "project-a", topic: "orders.created", afterEventId: event.id
+  }), []);
+  await assert.rejects(() => second.listAfter({
+    projectId: "another-project", topic: "orders.created", afterEventId: event.id
+  }), error => error.code === "REPLAY_CURSOR_NOT_FOUND");
+  assert.equal(first.getStats().listening, true);
+  await first.close();
+  await second.close();
+  assert.equal(pool.ended, false, "the store must not close the shared authentication pool");
+  assert.equal(pool.clients.every(client => client.released), true);
+});
+
+test("PostgreSQL realtime store rejects invalid and oversized events", async () => {
+  const pool = new FakePool();
+  const store = new PostgresRealtimeEventStore({
+    pool, instanceId: idA, maxPayloadBytes: 16
+  });
+  await assert.rejects(() => store.publish({
+    id: "not-a-uuid", projectId: "p", topic: "events", type: "created",
+    payload: null, createdAt: 1
+  }), error => error.code === "INVALID_EVENT");
+  await assert.rejects(() => store.publish({
+    id: "44444444-4444-4444-8444-444444444444", projectId: "p",
+    topic: "events", type: "created", payload: { value: "too large" }, createdAt: 1
+  }), error => error.code === "EVENT_TOO_LARGE");
+  await store.close();
+});
+
+test("PostgreSQL realtime store maps duplicate event IDs to a stable error", async () => {
+  const pool = new FakePool();
+  const store = new PostgresRealtimeEventStore({ pool, instanceId: idA });
+  const event = {
+    id: "55555555-5555-4555-8555-555555555555", projectId: "p",
+    topic: "events", type: "created", payload: null, createdAt: 1
+  };
+  await store.publish(event);
+  await assert.rejects(() => store.publish(event), error => error.code === "DUPLICATE_EVENT");
+  await store.close();
+});
