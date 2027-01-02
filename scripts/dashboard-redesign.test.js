@@ -313,6 +313,11 @@ test("BalaBase has a persistent personal assistant separate from the platform gu
  assert.match(html,/speechSynthesis/);
  assert.match(html,/SpeechSynthesisUtterance/);
  assert.match(html,/bb-assistant-speak/);
+ assert.match(html,/let busy=false,projects=\[\],voiceRecognition=null/);
+ assert.match(html,/function stopVoiceInput\(\)/);
+ assert.match(html,/window\.addEventListener\("balabase:signout",stopVoiceInput/);
+ assert.match(html,/if\(!open\)\{stopVoiceInput\(\)/);
+ assert.match(html,/dispatchEvent\(new Event\("balabase:signout"\)\)/);
 });
 
 test("navigation is grouped into stable workspace, backend, build, operations and account areas",()=>{
