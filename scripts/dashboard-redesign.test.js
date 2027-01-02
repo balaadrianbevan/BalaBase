@@ -518,3 +518,15 @@ test("BalaAI call emblem is an original faceted Nth-metal-inspired lapis alloy s
  assert.match(html,/fill="#f4d88c"/);
  assert.doesNotMatch(html,/DC Comics|Injustice|Nth Metal logo/);
 });
+
+test("BalaAI floating crystal launcher is larger, legible and visibly alive on mobile",()=>{
+ assert.match(html,/\.bb-assistant-launcher\{[\s\S]*?min-height:76px/);
+ assert.match(html,/\.bb-assistant-launcher-mark\{[\s\S]*?width:54px;height:54px/);
+ assert.match(html,/\.bb-assistant-launcher-mark:after/);
+ assert.match(html,/@keyframes bbLapisSweep/);
+ assert.match(html,/@keyframes bbLapisLivingGlow/);
+ assert.match(html,/@media\(max-width:760px\)[\s\S]*?width:78px;height:78px/);
+ assert.match(html,/\.bb-assistant-launcher-mark svg\{[\s\S]*?width:52px;height:54px/);
+ assert.match(html,/#bbAssistantCall:before/);
+ assert.match(html,/prefers-reduced-motion:reduce[\s\S]*?bb-assistant-launcher-mark:after/);
+});
