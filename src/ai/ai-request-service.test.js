@@ -256,3 +256,28 @@ test("rejects mixed personal-account and project/API-key scopes", async () => {
   }), { code: "INVALID_ACCOUNT_SCOPE" });
   assert.equal(consumed.length, 0);
 });
+
+
+test("forwards incremental provider chunks while retaining quota and output accounting", async () => {
+  const chunks = [];
+  const records = [];
+  const service = new BalaBaseAiRequestService({
+    registry: { get() { return {
+      async generate() { throw new Error("buffered generation should not run"); },
+      async *stream() { yield "first "; yield "second"; }
+    }; } },
+    projectAuthorization: { async requireAccess() { return { authorized: true, userId: "user-1" }; } },
+    usageStore: {
+      async consume() { return { allowed: true }; },
+      async recordOutput(input) { records.push(input); return true; }
+    }
+  });
+  const result = await service.generate({
+    securityContext: {}, projectId: "project-1", provider: "local", prompt: "hello",
+    onChunk: chunk => chunks.push(chunk)
+  });
+  assert.deepEqual(chunks, ["first ", "second"]);
+  assert.equal(result.text, "first second");
+  assert.equal(result.usage.outputChars, 12);
+  assert.equal(records[0].outputChars, 12);
+});
