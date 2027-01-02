@@ -163,7 +163,7 @@ export class BalaBaseAiRequestService {
       throw new AiRequestError("AI usage limits could not be verified.", "AI_QUOTA_UNAVAILABLE", 503);
     }
     if (!quota || quota.allowed !== true) {
-      throw new AiRequestError("The project AI request allowance has been reached.", "AI_QUOTA_EXCEEDED", 429);
+      throw new AiRequestError("The AI request allowance has been reached.", "AI_QUOTA_EXCEEDED", 429);
     }
     if (verifiedApiKey) {
       try {
