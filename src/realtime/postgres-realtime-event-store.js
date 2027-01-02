@@ -1,0 +1,215 @@
+/*
+ * BALABASE POSTGRESQL SHARED REALTIME EVENT STORE
+ * Durable cross-instance event history and bounded LISTEN/NOTIFY fan-out.
+ * Uses an injected pool and never owns or closes that shared pool.
+ * FOR THE GLORY OF YAHUAH
+ */
+import { randomUUID } from "node:crypto";
+
+const SCHEMA = '"balabase_realtime"';
+const CHANNEL = "balabase_realtime_events";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export class PostgresRealtimeEventStoreError extends Error {
+  constructor(message, code = "POSTGRES_REALTIME_STORE_ERROR") {
+    super(message);
+    this.name = "PostgresRealtimeEventStoreError";
+    this.code = code;
+  }
+}
+
+function validateEvent(event, maxPayloadBytes) {
+  if (!event || typeof event.id !== "string" || !UUID.test(event.id) ||
+      typeof event.projectId !== "string" || !event.projectId.trim() || event.projectId.length > 128 ||
+      typeof event.topic !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(event.topic) ||
+      typeof event.type !== "string" || !/^[a-zA-Z][a-zA-Z0-9._-]{0,79}$/.test(event.type) ||
+      !Number.isSafeInteger(event.createdAt) || event.createdAt < 0) {
+    throw new PostgresRealtimeEventStoreError("Realtime event is invalid.", "INVALID_EVENT");
+  }
+  let payload;
+  try { payload = JSON.stringify(event.payload === undefined ? null : event.payload); }
+  catch { throw new PostgresRealtimeEventStoreError("Realtime event payload is not serializable.", "INVALID_EVENT"); }
+  if (typeof payload !== "string" || Buffer.byteLength(payload, "utf8") > maxPayloadBytes) {
+    throw new PostgresRealtimeEventStoreError("Realtime event payload exceeds the configured limit.", "EVENT_TOO_LARGE");
+  }
+  return payload;
+}
+
+function mapRow(row) {
+  let payload = row.payload_json;
+  if (typeof payload === "string") {
+    try { payload = JSON.parse(payload); }
+    catch { throw new PostgresRealtimeEventStoreError("Stored realtime payload is corrupted.", "CORRUPT_EVENT"); }
+  }
+  const createdAt = Number(row.created_at);
+  if (!Number.isSafeInteger(createdAt) || createdAt < 0) {
+    throw new PostgresRealtimeEventStoreError("Stored realtime timestamp is invalid.", "CORRUPT_EVENT");
+  }
+  return Object.freeze({
+    id: row.event_id,
+    projectId: row.project_id,
+    topic: row.topic,
+    type: row.event_type,
+    payload,
+    createdAt
+  });
+}
+
+export class PostgresRealtimeEventStore {
+  constructor({ pool, retentionLimit = 100000, maxPayloadBytes = 64 * 1024, instanceId = randomUUID() } = {}) {
+    if (!pool || typeof pool.query !== "function" || typeof pool.connect !== "function") {
+      throw new TypeError("A shared PostgreSQL pool is required.");
+    }
+    if (!Number.isSafeInteger(retentionLimit) || retentionLimit < 100 || retentionLimit > 1000000 ||
+        !Number.isSafeInteger(maxPayloadBytes) || maxPayloadBytes < 1 || maxPayloadBytes > 1024 * 1024 ||
+        typeof instanceId !== "string" || !UUID.test(instanceId)) {
+      throw new TypeError("PostgreSQL realtime store limits or instance identity are invalid.");
+    }
+    this.pool = pool;
+    this.retentionLimit = retentionLimit;
+    this.maxPayloadBytes = maxPayloadBytes;
+    this.instanceId = instanceId;
+    this.listenerClient = null;
+    this.listener = null;
+    this.schemaReady = null;
+    this.closed = false;
+    this.receivedNotifications = 0;
+    this.failedNotifications = 0;
+  }
+
+  async ensureReady() {
+    if (this.closed) throw new PostgresRealtimeEventStoreError("Realtime store is closed.", "STORE_CLOSED");
+    if (!this.schemaReady) {
+      this.schemaReady = (async () => {
+        await this.pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
+        await this.pool.query(`
+          CREATE TABLE IF NOT EXISTS ${SCHEMA}."realtime_events" (
+            sequence BIGSERIAL PRIMARY KEY,
+            event_id UUID NOT NULL UNIQUE,
+            project_id TEXT NOT NULL,
+            topic TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            payload_json JSONB NOT NULL,
+            created_at BIGINT NOT NULL,
+            CONSTRAINT uq_realtime_event_scope UNIQUE(event_id, project_id, topic)
+          )
+        `);
+        await this.pool.query(`CREATE INDEX IF NOT EXISTS "realtime_events_scope_sequence_idx"
+          ON ${SCHEMA}."realtime_events"(project_id, topic, sequence)`);
+      })().catch(error => {
+        this.schemaReady = null;
+        throw error;
+      });
+    }
+    return this.schemaReady;
+  }
+
+  async start(onEvent) {
+    if (typeof onEvent !== "function") throw new TypeError("A shared realtime event listener is required.");
+    await this.ensureReady();
+    if (this.listenerClient) return false;
+    const client = await this.pool.connect();
+    try {
+      client.on("notification", notification => {
+        if (notification?.channel !== CHANNEL || typeof notification.payload !== "string") return;
+        try {
+          const envelope = JSON.parse(notification.payload);
+          if (!envelope || envelope.originId === this.instanceId) return;
+          const event = envelope.event;
+          validateEvent(event, this.maxPayloadBytes);
+          this.receivedNotifications++;
+          Promise.resolve(onEvent(mapRow({
+            event_id: event.id, project_id: event.projectId, topic: event.topic,
+            event_type: event.type, payload_json: event.payload, created_at: event.createdAt
+          }))).catch(() => { this.failedNotifications++; });
+        } catch {
+          this.failedNotifications++;
+        }
+      });
+      await client.query(`LISTEN ${CHANNEL}`);
+      this.listenerClient = client;
+      this.listener = onEvent;
+      return true;
+    } catch (error) {
+      client.release?.();
+      throw error;
+    }
+  }
+
+  async publish(event) {
+    const payload = validateEvent(event, this.maxPayloadBytes);
+    await this.ensureReady();
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`INSERT INTO ${SCHEMA}."realtime_events"
+        (event_id, project_id, topic, event_type, payload_json, created_at)
+        VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+      [event.id, event.projectId, event.topic, event.type, payload, event.createdAt]);
+      await client.query(`DELETE FROM ${SCHEMA}."realtime_events"
+        WHERE sequence < COALESCE((SELECT sequence FROM ${SCHEMA}."realtime_events"
+          ORDER BY sequence DESC OFFSET $1 LIMIT 1), 0)`, [this.retentionLimit]);
+      await client.query("SELECT pg_notify($1, $2)", [CHANNEL, JSON.stringify({
+        originId: this.instanceId,
+        event: { ...event, payload: JSON.parse(payload) }
+      })]);
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      try { await client.query("ROLLBACK"); } catch {}
+      if (error?.code === "23505") {
+        throw new PostgresRealtimeEventStoreError("Realtime event identifier already exists.", "DUPLICATE_EVENT");
+      }
+      throw error;
+    } finally {
+      client.release?.();
+    }
+  }
+
+  async listAfter({ projectId, topic, afterEventId = null, limit = 500 } = {}) {
+    await this.ensureReady();
+    if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128 ||
+        typeof topic !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(topic) ||
+        (afterEventId !== null && (typeof afterEventId !== "string" || !UUID.test(afterEventId))) ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+      throw new PostgresRealtimeEventStoreError("Realtime replay query is invalid.", "INVALID_REPLAY_QUERY");
+    }
+    let sequence = 0;
+    if (afterEventId !== null) {
+      const cursor = await this.pool.query(`SELECT sequence FROM ${SCHEMA}."realtime_events"
+        WHERE event_id = $1 AND project_id = $2 AND topic = $3`, [afterEventId, projectId, topic]);
+      if (!cursor.rows?.[0]) {
+        throw new PostgresRealtimeEventStoreError("Realtime replay cursor is unavailable.", "REPLAY_CURSOR_NOT_FOUND");
+      }
+      sequence = Number(cursor.rows[0].sequence);
+    }
+    const result = await this.pool.query(`SELECT event_id, project_id, topic, event_type, payload_json, created_at
+      FROM ${SCHEMA}."realtime_events"
+      WHERE project_id = $1 AND topic = $2 AND sequence > $3
+      ORDER BY sequence ASC LIMIT $4`, [projectId, topic, sequence, limit]);
+    return (result.rows || []).map(mapRow);
+  }
+
+  getStats() {
+    return Object.freeze({
+      shared: true,
+      closed: this.closed,
+      listening: this.listenerClient !== null,
+      receivedNotifications: this.receivedNotifications,
+      failedNotifications: this.failedNotifications
+    });
+  }
+
+  async close() {
+    if (this.closed) return false;
+    this.closed = true;
+    const client = this.listenerClient;
+    this.listenerClient = null;
+    this.listener = null;
+    if (client) {
+      try { await client.query(`UNLISTEN ${CHANNEL}`); }
+      finally { client.release?.(); }
+    }
+    return true;
+  }
+}
